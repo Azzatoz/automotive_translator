@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gui_pkg.config import DICT_EN, DICT_ZH, REPO_ROOT
-from gui_pkg.dictionary_data import load_google_fill_index
+from gui_pkg.logic.dictionary_data import load_google_fill_index
 from gui_pkg.scanner import discover_modules, display_module_name, load_conflicts_cache, modules_in_conflict
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
@@ -53,7 +53,7 @@ def build_module_index_from_reports() -> dict[str, set[str]]:
 
 def scan_project_module_index(project_root: Path) -> dict[str, set[str]]:
     """source → модули проекта (сканирование values-* в APK)."""
-    from gui_pkg.placeholder_editor import collect_all_module_rows
+    from gui_pkg.logic.placeholder_editor import collect_all_module_rows
 
     index: dict[str, set[str]] = {}
     if not project_root.is_dir():

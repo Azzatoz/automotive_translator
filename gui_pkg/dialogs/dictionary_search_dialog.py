@@ -67,6 +67,9 @@ class _ModuleIndexWorker(QThread):
 
 
 class DictionarySearchDialog(QDialog):
+    # P3: signal instead of callback when dictionary entry was saved
+    saved = pyqtSignal()
+
     def __init__(
         self,
         *,
@@ -367,6 +370,7 @@ class DictionarySearchDialog(QDialog):
         self._btn_save.setEnabled(False)
         if self._on_saved:
             self._on_saved()
+        self.saved.emit()
 
     def _copy_source(self) -> None:
         if not self._current or not self._current.source:

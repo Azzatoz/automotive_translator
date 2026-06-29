@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -27,8 +27,9 @@ from PyQt6.QtWidgets import (
 
 from gui_pkg.backup import backup_module_values_ru
 from gui_pkg.confirm import confirm_dangerous_action
-from gui_pkg.placeholder_editor import (
+from gui_pkg.logic import (
     PlaceholderRow,
+    PlaceholderUndoStack,
     apply_placeholder_translations,
     collect_all_module_rows,
     collect_module_placeholders,
@@ -38,42 +39,45 @@ from gui_pkg.placeholder_editor import (
     prefill_placeholders_from_library,
     row_accepts_ru,
 )
-from gui_pkg.dictionary_data import load_google_fill_index
-from gui_pkg.placeholder_undo import PlaceholderUndoStack
-from gui_pkg.similar_translations_dialog import SimilarTranslationsDialog
+from gui_pkg.logic.dictionary_data import load_google_fill_index
+from .similar_translations_dialog import SimilarTranslationsDialog
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
 
 
 class PlaceholdersDialog(QDialog):
+    # P3 signals
+    module_saved = pyqtSignal(ModuleInfo)
+    module_changed = pyqtSignal(ModuleInfo)  # when dialog switches the active module
+
     def __init__(
         self,
         module: ModuleInfo,
         *,
         theme: AppTheme,
-        on_saved: Callable[[ModuleInfo], None] | None = None,
+        on_saved: Callable[[ModuleInfo], None] | None = None,  # legacy
         find_next_module: Callable[[str | None], ModuleInfo | None] | None = None,
+        on_module_changed: Callable[[ModuleInfo], None] | None = None,  # legacy
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self._module = module
         self._theme = theme
         self._on_saved = on_saved
         self._find_next_module = find_next_module
+        self._on_module_changed = on_module_changed
         self._next_module: ModuleInfo | None = None
         self._undo = PlaceholderUndoStack()
-        self._rows = collect_module_placeholders(module.path)
-        prefill_placeholders_from_library(self._rows, module.path)
-        self._filtered_indices: list[int] = list(range(len(self._rows)))
+        self._rows: list[PlaceholderRow] = []
+        self._filtered_indices: list[int] = []
         self._dirty: dict[str, str] = {}
+        self._user_touched: set[str] = set()
         self._current_index: int | None = None
         self._loading_fields = False
         self._status_note = ""
         self._google_index = load_google_fill_index()
 
-        self.setWindowTitle(f"Заглушки — {module.display}")
-        self.setMinimumSize(760, 520)
-        self.resize(920, 640)
+        self.setWindowModality(Qt.WindowModality.NonModal)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
 
         root = QVBoxLayout(self)
         root.setSpacing(10)
@@ -209,14 +213,55 @@ class PlaceholdersDialog(QDialog):
         QShortcut(QKeySequence("Ctrl+Return"), self, self._save_and_next)
         QShortcut(QKeySequence("Ctrl+Enter"), self, self._save_and_next)
 
-        self._update_next_module_button()
-        has_google = self._module.name in self._google_index.modules
+        self.setMinimumSize(760, 520)
+        self.resize(920, 640)
+        if not self.load_module(module, quiet=True):
+            self._meta_label.setText("Нет заглушек для редактирования.")
+
+    def load_module(self, module: ModuleInfo, *, quiet: bool = False) -> bool:
+        """Перечитать заглушки модуля с диска (смена модуля без закрытия окна)."""
+        prev = getattr(self, "_module", None)
+        if prev is not None and prev.name != module.name:
+            self._commit_current_edit()
+            if self._dirty:
+                answer = QMessageBox.question(
+                    self,
+                    "Смена модуля",
+                    "Есть несохранённые правки. Перейти к другому модулю без сохранения?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return False
+        self._module = module
+        self.setWindowTitle(f"Заглушки — {module.display}")
+        self._undo.clear()
+        self._dirty.clear()
+        self._user_touched.clear()
+        self._status_note = ""
+        self._current_index = None
+        self._rows = collect_module_placeholders(module.path)
+        prefill_placeholders_from_library(self._rows, module.path)
+        self._filtered_indices = list(range(len(self._rows)))
+        has_google = module.name in self._google_index.modules
         self._chk_google_only.setEnabled(has_google)
         if not has_google:
             self._chk_google_only.setChecked(False)
-        self._refresh_ui()
+        self._update_next_module_button()
         if not self._rows:
-            self._meta_label.setText("Нет заглушек для редактирования.")
+            self._refresh_ui()
+            if not quiet:
+                QMessageBox.information(
+                    self,
+                    "Заглушки",
+                    f"У «{module.display}» нет заглушек в values-ru.",
+                )
+            return False
+        self._refresh_ui()
+        self._ru_edit.setFocus()
+        return True
+
+    def current_module(self) -> ModuleInfo:
+        return self._module
 
     def _stats(self) -> dict[str, int]:
         return placeholder_dialog_stats(self._rows, self._dirty)
@@ -241,9 +286,16 @@ class PlaceholdersDialog(QDialog):
         self._update_undo_buttons()
 
     def take_next_module(self) -> ModuleInfo | None:
+        """Устарело: смена модуля через load_module()."""
         n = self._next_module
         self._next_module = None
         return n
+
+    def _switch_to_module(self, nxt: ModuleInfo) -> None:
+        if self._on_module_changed:
+            self._on_module_changed(nxt)
+        self.module_changed.emit(nxt)
+        self.load_module(nxt)
 
     def _update_next_module_button(self) -> None:
         has_next = bool(
@@ -276,8 +328,7 @@ class PlaceholdersDialog(QDialog):
         if nxt is None:
             QMessageBox.information(self, "Модули", "Нет других модулей с заглушками.")
             return
-        self._next_module = nxt
-        self.accept()
+        self._switch_to_module(nxt)
 
     def _find_similar(self) -> None:
         row = self._row_by_index(self._current_index)
@@ -291,6 +342,7 @@ class PlaceholdersDialog(QDialog):
             return
         self._ru_edit.setPlainText(ru)
         self._dirty[row.row_id] = ru
+        self._user_touched.add(row.row_id)
 
     def _snapshots_for_updates(self, updates: dict[str, str]) -> dict[str, str]:
         by_id = {r.row_id: r for r in self._rows}
@@ -353,6 +405,7 @@ class PlaceholdersDialog(QDialog):
         self._update_undo_buttons()
         if self._on_saved:
             self._on_saved(self._module)
+        self.module_saved.emit(self._module)
         return True
 
     def _undo_last(self) -> None:
@@ -497,6 +550,7 @@ class PlaceholdersDialog(QDialog):
         QApplication.processEvents()
         if self._on_saved:
             self._on_saved(self._module)
+        self.module_saved.emit(self._module)
 
     def _show_empty_state(self, *, done: bool = False) -> None:
         self._current_index = None
@@ -643,7 +697,12 @@ class PlaceholdersDialog(QDialog):
             return
         new_ru = self._ru_edit.toPlainText()
         expected = self._resolve_ru_for_row(row)
-        if new_ru != expected:
+        if row.row_id in self._user_touched:
+            if new_ru.strip():
+                self._dirty[row.row_id] = new_ru
+            elif row.row_id in self._dirty:
+                del self._dirty[row.row_id]
+        elif new_ru != expected:
             self._dirty[row.row_id] = new_ru
         elif row.row_id in self._dirty:
             del self._dirty[row.row_id]
@@ -662,6 +721,21 @@ class PlaceholdersDialog(QDialog):
         self._current_index = self._filtered_indices[list_row]
         self._load_fields(row)
         self._update_library_buttons()
+        self._ru_edit.setFocus()
+
+    def closeEvent(self, event) -> None:  # type: ignore[override]
+        self._commit_current_edit()
+        if self._dirty:
+            answer = QMessageBox.question(
+                self,
+                "Закрыть",
+                "Есть несохранённые правки. Закрыть окно без сохранения?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+        super().closeEvent(event)
 
     def _resolve_ru_for_row(self, row: PlaceholderRow) -> str:
         if row.row_id in self._dirty:
@@ -698,6 +772,7 @@ class PlaceholdersDialog(QDialog):
         if row is None:
             return
         self._dirty[row.row_id] = self._ru_edit.toPlainText()
+        self._user_touched.add(row.row_id)
         list_row = self._list.currentRow()
         if list_row >= 0:
             item = self._list.item(list_row)

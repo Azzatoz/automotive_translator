@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from gui_pkg.placeholder_editor import (
+from gui_pkg.logic.placeholder_editor import (
     PlaceholderRow,
     collect_all_module_rows,
     is_untranslated_ru,

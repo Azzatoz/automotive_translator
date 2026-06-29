@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 )
 
 from gui_pkg.config import LIBRARY_DIR
-from gui_pkg.dictionary_data import (
+from gui_pkg.logic.dictionary_data import (
     DictListRow,
     dictionary_path_for_track,
     is_placeholder_ru,
@@ -37,16 +37,22 @@ from gui_pkg.theme import AppTheme
 class DictionaryPanel(QWidget):
     merge_requested = pyqtSignal()
     search_requested = pyqtSignal()
+    # P3: emitted after reload (google index is refreshed among other things)
+    reloaded = pyqtSignal()
 
     def __init__(
         self,
         *,
         runner: ProcessController,
         theme: AppTheme,
+        session: "ProjectSession | None" = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._runner = runner
+        self._session = session
+        if self._session is not None:
+            self._session.modules_changed.connect(self.reload)
         self._theme = theme
         self._rows: list[DictListRow] = []
         self._google_index = load_google_fill_index()
@@ -125,6 +131,7 @@ class DictionaryPanel(QWidget):
             self._rows = load_dictionary_placeholders()
             self._btn_merge.setVisible(False)
         self._rebuild_list(mode)
+        self.reloaded.emit()
 
     def _rebuild_list(self, mode: str) -> None:
         self._list.clear()

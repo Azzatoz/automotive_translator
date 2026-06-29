@@ -31,15 +31,19 @@ class LayoutPanel(QGroupBox):
     def __init__(
         self,
         *,
-        get_root: Callable[[], Path | None],
-        get_current_module: Callable[[], ModuleInfo | None],
-        scope_is_all_modules: Callable[[], bool],
+        get_root: Callable[[], Path | None] | None = None,
+        get_current_module: Callable[[], ModuleInfo | None] | None = None,
+        scope_is_all_modules: Callable[[], bool] | None = None,
+        translate_panel: object | None = None,  # for scope query (P3)
+        session: "ProjectSession | None" = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__("1.  Хардкод в layout-файлах", parent)
+        self._session = session  # P3
         self._get_root = get_root
         self._get_current_module = get_current_module
         self._scope_is_all_modules = scope_is_all_modules
+        self._translate_panel = translate_panel  # prefer this for scope to avoid lambdas
 
         layout_form = QVBoxLayout(self)
         layout_form.setSpacing(10)
@@ -158,7 +162,7 @@ class LayoutPanel(QGroupBox):
         parent: QWidget,
         mode: str | None = None,
     ) -> list[str] | None:
-        root = self._get_root()
+        root = self._effective_root()
         if root is None:
             QMessageBox.warning(parent, "layout extract", "Укажите папку проекта.")
             return None
@@ -173,10 +177,10 @@ class LayoutPanel(QGroupBox):
         elif mode == "inplace":
             args.append("--translate-inplace")
 
-        if self._scope_is_all_modules():
+        if self._effective_scope_is_all_modules():
             args.extend(["--root", str(root)])
         else:
-            info = self._get_current_module()
+            info = self._effective_current_module()
             if not info:
                 QMessageBox.warning(
                     parent,
@@ -193,3 +197,49 @@ class LayoutPanel(QGroupBox):
         if prefix:
             args.extend(["--key-prefix", prefix])
         return args
+
+    # --- P3 effective accessors (prefer session + translate_panel over callbacks) ---
+    def _effective_root(self) -> Path | None:
+        if self._session is not None:
+            try:
+                r = getattr(self._session, "root", None)
+                if r:
+                    return r
+            except Exception:
+                pass
+        if self._get_root is not None:
+            try:
+                return self._get_root()
+            except Exception:
+                pass
+        return None
+
+    def _effective_current_module(self):
+        if self._session is not None:
+            try:
+                m = self._session.current_module()
+                if m is not None:
+                    return m
+            except Exception:
+                pass
+        if self._get_current_module is not None:
+            try:
+                return self._get_current_module()
+            except Exception:
+                pass
+        return None
+
+    def _effective_scope_is_all_modules(self) -> bool:
+        # Prefer direct reference to translate panel (avoids lambda from MainWindow)
+        tp = getattr(self, "_translate_panel", None)
+        if tp is not None and hasattr(tp, "scope_is_all_modules"):
+            try:
+                return bool(tp.scope_is_all_modules())
+            except Exception:
+                pass
+        if self._scope_is_all_modules is not None:
+            try:
+                return bool(self._scope_is_all_modules())
+            except Exception:
+                pass
+        return True  # default to "all modules" when unknown

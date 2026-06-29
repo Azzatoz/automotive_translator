@@ -26,6 +26,9 @@ SETTINGS_ORG = "AutomotiveTranslator"
 SETTINGS_APP = "GUI"
 TRANSLATABLE_XML = ("strings.xml", "plurals.xml", "arrays.xml")
 
+MAX_RECENT_ROOTS = 10
+RECENT_ROOTS_KEY = "recent_roots"
+
 TRACKS: list[tuple[str, Path, Path, Path]] = [
     ("en", CONFLICTS_EN, DICT_EN, RESOLUTIONS_EN),
     ("zh-CN", CONFLICTS_ZH, DICT_ZH, RESOLUTIONS_ZH),
@@ -65,6 +68,8 @@ __all__ = [
     "SCRIPTS_DIR",
     "SETTINGS_APP",
     "SETTINGS_ORG",
+    "MAX_RECENT_ROOTS",
+    "RECENT_ROOTS_KEY",
     "TAB_ACTIONS",
     "TAB_CONFLICTS",
     "TAB_LOG",

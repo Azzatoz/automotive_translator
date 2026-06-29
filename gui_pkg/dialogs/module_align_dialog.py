@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -26,13 +26,13 @@ from PyQt6.QtWidgets import (
 )
 
 from gui_pkg.backup import backup_module_values_ru
-from gui_pkg.module_align import ModuleDictMismatch
-from gui_pkg.placeholder_editor import (
+from gui_pkg.logic import (
+    ModuleDictMismatch,
+    PlaceholderUndoStack,
     apply_placeholder_translations,
     collect_all_module_rows,
     row_accepts_ru,
 )
-from gui_pkg.placeholder_undo import PlaceholderUndoStack
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
 
@@ -42,6 +42,9 @@ _COL_TYPE = 2
 
 
 class ModuleAlignDialog(QDialog):
+    # P3: notify listeners (e.g. MainWindow) when module was modified
+    module_saved = pyqtSignal(ModuleInfo)
+
     def __init__(
         self,
         module: ModuleInfo,
@@ -607,6 +610,7 @@ class ModuleAlignDialog(QDialog):
             self._table.setCurrentCell(min(list_pos, len(self._filtered) - 1), _COL_TEXT)
         if self._on_saved:
             self._on_saved(self._module)
+        self.module_saved.emit(self._module)
         self._update_undo_buttons()
 
     def _undo_last(self) -> None:
@@ -644,6 +648,7 @@ class ModuleAlignDialog(QDialog):
         self._remove_applied(applied_set)
         if self._on_saved:
             self._on_saved(self._module)
+        self.module_saved.emit(self._module)
         if not self._mismatches:
             self.accept()
 

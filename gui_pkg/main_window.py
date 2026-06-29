@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 from typing import Any
 
 from PyQt6.QtCore import QSettings, QSize, Qt, QUrl
-from PyQt6.QtGui import QDesktopServices, QResizeEvent, QShowEvent
+from PyQt6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QResizeEvent, QShowEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -32,17 +32,22 @@ from PyQt6.QtWidgets import (
 from gui_pkg.backup import backup_module_values_ru, backup_modules_values_ru
 from gui_pkg.confirm import confirm_dangerous_action
 from gui_pkg.faq import show_faq
-from gui_pkg.fill_module_dialog import (
+from gui_pkg.dialogs import (
     FillModuleDialog,
     FillModuleOptions,
-    build_fill_module_args,
+    ModuleAlignDialog,
+    PlaceholdersDialog,
+    ValuesRuEditorDialog,
+    ApkStringSearchDialog,
+    DictionarySearchDialog,
+    SimilarTranslationsDialog,
 )
-from gui_pkg.module_align import (
+from gui_pkg.dialogs.fill_module_dialog import build_fill_module_args
+from gui_pkg.logic import (
     collect_module_dict_mismatches,
     updates_for_sources,
+    apply_placeholder_translations,
 )
-from gui_pkg.module_align_dialog import ModuleAlignDialog
-from gui_pkg.placeholders_dialog import PlaceholdersDialog
 from gui_pkg.config import (
     LIBRARY_DIR,
     REPO_ROOT,
@@ -52,26 +57,27 @@ from gui_pkg.config import (
     SCRIPTS_DIR,
     SETTINGS_APP,
     SETTINGS_ORG,
+    MAX_RECENT_ROOTS,
+    RECENT_ROOTS_KEY,
+    TAB_ACTIONS,
     TAB_CONFLICTS,
     TAB_LOG,
     TAB_PENDING,
     TRACKS,
 )
-from gui_pkg.conflicts_panel import ConflictsPanel
-from gui_pkg.module_sidebar import ModuleSidebar
-from gui_pkg.dictionary_panel import DictionaryPanel
-from gui_pkg.apk_panel import ApkPanel
-from gui_pkg.apk_string_search import ApkRuSearchHit
-from gui_pkg.apk_string_search_dialog import ApkStringSearchDialog
-from gui_pkg.dictionary_search_dialog import DictionarySearchDialog
-from gui_pkg.values_ru_editor_dialog import ValuesRuEditorDialog
-from gui_pkg.translate_panel import TranslatePanel
-from gui_pkg.layout_panel import LayoutPanel
-from gui_pkg.placeholder_editor import apply_placeholder_translations
+from gui_pkg.panels import (
+    ApkPanel,
+    ConflictsPanel,
+    DictionaryPanel,
+    LayoutPanel,
+    ModuleSidebar,
+    OverviewPanel,
+    TranslatePanel,
+)
+from gui_pkg.logic import ApkRuSearchHit
 from gui_pkg.process import ProcessController
 from gui_pkg.scanner import (
     ModuleInfo,
-    aggregate_project_stats,
     discover_modules,
     discover_project_entries,
     display_module_name,
@@ -87,15 +93,13 @@ from gui_pkg.responsive import (
     SIDEBAR_OPEN_WIDTH,
     next_sidebar_mode,
     normalize_sidebar_mode,
-    relayout_action_grid,
-    relayout_grid,
     sidebar_mode_button_icon,
     sidebar_mode_tooltip,
     title_bar_compact,
 )
 from gui_pkg.theme import ThemeManager
-from gui_pkg.widgets import ActionButton, LogView, StatCard
-from gui_pkg.workers import ModuleScanWorker
+from gui_pkg.widgets import LogView
+from gui_pkg.core import CommandCoordinator, ProjectSession
 
 
 class MainWindow(QMainWindow):
@@ -116,11 +120,7 @@ class MainWindow(QMainWindow):
         self._sidebar: QWidget | None = None
         self._content_panel: QWidget | None = None
         self._btn_sidebar_mode: QPushButton | None = None
-        self._overview_content: QWidget | None = None
-        self._stats_grid: QGridLayout | None = None
-        self._stats_cards: list[StatCard] = []
-        self._quick_grid: QGridLayout | None = None
-        self._quick_buttons: list[ActionButton] = []
+        self._overview_panel: OverviewPanel | None = None
         self._conflicts_panel: ConflictsPanel | None = None
         self._module_sidebar: ModuleSidebar | None = None
         self._translate_panel: TranslatePanel | None = None
@@ -128,14 +128,38 @@ class MainWindow(QMainWindow):
         self._apk_panel: ApkPanel | None = None
         self._btn_browse: QPushButton | None = None
         self._btn_reload: QPushButton | None = None
-        self._modules: dict[str, ModuleInfo] = {}
-        self._scan_worker: ModuleScanWorker | None = None
-        self._stats_refresh_worker: ModuleScanWorker | None = None
-        self._pending_stats_modules: set[str] = set()
-        self._pending_refresh_after_cmd = False
-        self._refresh_modules_after_cmd = True
+
+        # Новое состояние проекта (P3). Пока держим обратную совместимость.
+        self._session = ProjectSession(self)
+
+        # Transitional (P3 migration)
         self._pending_select_after_reload: str | None = None
         self._action_buttons: list[QPushButton] = []
+        self._placeholders_dialog: PlaceholdersDialog | None = None
+
+        # CommandCoordinator (P3) — владеет логикой post-command refresh
+        self._cmd_coord = CommandCoordinator(self)
+
+        # Progress + runner + build UI (P3 extracted)
+        self._setup_progress_and_runner()
+
+    def _configure_command_coordinator(self) -> None:
+        # P3: coordinator получает панели напрямую (sources, dictionary reload)
+        if self._conflicts_panel:
+            self._cmd_coord.set_conflicts_panel(self._conflicts_panel)
+        if getattr(self, "_dictionary_panel", None):
+            self._cmd_coord.set_dictionary_panel(self._dictionary_panel)
+
+        self._cmd_coord.reload_modules.connect(self._reload_modules)
+        self._cmd_coord.apply_apk_sources.connect(self._apply_sources_to_apk_modules)
+        self._cmd_coord.status_message.connect(self._status_label.setText)
+        self._cmd_coord.conflicts_refreshed.connect(self._on_conflicts_refreshed)
+
+    def _setup_progress_and_runner(self) -> None:
+        # Progress from [prog] JSON lines (for fill/collect etc.)
+        self._last_prog: dict[str, Any] | None = None
+        self._prog_total_modules: int = 0
+        self._prog_current_module: int = 0
 
         self._runner = ProcessController(self)
         self._runner.line_received.connect(self._on_log_line)
@@ -144,9 +168,19 @@ class MainWindow(QMainWindow):
         self._runner.status_changed.connect(self._on_status_text)
 
         self._build_ui()
-        self._load_root_presets()
+        # Wire CommandCoordinator after panels exist (P3)
+        self._configure_command_coordinator()
+        self.setAcceptDrops(True)
+        self._populate_root_combo()
         self._restore_last_root()
         self._refresh_google_module_filter()
+
+    @property
+    def _modules(self) -> dict[str, ModuleInfo]:
+        """Единая точка доступа к модулям проекта (P3). Источник — ProjectSession."""
+        if getattr(self, "_session", None) is not None:
+            return self._session.modules()
+        return {}
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -219,8 +253,7 @@ class MainWindow(QMainWindow):
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
         sidebar_layout.setSpacing(0)
-        self._module_sidebar = ModuleSidebar(theme=self._theme)
-        self._module_sidebar.module_selected.connect(self._on_sidebar_module_selected)
+        self._module_sidebar = ModuleSidebar(theme=self._theme, session=self._session)
         self._module_sidebar.module_double_clicked.connect(self._on_sidebar_module_double_clicked)
         self._module_sidebar.context_menu_requested.connect(self._on_sidebar_context_menu)
         sidebar_layout.addWidget(self._module_sidebar)
@@ -234,24 +267,18 @@ class MainWindow(QMainWindow):
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(0)
         self._translate_panel = TranslatePanel(
-            get_root=self._current_root,
-            get_current_module=self._current_module,
-            get_module_count=lambda: len(self._modules),
-            on_run_fill=self._run_fill,
-            on_dict_placeholders_json=self._quick_dict_placeholders_json,
+            session=self._session,
             parent=self,
         )
+        # P3: connect to panel's intent signals instead of passing callbacks
+        self._translate_panel.run_fill_requested.connect(self._run_fill)
+        self._translate_panel.dict_placeholders_json_requested.connect(self._quick_dict_placeholders_json)
         self._action_buttons.append(self._translate_panel.run_fill_button)
         if hasattr(self._translate_panel, "dict_placeholders_json_button"):
             self._action_buttons.append(self._translate_panel.dict_placeholders_json_button)
         self._layout_panel = LayoutPanel(
-            get_root=self._current_root,
-            get_current_module=self._current_module,
-            scope_is_all_modules=lambda: (
-                self._translate_panel.scope_is_all_modules()
-                if self._translate_panel
-                else True
-            ),
+            session=self._session,
+            translate_panel=self._translate_panel,  # P3: for scope without lambda
             parent=self,
         )
         self._layout_panel.run_button.clicked.connect(self._run_layout)
@@ -265,20 +292,20 @@ class MainWindow(QMainWindow):
         self._conflicts_panel = ConflictsPanel(
             theme=self._theme,
             runner=self._runner,
-            get_current_module_name=self._current_module_name,
-            get_modules=lambda: self._modules,
-            update_list_item=self._update_list_item,
-            update_overview=self._update_overview,
-            log_line=self._on_log_line,
-            on_apply_apk_sources=self._apply_sources_to_apk_modules,
-            on_init_conflicts=self._quick_init_conflicts,
+            session=self._session,
+            # log_line omitted (P3): panel uses no-op default; reacts via runner.finished
         )
         self._conflicts_panel.commands_enqueued.connect(self._on_conflicts_commands_enqueued)
+        # P3: signals instead of callbacks for actions
+        self._conflicts_panel.apply_sources_requested.connect(self._apply_sources_to_apk_modules)
+        self._conflicts_panel.init_conflicts_requested.connect(self._quick_init_conflicts)
         self._tabs.addTab(self._conflicts_panel, "Конфликты")
         self._action_buttons.extend(self._conflicts_panel.toolbar_buttons[1:])
-        self._dictionary_panel = DictionaryPanel(runner=self._runner, theme=self._theme)
+        self._dictionary_panel = DictionaryPanel(runner=self._runner, theme=self._theme, session=self._session)
         self._dictionary_panel.merge_requested.connect(self._on_pending_merge_requested)
         self._dictionary_panel.search_requested.connect(self._open_dictionary_search)
+        # P3: react to panel's data changes instead of poking after every reload
+        self._dictionary_panel.reloaded.connect(self._refresh_google_module_filter)
         self._tabs.addTab(self._dictionary_panel, "Словарь")
         self._tabs.addTab(self._build_log_tab(), "Лог")
         self._tabs.currentChanged.connect(self._on_tab_changed)
@@ -305,120 +332,43 @@ class MainWindow(QMainWindow):
         status.addPermanentWidget(self._btn_abort)
 
     def _build_overview_tab(self) -> QWidget:
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        w = QWidget()
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
-
-        self._project_summary = QLabel("Проект: загрузите папку и нажмите «Обновить»")
-        self._project_summary.setObjectName("hintLabel")
-        self._project_summary.setWordWrap(True)
-        layout.addWidget(self._project_summary)
-
-        self._project_progress = QProgressBar()
-        self._project_progress.setFormat("Проект %p%")
-        layout.addWidget(self._project_progress)
-
-        mod_label = QLabel("ВЫБРАННЫЙ МОДУЛЬ")
-        mod_label.setObjectName("sectionLabel")
-        layout.addWidget(mod_label)
-
-        self._stats_grid = QGridLayout()
-        self._stats_grid.setSpacing(10)
-        self._card_total = StatCard("Всего строк", theme=self._theme)
-        self._card_translated = StatCard("Переведено", tone="success", theme=self._theme)
-        self._card_placeholders = StatCard("Заглушек", tone="warning", theme=self._theme)
-        self._card_conflicts = StatCard("Конфликтов", tone="danger", theme=self._theme)
-        self._stats_cards = [
-            self._card_total,
-            self._card_translated,
-            self._card_placeholders,
-            self._card_conflicts,
-        ]
-        layout.addLayout(self._stats_grid)
-
-        progress_row = QHBoxLayout()
-        self._progress_label = QLabel("Прогресс")
-        self._progress_label.setStyleSheet(self._theme.progress_label_style())
-        self._overview_progress = QProgressBar()
-        self._overview_progress.setFormat("%p%")
-        self._overview_pct = QLabel("0%")
-        self._overview_pct.setStyleSheet(self._theme.progress_pct_style())
-        self._overview_pct.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        progress_row.addWidget(self._progress_label)
-        progress_row.addWidget(self._overview_progress, stretch=1)
-        progress_row.addWidget(self._overview_pct)
-        layout.addLayout(progress_row)
-
-        self._module_title = QLabel("Модуль не выбран")
-        self._module_title.setObjectName("moduleTitle")
-        layout.addWidget(self._module_title)
-
-        layout.addWidget(self._translate_panel)
-
-        maint_label = QLabel("БЫСТРЫЕ ДЕЙСТВИЯ")
-        maint_label.setObjectName("sectionLabel")
-        layout.addWidget(maint_label)
-        quick = QGroupBox()
-        self._quick_grid = QGridLayout(quick)
-        self._quick_grid.setSpacing(8)
-        actions: list[tuple[str, str, object, bool]] = [
-            (
-                "Добавить в словарь пропущенные строки с заглушкой « »",
-                "Заглушки\nв словарь",
-                self._quick_placeholders,
-                True,
-            ),
-            (
-                "Добавить пропуски только в JSON-словарь, APK не меняется "
-                "(collect --add-missing-placeholders; область — переключатель «Модули» выше)",
-                "Заглушки\nтолько JSON",
-                self._quick_dict_placeholders_json,
-                False,
-            ),
-            (
-                "Исправить в словарях шаблоны дат (月/年/日 → dd.MM.yyyy и плейсхолдеры)",
-                "Формат\nдат",
-                self._quick_fix_dates,
-                False,
-            ),
-            (
-                "Создать resolutions.json из conflicts — вариант с большинством модулей",
-                "Шаблон\nконфл.",
-                self._quick_init_conflicts,
-                False,
-            ),
-            ("Поиск хардкода", "Скан\nlayout", self._quick_layout_scan, False),
-            ("Перенести хардкод в strings", "В\nstrings", self._quick_layout_inject, False),
-        ]
-        self._quick_buttons = []
-        for full_label, short_label, handler, primary in actions:
-            btn = ActionButton(full_label, short_label, primary=primary)
-            btn.clicked.connect(handler)  # type: ignore[arg-type]
-            self._quick_buttons.append(btn)
-            self._action_buttons.append(btn)
-        layout.addWidget(quick)
-        layout.addStretch()
-        self._overview_content = w
-        scroll.setWidget(w)
-        relayout_grid(
-            self._stats_grid,
-            self._stats_cards,
-            container_width=1200,
-            wide_columns=4,
-            narrow_columns=2,
-            breakpoint=BREAKPOINT_NARROW,
+        self._overview_panel = OverviewPanel(
+            theme=self._theme,
+            session=self._session,
+            translate_panel=self._translate_panel,
+            quick_actions=[
+                (
+                    "Добавить в словарь пропущенные строки с заглушкой « »",
+                    "Заглушки\nв словарь",
+                    self._quick_placeholders,
+                    True,
+                ),
+                (
+                    "Добавить пропуски только в JSON-словарь, APK не меняется "
+                    "(collect --add-missing-placeholders; область — переключатель «Модули» выше)",
+                    "Заглушки\nтолько JSON",
+                    self._quick_dict_placeholders_json,
+                    False,
+                ),
+                (
+                    "Исправить в словарях шаблоны дат (月/年/日 → dd.MM.yyyy и плейсхолдеры)",
+                    "Формат\nдат",
+                    self._quick_fix_dates,
+                    False,
+                ),
+                (
+                    "Создать resolutions.json из conflicts — вариант с большинством модулей",
+                    "Шаблон\nконфл.",
+                    self._quick_init_conflicts,
+                    False,
+                ),
+                ("Поиск хардкода", "Скан\nlayout", self._quick_layout_scan, False),
+                ("Перенести хардкод в strings", "В\nstrings", self._quick_layout_inject, False),
+            ],
+            parent=self,
         )
-        relayout_action_grid(
-            self._quick_grid,
-            self._quick_buttons,
-            container_width=1200,
-            max_columns=4,
-        )
-        return scroll
+        self._action_buttons.extend(self._overview_panel.quick_buttons)
+        return self._overview_panel
 
     def _build_actions_tab(self) -> QWidget:
         scroll = QScrollArea()
@@ -432,12 +382,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._layout_panel)
 
         self._apk_panel = ApkPanel(
-            get_root=self._current_root,
-            get_current_module=self._current_module,
-            get_modules=lambda: self._modules,
             run_cli=self._run_apk_cli,
             decompile_apk=self._decompile_apk_file,
-            on_modules_changed=self._reload_modules,
+            session=self._session,
+            runner=self._runner,
             parent=self,
         )
         for btn in self._apk_panel.findChildren(QPushButton):
@@ -499,7 +447,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 16)
         bar = QHBoxLayout()
         btn_clear = QPushButton("Очистить")
-        btn_clear.clicked.connect(lambda: self._log_view.clear())
+        btn_clear.clicked.connect(self._clear_log)
         bar.addStretch()
         bar.addWidget(btn_clear)
         layout.addLayout(bar)
@@ -562,30 +510,16 @@ class MainWindow(QMainWindow):
             return BREAKPOINT_NARROW
         if self._tabs and self._tabs.width() > 0:
             return self._tabs.width()
-        if self._overview_content and self._overview_content.width() > 0:
-            return self._overview_content.width()
+        if self._overview_panel and self._overview_panel.content_widget.width() > 0:
+            return self._overview_panel.content_widget.width()
         if self._sidebar_mode == SIDEBAR_MODE_HIDDEN:
             return max(self.width() - 40, 320)
         return max(self.width() - SIDEBAR_OPEN_WIDTH, 320)
 
     def _apply_responsive_layout(self) -> None:
         content_w = self._content_area_width()
-        if self._stats_grid and self._stats_cards:
-            relayout_grid(
-                self._stats_grid,
-                self._stats_cards,
-                container_width=content_w,
-                wide_columns=4,
-                narrow_columns=2,
-                breakpoint=BREAKPOINT_NARROW,
-            )
-        if self._quick_grid and self._quick_buttons:
-            relayout_action_grid(
-                self._quick_grid,
-                self._quick_buttons,
-                container_width=content_w,
-                max_columns=4,
-            )
+        if self._overview_panel:
+            self._overview_panel.relayout(content_w)
         if self._conflicts_panel:
             self._conflicts_panel.relayout_toolbar(content_w)
 
@@ -597,12 +531,22 @@ class MainWindow(QMainWindow):
             self._btn_reload.setText("↻" if compact else "Обновить")
 
     def _on_conflicts_commands_enqueued(self) -> None:
-        self._pending_refresh_after_cmd = True
-        self._refresh_modules_after_cmd = False
+        self._cmd_coord.request_refresh_after_command(reload_modules=False)
         self._show_log_tab()
+
+    def _on_conflicts_refreshed(self) -> None:
+        """P3: targeted refresh for conflicts-only commands (driven by coordinator signal)."""
+        if self._conflicts_panel:
+            self._conflicts_panel.reload()
+            self._conflicts_panel.refresh_badges_from_cache()
+        if self._tabs and self._tabs.currentIndex() == TAB_LOG:
+            self._tabs.setCurrentIndex(TAB_CONFLICTS)
 
     def _show_log_tab(self) -> None:
         self._tabs.setCurrentIndex(TAB_LOG)
+
+    def _clear_log(self) -> None:
+        self._log_view.clear()
 
     def _toggle_theme(self) -> None:
         self._theme_mgr.toggle()
@@ -611,7 +555,7 @@ class MainWindow(QMainWindow):
         show_faq(self)
 
     def _run_apk_cli(self, args: list[str], label: str, *, select_src: str | None = None) -> None:
-        self._pending_refresh_after_cmd = False
+        # no pending module refresh for this apk op
         if select_src:
             self._pending_select_after_reload = select_src
         self._runner.run_single(args, label)
@@ -640,7 +584,9 @@ class MainWindow(QMainWindow):
             return
         if self._apk_panel is None:
             return
-        if self._module_sidebar:
+        if self._session is not None:
+            self._session.set_current_module(info.name)
+        elif self._module_sidebar:
             self._module_sidebar.set_current_module(info.name)
         self._tabs.setCurrentIndex(TAB_ACTIONS)
         self._apk_panel.build_current_module()
@@ -651,7 +597,9 @@ class MainWindow(QMainWindow):
             return
         if self._apk_panel is None:
             return
-        if self._module_sidebar:
+        if self._session is not None:
+            self._session.set_current_module(info.name)
+        elif self._module_sidebar:
             self._module_sidebar.set_current_module(info.name)
         self._tabs.setCurrentIndex(TAB_ACTIONS)
         self._apk_panel.push_current_module()
@@ -660,9 +608,9 @@ class MainWindow(QMainWindow):
         dlg = DictionarySearchDialog(
             project_root=self._current_root(),
             theme=self._theme,
-            on_saved=self._on_dictionary_search_saved,
             parent=self,
         )
+        dlg.saved.connect(self._on_dictionary_search_saved)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dlg.show()
 
@@ -685,11 +633,11 @@ class MainWindow(QMainWindow):
             dlg = ValuesRuEditorDialog(
                 info,
                 theme=self._theme,
-                on_saved=self._refresh_module_stats,
                 initial_filter=initial_filter,
                 focus_row_id=focus_row_id,
                 parent=self,
             )
+            dlg.module_saved.connect(self._refresh_module_stats)
             dlg.exec()
         except Exception as exc:
             QMessageBox.critical(
@@ -707,15 +655,15 @@ class MainWindow(QMainWindow):
             )
             return
         dlg = ApkStringSearchDialog(
-            modules=self._modules,
+            session=self._session,
             theme=self._theme,
-            on_open_hit=self._open_apk_search_hit,
             parent=self,
         )
+        dlg.hit_opened.connect(self._open_apk_search_hit)
         dlg.exec()
 
     def _open_apk_search_hit(self, hit: ApkRuSearchHit, query: str) -> None:
-        info = self._modules.get(hit.module_name)
+        info = self._get_module(hit.module_name)
         if info is None:
             QMessageBox.warning(
                 self,
@@ -723,7 +671,10 @@ class MainWindow(QMainWindow):
                 f"Модуль «{hit.module_display}» не найден в списке.",
             )
             return
-        self._module_sidebar.set_current_module(hit.module_name)
+        if self._session is not None:
+            self._session.set_current_module(hit.module_name)
+        elif self._module_sidebar:
+            self._module_sidebar.set_current_module(hit.module_name)
         self._open_values_ru_editor(
             info,
             initial_filter=query,
@@ -748,24 +699,13 @@ class MainWindow(QMainWindow):
     def _refresh_theme_styles(self) -> None:
         self._app_title.setStyleSheet(self._theme.title_label_style())
         self._path_label.setStyleSheet(self._theme.path_label_style())
-        self._progress_label.setStyleSheet(self._theme.progress_label_style())
-        self._overview_pct.setStyleSheet(self._theme.progress_pct_style())
-        for card in (
-            self._card_total,
-            self._card_translated,
-            self._card_placeholders,
-            self._card_conflicts,
-        ):
-            card.apply_theme(self._theme)
         self._log_view.apply_theme(self._theme)
+        if self._overview_panel:
+            self._overview_panel.apply_theme(self._theme)
         if self._conflicts_panel:
             self._conflicts_panel.apply_theme(self._theme)
         if self._module_sidebar:
             self._module_sidebar.apply_theme(self._theme)
-        self._refresh_module_selection_styles()
-        info = self._current_module()
-        if info:
-            self._update_overview(info)
 
     def _update_path_label(self) -> None:
         root = self._current_root()
@@ -776,9 +716,56 @@ class MainWindow(QMainWindow):
         suffix = "модулей" if n != 1 else "модуль"
         self._path_label.setText(f"{root} — {n} {suffix}")
 
-    def _load_root_presets(self) -> None:
+    def _load_recents(self) -> list[str]:
+        """Load and filter existing recent project roots from settings."""
+        raw: list[str] = list(self._settings.value(RECENT_ROOTS_KEY, [], list) or [])
+        out: list[str] = []
+        seen: set[str] = set()
+        for p in raw:
+            try:
+                pp = Path(str(p)).expanduser().resolve()
+                if pp.is_dir():
+                    k = str(pp)
+                    if k not in seen:
+                        seen.add(k)
+                        out.append(k)
+            except Exception:
+                continue
+        return out[:MAX_RECENT_ROOTS]
+
+    def _save_recents(self, recents: list[str]) -> None:
+        self._settings.setValue(RECENT_ROOTS_KEY, recents[:MAX_RECENT_ROOTS])
+
+    def _add_recent(self, path: Path | str) -> None:
+        """Prepend path to recents (dedup, persist, refresh combo)."""
+        try:
+            p = Path(path).expanduser().resolve()
+            if not p.is_dir():
+                return
+            key = str(p)
+            recents = self._load_recents()
+            if key in recents:
+                recents.remove(key)
+            recents.insert(0, key)
+            self._save_recents(recents)
+            self._populate_root_combo(preserve_current=True)
+        except Exception:
+            pass
+
+    def _populate_root_combo(self, *, preserve_current: bool = False) -> None:
+        """Rebuild combo: presets + separator + recent dirs."""
+        current_key: str | None = None
+        current_text: str | None = None
+        if preserve_current:
+            ck = self._root_combo.currentData()
+            current_key = str(ck) if ck else None
+            if not current_key:
+                current_text = self._root_combo.currentText().strip() or None
+
         self._root_combo.clear()
         seen: set[str] = set()
+
+        # Presets first
         for label, path in ROOT_PRESETS:
             resolved = path.expanduser().resolve() if path.exists() else None
             if resolved is None:
@@ -788,6 +775,28 @@ class MainWindow(QMainWindow):
                 continue
             seen.add(key)
             self._root_combo.addItem(f"{label}  ({resolved})", key)
+
+        # Recents after separator
+        recents = self._load_recents()
+        added_sep = False
+        for key in recents:
+            if key in seen:
+                continue
+            seen.add(key)
+            if not added_sep:
+                self._root_combo.insertSeparator(self._root_combo.count())
+                added_sep = True
+            self._root_combo.addItem(f"Недавнее: {key}", key)
+
+        if preserve_current:
+            if current_key:
+                idx = self._root_combo.findData(current_key)
+                if idx >= 0:
+                    self._root_combo.setCurrentIndex(idx)
+                else:
+                    self._root_combo.setEditText(current_key)
+            elif current_text:
+                self._root_combo.setEditText(current_text)
 
     def _restore_last_root(self) -> None:
         last = self._settings.value("last_root", "", str)
@@ -824,12 +833,49 @@ class MainWindow(QMainWindow):
         if root is not None:
             self._settings.setValue("last_root", str(root))
 
+    # --- Drag & drop support for project folders ---
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        md = event.mimeData()
+        if md.hasUrls():
+            for url in md.urls():
+                if url.isLocalFile():
+                    try:
+                        if Path(url.toLocalFile()).is_dir():
+                            event.acceptProposedAction()
+                            return
+                    except Exception:
+                        pass
+        event.ignore()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        md = event.mimeData()
+        if md.hasUrls():
+            for url in md.urls():
+                if url.isLocalFile():
+                    try:
+                        p = Path(url.toLocalFile())
+                        if p.is_dir():
+                            key = str(p.resolve())
+                            idx = self._root_combo.findData(key)
+                            if idx < 0:
+                                self._root_combo.addItem(key, key)
+                                idx = self._root_combo.findData(key)
+                            self._root_combo.setCurrentIndex(idx)
+                            self._settings.setValue("last_root", key)
+                            self._add_recent(p)
+                            self._reload_modules()
+                            event.acceptProposedAction()
+                            return
+                    except Exception:
+                        pass
+        event.ignore()
+
     def _on_tab_changed(self, index: int) -> None:
         if index == TAB_CONFLICTS and self._conflicts_panel:
             self._conflicts_panel.reload()
         if index == TAB_PENDING and hasattr(self, "_dictionary_panel"):
             self._dictionary_panel.reload()
-            self._refresh_google_module_filter()
+            # google refresh happens via dictionary_panel.reloaded signal (P3)
 
     def _refresh_google_module_filter(self) -> None:
         if not self._module_sidebar or not hasattr(self, "_dictionary_panel"):
@@ -849,17 +895,12 @@ class MainWindow(QMainWindow):
             idx = self._root_combo.findData(key)
         self._root_combo.setCurrentIndex(idx)
         self._settings.setValue("last_root", key)
+        self._add_recent(key)
         self._reload_modules()
 
     def _stop_module_scan_workers(self) -> None:
-        if self._stats_refresh_worker and self._stats_refresh_worker.isRunning():
-            self._stats_refresh_worker.requestInterruption()
-            self._stats_refresh_worker.wait(2000)
-        self._stats_refresh_worker = None
-        self._pending_stats_modules.clear()
-        if self._scan_worker and self._scan_worker.isRunning():
-            self._scan_worker.requestInterruption()
-            self._scan_worker.wait(2000)
+        if self._session is not None:
+            self._session.registry.stop_all_scans()
 
     def _reload_modules(self) -> None:
         root = self._current_root()
@@ -867,84 +908,30 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Папка проекта", "Укажите существующую папку с модулями.")
             return
         self._settings.setValue("last_root", str(root))
-        selected_name = self._current_module_name()
-        self._stop_module_scan_workers()
-        modules = discover_project_entries(root)
-        self._modules.clear()
-        src_paths: list[Path] = []
-        for info in modules:
-            self._modules[info.name] = info
-            if info.is_src:
-                src_paths.append(info.path)
+        self._add_recent(root)
 
+        # Делегируем загрузку в сессию/реестр (P3)
+        selected_name = self._current_module_name()
+        self._session.load_project(root)
+
+        # UI реакции, которые зависят от смены проекта
         self._update_path_label()
         if self._translate_panel:
             self._translate_panel.update_scope_label()
-        if self._module_sidebar:
-            self._module_sidebar.set_modules(self._modules)
         if self._apk_panel:
             self._apk_panel.refresh_project_hint()
-        self._update_project_summary()
 
         pick = self._pending_select_after_reload or selected_name
-        if pick and self._module_sidebar and pick in self._modules:
-            self._module_sidebar.set_current_module(pick)
+        if pick and pick in self._modules:
+            if self._session is not None:
+                self._session.set_current_module(pick)
+            elif self._module_sidebar:
+                self._module_sidebar.set_current_module(pick)
             self._pending_select_after_reload = None
 
-        self._scan_worker = ModuleScanWorker(src_paths, self)
-        self._scan_worker.module_scanned.connect(self._on_module_scanned)
-        self._scan_worker.finished_scan.connect(self._on_scan_finished)
-        self._status_label.setText("Сканирование модулей…")
-        self._scan_worker.start()
-
-    def _on_module_scanned(self, name: str, stats: dict[str, Any]) -> None:
-        info = self._modules.get(name)
-        if not info:
-            return
-        info.stats = stats
-        self._update_list_item(name)
-        self._update_project_summary()
-        if self._current_module_name() == name:
-            self._update_overview(info)
-
-    def _on_scan_finished(self) -> None:
+        # Статус "сканируем"
         if not self._runner.is_running:
-            self._status_label.setText("Готово")
-        self._update_path_label()
-        if self._module_sidebar:
-            self._module_sidebar.rebuild_list(preserve_selection=self._current_module_name())
-        self._update_project_summary()
-        self._refresh_module_selection_styles()
-
-    def _update_project_summary(self) -> None:
-        agg = aggregate_project_stats(self._modules)
-        total = agg["total"]
-        translated = agg["translated"]
-        pct = int(round(100 * translated / total)) if total else 0
-        self._project_progress.setValue(pct)
-        drift_note = ""
-        if agg.get("ready_drift_modules", 0) > 0:
-            drift_note = (
-                f" ({agg['ready_drift_modules']} с расхождениями values-ru↔словарь, "
-                f"всего {agg['dict_mismatches']})"
-            )
-        apk_note = ""
-        if agg.get("apk_only"):
-            apk_note = f" · {agg['apk_only']} APK не распаковано"
-        self._project_summary.setText(
-            f"<b>Проект:</b> {agg['src_modules']} распаковано{apk_note}"
-            f" · переведено {translated}/{total} ({pct}%) · "
-            f"заглушек {agg['placeholders']} · конфликтов в словаре {agg['conflicts']} · "
-            f"готовых модулей {agg['ready_modules']}{drift_note}"
-        )
-
-    def _update_list_item(self, name: str) -> None:
-        if self._module_sidebar:
-            self._module_sidebar.update_list_item(name)
-
-    def _refresh_module_selection_styles(self) -> None:
-        if self._module_sidebar:
-            self._module_sidebar.refresh_selection_styles()
+            self._status_label.setText("Сканирование модулей…")
 
     def _current_module_name(self) -> str | None:
         if self._module_sidebar:
@@ -952,31 +939,66 @@ class MainWindow(QMainWindow):
         return None
 
     def _current_module(self) -> ModuleInfo | None:
+        if self._session is not None:
+            m = self._session.current_module()
+            if m is not None:
+                return m
         name = self._current_module_name()
+        if not name:
+            return None
+        return self._get_module(name)
+
+    def _get_module(self, name: str | None) -> ModuleInfo | None:
         if not name:
             return None
         return self._modules.get(name)
 
     def _open_placeholders_dialog(self, info: ModuleInfo) -> None:
+        if not info.is_src:
+            return
+        stats = scan_module(info.path)
+        info.stats = stats
+        if self._session is not None:
+            self._session.update_stats(info.name, dict(stats or {}))
+        elif self._module_sidebar:
+            self._module_sidebar.update_list_item(info.name)
+
+        dlg = self._placeholders_dialog
+        if dlg is not None and dlg.isVisible():
+            if dlg.current_module().name == info.name:
+                dlg.raise_()
+                dlg.activateWindow()
+                return
+            if not dlg.load_module(info):
+                return
+            dlg.raise_()
+            dlg.activateWindow()
+            return
+
         dlg = PlaceholdersDialog(
             info,
             theme=self._theme,
-            on_saved=self._refresh_module_stats,
             find_next_module=self._find_next_module_with_placeholders,
             parent=self,
         )
-        while True:
-            result = dlg.exec()
-            next_info = dlg.take_next_module()
-            if next_info is None:
-                break
-            dlg = PlaceholdersDialog(
-                next_info,
-                theme=self._theme,
-                on_saved=self._refresh_module_stats,
-                find_next_module=self._find_next_module_with_placeholders,
-                parent=self,
-            )
+        dlg.module_saved.connect(self._refresh_module_stats)
+        dlg.module_changed.connect(self._on_placeholders_module_changed)
+        dlg.finished.connect(self._on_placeholders_dialog_closed)
+        self._placeholders_dialog = dlg
+        self._on_placeholders_module_changed(info)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def _on_placeholders_dialog_closed(self) -> None:
+        self._placeholders_dialog = None
+
+    def _on_placeholders_module_changed(self, info: ModuleInfo) -> None:
+        # Drive selection through session; overview/sidebar react via selection_changed (P3)
+        if self._session is not None:
+            self._session.set_current_module(info.name)
+        elif self._module_sidebar:
+            self._module_sidebar.set_current_module(info.name)
 
     def _find_next_module_with_placeholders(
         self, after_name: str | None
@@ -992,26 +1014,18 @@ class MainWindow(QMainWindow):
         for name in names[start:] + names[:start]:
             if after_name and name == after_name:
                 continue
-            info = self._modules.get(name)
+            info = self._get_module(name)
             if not info or not info.is_src:
                 continue
-            ph = int((info.stats or {}).get("placeholders", 0))
+            stats = scan_module(info.path)
+            info.stats = stats
+            ph = int(stats.get("placeholders", 0))
             if ph > 0:
                 return info
         return None
 
-    def _on_sidebar_module_selected(self, name: str) -> None:
-        self._refresh_module_selection_styles()
-        info = self._modules.get(name)
-        if info:
-            self._update_overview(info)
-        if self._translate_panel:
-            self._translate_panel.update_scope_label()
-        if self._tabs.currentIndex() == TAB_CONFLICTS and self._conflicts_panel:
-            self._conflicts_panel.reload()
-
     def _on_sidebar_module_double_clicked(self, name: str) -> None:
-        info = self._modules.get(name)
+        info = self._get_module(name)
         if not info:
             return
         if info.is_apk_only:
@@ -1042,9 +1056,9 @@ class MainWindow(QMainWindow):
             info,
             mismatches,
             theme=self._theme,
-            on_saved=self._refresh_module_stats,
             parent=self,
         )
+        dlg.module_saved.connect(self._refresh_module_stats)
         dlg.exec()
 
     def _fill_single_module(self, info: ModuleInfo) -> None:
@@ -1068,7 +1082,7 @@ class MainWindow(QMainWindow):
                 return
         backup_module_values_ru(info.path)
         args = build_fill_module_args(info.path, opts)
-        self._pending_refresh_after_cmd = True
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
         label = "fill"
         if opts.auto_collect:
             collect_args = self._build_collect_args(module_path=info.path)
@@ -1086,7 +1100,7 @@ class MainWindow(QMainWindow):
         if not item:
             return
         name = item.data(Qt.ItemDataRole.UserRole)
-        info = self._modules.get(name) if name else None
+        info = self._get_module(name)
         if not info:
             return
         self._module_list.setCurrentItem(item)
@@ -1165,74 +1179,8 @@ class MainWindow(QMainWindow):
                 f"Не удалось открыть папку:\n{path}",
             )
 
-    def _apply_module_stats(self, name: str, stats: dict) -> None:
-        target = self._modules.get(name)
-        if not target:
-            return
-        target.stats = stats
-        self._update_list_item(name)
-        if self._current_module_name() == name:
-            self._update_overview(target)
-
-    def _start_stats_refresh_worker(self, module_names: list[str]) -> None:
-        paths: list[Path] = []
-        for name in module_names:
-            info = self._modules.get(name)
-            if info:
-                paths.append(info.path)
-        if not paths:
-            return
-
-        worker = ModuleScanWorker(paths, self)
-        self._stats_refresh_worker = worker
-        pending = set(module_names)
-
-        def on_scanned(name: str, stats: dict) -> None:
-            if name in pending:
-                pending.discard(name)
-                self._apply_module_stats(name, stats)
-
-        def on_finished() -> None:
-            self._stats_refresh_worker = None
-            worker.deleteLater()
-            if self._pending_stats_modules:
-                names = sorted(self._pending_stats_modules)
-                self._pending_stats_modules.clear()
-                self._start_stats_refresh_worker(names)
-
-        worker.module_scanned.connect(on_scanned)
-        worker.finished.connect(on_finished)
-        worker.start()
-
     def _refresh_module_stats(self, info: ModuleInfo) -> None:
-        if self._stats_refresh_worker and self._stats_refresh_worker.isRunning():
-            self._pending_stats_modules.add(info.name)
-            return
-        self._start_stats_refresh_worker([info.name])
-
-    def _update_overview(self, info: ModuleInfo) -> None:
-        if info.is_apk_only:
-            self._module_title.setText(f"{info.display}  (APK — не распакован)")
-            self._card_total.set_value("—")
-            self._card_translated.set_value("—")
-            self._card_placeholders.set_value("—")
-            self._card_conflicts.set_value("—")
-            self._overview_progress.setValue(0)
-            self._overview_pct.setText("APK")
-            return
-        stats = info.stats or scan_module(info.path)
-        total = stats.get("total", 0)
-        translated = stats.get("translated", 0)
-        placeholders = stats.get("placeholders", 0)
-        conflicts = stats.get("conflicts", 0)
-        self._module_title.setText(f"{info.display}  ({info.name})")
-        self._card_total.set_value(str(total))
-        self._card_translated.set_value(str(translated))
-        self._card_placeholders.set_value(str(placeholders))
-        self._card_conflicts.set_value(str(conflicts))
-        pct = int(round(100 * translated / total)) if total else 0
-        self._overview_progress.setValue(pct)
-        self._overview_pct.setText(f"{pct}%")
+        self._session.refresh_stats([info.name])
 
     def _set_commands_enabled(self, enabled: bool) -> None:
         for btn in self._action_buttons:
@@ -1244,13 +1192,19 @@ class MainWindow(QMainWindow):
         self._cmd_progress.setRange(0, 0)
         self._cmd_progress.setVisible(True)
         self._status_label.setText(f"Выполняется: {label}…")
+        # reset structured progress
+        self._last_prog = None
+        self._prog_total_modules = 0
+        self._prog_current_module = 0
 
     def _on_cmd_finished(self, exit_code: int) -> None:
+        # P3: panels (Conflicts, Apk) now react to runner.finished themselves where needed.
+        # MainWindow keeps only cross-cutting concerns here (enable UI, decompile reload, summary, etc).
         finished_label = self._runner.current_label
-        if exit_code == 0 and self._conflicts_panel:
-            self._conflicts_panel.on_apply_step_finished(finished_label)
-        if self._apk_panel:
-            self._apk_panel.on_command_finished(exit_code, finished_label)
+
+        # After successful decompile, refresh module list to pick up new *_src (P3)
+        if exit_code == 0 and finished_label and "decompile" in finished_label:
+            self._reload_modules()
 
         if not self._runner.is_running:
             self._set_commands_enabled(True)
@@ -1265,44 +1219,103 @@ class MainWindow(QMainWindow):
                 f"Скрипт завершился с кодом {exit_code}.\n\n{self._runner.last_lines_text()}",
             )
 
-        if self._pending_refresh_after_cmd and not self._runner.is_running:
-            self._pending_refresh_after_cmd = False
-            reload_modules = self._refresh_modules_after_cmd
-            self._refresh_modules_after_cmd = True
-            apk_sources: set[str] = set()
-            if self._conflicts_panel:
-                apk_sources = set(self._conflicts_panel.conflict_apply_apk_sources)
-                self._conflicts_panel.conflict_apply_apk_sources = set()
-            if reload_modules:
-                self._reload_modules()
-            else:
-                if self._conflicts_panel:
-                    self._conflicts_panel.reload()
-                    self._conflicts_panel.refresh_badges_from_cache()
-                self._status_label.setText("Готово")
-                if self._tabs.currentIndex() == TAB_LOG:
-                    self._tabs.setCurrentIndex(TAB_CONFLICTS)
-            if apk_sources:
-                self._apply_sources_to_apk_modules(apk_sources)
-            if hasattr(self, "_dictionary_panel"):
-                self._dictionary_panel.reload()
-                self._refresh_google_module_filter()
+        # Structured summary for fill (and similar) when we have [prog] done
+        if exit_code == 0 and not self._runner.is_running and self._last_prog:
+            if (self._last_prog.get("phase") == "done") and any(
+                k in (self._runner.current_label or "").lower() for k in ("fill", "ensure")
+            ):
+                self._show_fill_summary(self._last_prog)
+
+        # Делегируем пост-эффекты CommandCoordinator (P3)
+        self._cmd_coord.handle_command_finished(runner_is_running=self._runner.is_running)
+        # dictionary reload is now triggered by coordinator's refresh_dictionary signal (wired above)
 
     def _on_status_text(self, text: str) -> None:
         self._status_label.setText(text)
 
     def _on_log_line(self, line: str, stream: str) -> None:
         self._log_view.append_line(line, stream)
+        if line.startswith("[prog] "):
+            try:
+                payload = line[len("[prog] "):].strip()
+                data: dict[str, Any] = json.loads(payload)
+                self._handle_prog(data)
+            except Exception:
+                # ignore malformed prog lines; keep in log for debugging
+                pass
+
+    def _handle_prog(self, data: dict[str, Any]) -> None:
+        """Update UI from machine [prog] lines emitted by fill/collect scripts."""
+        self._last_prog = data
+        phase = data.get("phase")
+        if phase == "start":
+            total = int(data.get("total", 0) or 0)
+            self._prog_total_modules = total
+            self._prog_current_module = 0
+            if total > 0:
+                self._cmd_progress.setRange(0, total)
+                self._cmd_progress.setValue(0)
+                self._cmd_progress.setVisible(True)
+        elif phase == "module_start":
+            mod = data.get("module", "")
+            if self._prog_total_modules > 0:
+                # show determinate progress by module count
+                self._cmd_progress.setRange(0, self._prog_total_modules)
+            self._status_label.setText(f"Выполняется: {self._runner.current_label} • {mod}")
+        elif phase == "file_plan":
+            mod = data.get("module", "")
+            xml = data.get("xml", "")
+            pending = data.get("pending", 0)
+            self._status_label.setText(f"{self._runner.current_label} • {mod} {xml}: {pending} строк")
+        elif phase == "item":
+            idx = data.get("idx", 0)
+            tot = data.get("total", 0)
+            mod = data.get("module", "")
+            # optional micro update; we keep module level for bar
+            if tot:
+                self._status_label.setText(f"{self._runner.current_label} • {mod} [{idx}/{tot}]")
+        elif phase == "module_done":
+            self._prog_current_module += 1
+            if self._prog_total_modules > 0:
+                self._cmd_progress.setValue(min(self._prog_current_module, self._prog_total_modules))
+        elif phase == "done":
+            # final stats available in self._last_prog
+            pass
+
+    def _show_fill_summary(self, prog: dict[str, Any]) -> None:
+        """Show a friendly summary dialog after successful fill/ensure."""
+        stats = prog.get("stats") or {}
+        lib = stats.get("library", 0)
+        goog = stats.get("google", 0)
+        unch = stats.get("unchanged", 0)
+        notlib = stats.get("not_in_library", 0)
+        ph = stats.get("registered_placeholder", 0)
+        errs = stats.get("errors", 0)
+        gcount = prog.get("google_count", 0)
+        report_path = prog.get("report", "")
+
+        text = (
+            "Заполнение завершено.\n\n"
+            f"Библиотека: {lib}  •  Google: {goog}\n"
+            f"Без изменений: {unch}  •  Ожидают: {notlib}\n"
+            f"Заглушек добавлено: {ph}  •  Ошибок: {errs}\n"
+        )
+        if gcount:
+            text += f"\nСтрок через Google: {gcount} (см. отчёт)\n"
+        if report_path:
+            text += f"\nОтчёт: {report_path}\n"
+
+        box = QMessageBox(self)
+        box.setWindowTitle("Готово: fill")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(text)
+        box.setStandardButtons(QMessageBox.StandardButton.Ok)
+        box.exec()
 
     def _abort_command(self) -> None:
         if self._conflicts_panel:
             self._conflicts_panel.conflict_apply_pending.clear()
         self._runner.kill()
-
-    def _refresh_current_module_stats(self) -> None:
-        info = self._current_module()
-        if info:
-            self._refresh_module_stats(info)
 
     def _build_collect_args(
         self,
@@ -1385,7 +1398,7 @@ class MainWindow(QMainWindow):
         args = panel.build_fill_args(parent=self)
         if not args:
             return
-        self._pending_refresh_after_cmd = True
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
         label = "fill"
         if panel.wants_dictionary_collect_chain():
             scope, module_path = self._collect_scope_label()
@@ -1436,7 +1449,7 @@ class MainWindow(QMainWindow):
         args = panel.build_ensure_dictionary_args(parent=self)
         if not args:
             return
-        self._pending_refresh_after_cmd = True
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
         self._runner.run_single(args, "fill ensure-dictionary")
         self._show_log_tab()
 
@@ -1473,7 +1486,7 @@ class MainWindow(QMainWindow):
         )
         if not args:
             return
-        self._pending_refresh_after_cmd = True
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
         label = "collect placeholders"
         self._runner.run_single(args, label)
         self._show_log_tab()
@@ -1504,7 +1517,7 @@ class MainWindow(QMainWindow):
         args = panel.build_args(parent=self)
         if not args:
             return
-        self._pending_refresh_after_cmd = True
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
         self._runner.run_single(args, panel.mode_label())
         self._show_log_tab()
 
@@ -1516,7 +1529,7 @@ class MainWindow(QMainWindow):
         args = panel.build_args(parent=self, mode="report")
         if not args:
             return
-        self._pending_refresh_after_cmd = True
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
         self._runner.run_single(args, "layout scan")
         self._show_log_tab()
 
@@ -1528,7 +1541,7 @@ class MainWindow(QMainWindow):
         args = panel.build_args(parent=self, mode="inject")
         if not args:
             return
-        self._pending_refresh_after_cmd = True
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
         self._runner.run_single(args, "layout inject")
         self._show_log_tab()
 
@@ -1582,7 +1595,7 @@ class MainWindow(QMainWindow):
             return
         paths: list[Path] = []
         for name in sorted(module_names):
-            info = self._modules.get(name)
+            info = self._get_module(name)
             if info:
                 paths.append(info.path)
         if not paths:
@@ -1596,10 +1609,10 @@ class MainWindow(QMainWindow):
             return
         backup_modules_values_ru(paths)
         total = 0
-        from gui_pkg.placeholder_editor import collect_all_module_rows
+        from gui_pkg.logic.placeholder_editor import collect_all_module_rows
 
         for name in sorted(module_names):
-            info = self._modules.get(name)
+            info = self._get_module(name)
             if not info:
                 continue
             updates = updates_for_sources(info.path, sources)
@@ -1616,5 +1629,5 @@ class MainWindow(QMainWindow):
         )
 
     def _on_pending_merge_requested(self) -> None:
-        self._pending_refresh_after_cmd = True
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
         self._show_log_tab()

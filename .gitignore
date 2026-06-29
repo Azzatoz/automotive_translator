@@ -4,3 +4,4 @@ __pycache__/
 reports/
 checkpoints/
 .cursor/
+vendor/apktools/keys/

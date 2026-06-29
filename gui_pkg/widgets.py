@@ -93,6 +93,7 @@ class ActionButton(QPushButton):
 class LogView(QPlainTextEdit):
     def __init__(self, theme: AppTheme = THEME, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("logView")
         self._theme = theme
         self.setReadOnly(True)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
@@ -180,7 +181,7 @@ class ModuleListRow(QWidget):
         self._name.setToolTip(display)
         self._name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._badge_label = QLabel(badge)
-        self._badge_label.setStyleSheet(theme.badge_stylesheet(status))  # type: ignore[arg-type]
+        self._badge_label.setStyleSheet(theme.badge_stylesheet(status, selected=selected))  # type: ignore[arg-type]
         self._badge_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self._name, stretch=1)
         layout.addWidget(self._badge_label)
@@ -215,7 +216,7 @@ class ModuleListRow(QWidget):
         self._name.setText(display)
         self._name.setStyleSheet(self._theme.module_name_style(selected))
         self._badge_label.setText(badge)
-        self._badge_label.setStyleSheet(self._theme.badge_stylesheet(status))  # type: ignore[arg-type]
+        self._badge_label.setStyleSheet(self._theme.badge_stylesheet(status, selected=selected))  # type: ignore[arg-type]
         self._name.setToolTip(display)
         self._refresh_name_elide()
 

@@ -23,9 +23,15 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from gui_pkg.apk_string_search import ApkRuSearchHit, search_all_modules
+from gui_pkg.logic import ApkRuSearchHit, search_all_modules
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
+
+# Forward for type hints (P3 session support)
+try:
+    from gui_pkg.core import ProjectSession  # type: ignore
+except Exception:  # pragma: no cover
+    ProjectSession = None  # type: ignore
 
 _COL_MODULE = 0
 _COL_RESOURCE = 1
@@ -57,7 +63,7 @@ class _SearchWorker(QThread):
         for i, info in enumerate(items, start=1):
             if self.isInterruptionRequested():
                 return
-            from gui_pkg.apk_string_search import search_module_values_ru
+            from gui_pkg.logic.apk_string_search import search_module_values_ru
 
             hits.extend(
                 search_module_values_ru(
@@ -77,18 +83,23 @@ class _SearchWorker(QThread):
 
 
 class ApkStringSearchDialog(QDialog):
+    # P3: signal instead of callback for opening a hit
+    hit_opened = pyqtSignal(ApkRuSearchHit, str)
+
     def __init__(
         self,
         *,
-        modules: dict[str, ModuleInfo],
+        modules: dict[str, ModuleInfo] | None = None,  # legacy / fallback
         theme: AppTheme,
-        on_open_hit: Callable[[ApkRuSearchHit, str], None] | None = None,
+        on_open_hit: Callable[[ApkRuSearchHit, str], None] | None = None,  # legacy
+        session: "ProjectSession | None" = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self._modules = modules
+        self._modules = modules or {}
         self._theme = theme
         self._on_open_hit = on_open_hit
+        self._session = session
         self._hits: list[ApkRuSearchHit] = []
         self._worker: _SearchWorker | None = None
         self._truncated = False
@@ -157,6 +168,14 @@ class ApkStringSearchDialog(QDialog):
 
         QShortcut(QKeySequence("Ctrl+F"), self, self._query_edit.setFocus)
 
+    def _effective_modules(self) -> dict[str, ModuleInfo]:
+        if self._session is not None:
+            try:
+                return self._session.modules()
+            except Exception:
+                pass
+        return self._modules or {}
+
     def closeEvent(self, event) -> None:
         if self._worker and self._worker.isRunning():
             self._worker.requestInterruption()
@@ -175,7 +194,8 @@ class ApkStringSearchDialog(QDialog):
             QMessageBox.information(self, "Поиск", "Введите текст для поиска.")
             return
         self._last_query = query
-        if not self._modules:
+        mods = self._effective_modules()
+        if not mods:
             QMessageBox.warning(self, "Поиск", "Нет загруженных модулей.")
             return
         if self._worker and self._worker.isRunning():
@@ -185,7 +205,7 @@ class ApkStringSearchDialog(QDialog):
         self._table.setRowCount(0)
         self._btn_open.setEnabled(False)
         self._worker = _SearchWorker(
-            self._modules,
+            mods,
             query,
             case_sensitive=self._chk_case.isChecked(),
             parent=self,
@@ -239,7 +259,10 @@ class ApkStringSearchDialog(QDialog):
 
     def _open_selected(self, *_args) -> None:
         hit = self._selected_hit()
-        if hit is None or not self._on_open_hit:
+        if hit is None:
             return
-        self._on_open_hit(hit, self._last_query)
+        q = self._last_query
+        if self._on_open_hit:
+            self._on_open_hit(hit, q)
+        self.hit_opened.emit(hit, q)
         self.accept()

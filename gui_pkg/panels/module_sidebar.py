@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -20,6 +18,12 @@ from gui_pkg.scanner import ModuleInfo, badge_text
 from gui_pkg.theme import AppTheme
 from gui_pkg.widgets import ModuleListRow
 
+# Forward reference to avoid circular import at runtime
+try:
+    from gui_pkg.core import ProjectSession  # type: ignore
+except Exception:  # pragma: no cover
+    ProjectSession = None  # type: ignore
+
 
 class ModuleSidebar(QWidget):
     """Список модулей с поиском, фильтром и сортировкой."""
@@ -32,11 +36,24 @@ class ModuleSidebar(QWidget):
         self,
         *,
         theme: AppTheme,
+        session: "ProjectSession | None" = None,  # для будущего прямого подписывания на сигналы
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._theme = theme
+        self._session = session
         self._modules: dict[str, ModuleInfo] = {}
+
+        # If a ProjectSession is provided, become reactive to it (P3)
+        if self._session is not None:
+            self._session.modules_changed.connect(self._on_session_modules_changed)
+            self._session.module_stats_updated.connect(self._on_session_module_stats_updated)
+            self._session.selection_changed.connect(self._on_session_selection_changed)
+            # Seed initial data if already loaded
+            initial = self._session.modules()
+            if initial:
+                self._modules = initial
+                self.rebuild_list()
         self._module_rows: dict[str, tuple[QListWidgetItem, ModuleListRow]] = {}
         self._sort_mode = "name"
         self._status_filter = "all"
@@ -95,7 +112,11 @@ class ModuleSidebar(QWidget):
         self.apply_filter()
 
     def set_modules(self, modules: dict[str, ModuleInfo]) -> None:
-        self._modules = modules
+        # If we have a live session, prefer its data (it is the source of truth).
+        if self._session is not None:
+            self._modules = self._session.modules()
+        else:
+            self._modules = modules
         self.rebuild_list()
 
     def rebuild_list(self, *, preserve_selection: str | None = None) -> None:
@@ -212,6 +233,9 @@ class ModuleSidebar(QWidget):
         if current:
             name = current.data(Qt.ItemDataRole.UserRole)
             if name:
+                # Push to session so other panels listening to selection_changed react (P3)
+                if self._session is not None:
+                    self._session.set_current_module(name)
                 self.module_selected.emit(name)
 
     def _on_double_clicked(self, item: QListWidgetItem) -> None:
@@ -223,3 +247,23 @@ class ModuleSidebar(QWidget):
         item = self._list.itemAt(pos)
         if item:
             self.context_menu_requested.emit(pos, item)
+
+    # --- ProjectSession signal handlers (P3) ---
+    def _on_session_modules_changed(self) -> None:
+        if self._session is not None:
+            self._modules = self._session.modules()
+        self.rebuild_list()
+
+    def _on_session_module_stats_updated(self, name: str) -> None:
+        # Only refresh the specific item for efficiency
+        self.update_list_item(name)
+        # Also keep aggregate view fresh if this item is selected
+        current = self.current_module_name()
+        if current == name:
+            # Let parent (MainWindow) handle overview if needed via its own signal wiring
+            pass
+
+    def _on_session_selection_changed(self, name: str | None) -> None:
+        if name:
+            self.set_current_module(name)
+            self.refresh_selection_styles()

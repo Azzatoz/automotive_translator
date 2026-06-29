@@ -49,6 +49,8 @@ def _cmd_build(args: argparse.Namespace) -> int:
         custom_pk8=args.pk8.resolve() if args.pk8 else None,
         custom_x509=args.x509.resolve() if args.x509 else None,
         keep_src=not args.remove_src,
+        framework_dir=args.framework_dir.resolve() if args.framework_dir else None,
+        use_framework=not args.no_framework,
     )
     return 0
 
@@ -97,6 +99,17 @@ def main() -> int:
         "--remove-src",
         action="store_true",
         help="Удалить папку исходников после сборки (как build-apk.sh)",
+    )
+    p_build.add_argument(
+        "--framework-dir",
+        type=Path,
+        default=None,
+        help="Папка с 1.apk для apktool -p (по умолчанию: framework-res/ или APKTOOL_FRAME_PATH)",
+    )
+    p_build.add_argument(
+        "--no-framework",
+        action="store_true",
+        help="Собрать без apktool -p",
     )
     p_build.set_defaults(func=_cmd_build)
 

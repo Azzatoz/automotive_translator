@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from gui_pkg.similar_search import search_similar_in_library
+from gui_pkg.logic import search_similar_in_library
 
 
 class SimilarTranslationsDialog(QDialog):

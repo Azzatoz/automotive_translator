@@ -74,6 +74,11 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 _CYRILLIC_RE = re.compile(r"[а-яА-ЯёЁ]")
 
 
+def _prog(**fields: Any) -> None:
+    """Machine-readable progress. Emitted as [prog] JSON. Humans can ignore these lines."""
+    print("[prog]", json.dumps(fields, ensure_ascii=False), flush=True)
+
+
 class SkipTranslation(Exception):
     """Исходник не на --source-lang: не переводить и не менять values-ru."""
 
@@ -922,6 +927,7 @@ def _fill_one_xml(
     total = len(work)
     if total:
         print(f"[{module_name}] {xml_name}: {total} строк к переводу", flush=True)
+        _prog(phase="file_plan", module=module_name, xml=xml_name, pending=total)
 
     for idx, (sk, res_key, src_el, tgt_el, variants) in enumerate(work, 1):
         src_text = canonical_source_text(
@@ -942,6 +948,7 @@ def _fill_one_xml(
             done_keys.add(sk)
         if idx == 1 or idx == total or idx % 25 == 0:
             print(f"  [{idx}/{total}] {res_key}", flush=True)
+            _prog(phase="item", module=module_name, xml=xml_name, idx=idx, total=total, key=res_key)
 
     return errors, merged_root, values_ru_path
 
@@ -1708,12 +1715,15 @@ def main() -> int:
         flush=True,
     )
 
+    _prog(phase="start", modules=[m.name for m in modules], total=len(modules))
+
     xml_files: tuple[str, ...] = ("strings.xml",) if args.strings_only else TRANSLATABLE_XML
     report = SessionReport()
     rc = 0
 
     for mod in modules:
         print(f"[module] {mod.name}", flush=True)
+        _prog(phase="module_start", module=mod.name)
         if args.ensure_dictionary:
             overwrite = not args.no_overwrite
             fill_module_ensure_dictionary(
@@ -1728,6 +1738,7 @@ def main() -> int:
                 xml_files=xml_files,
                 report=report,
             )
+            _prog(phase="module_done", module=mod.name)
             continue
         module_dirty: set[Track] = set()
         for pass_source_lang, pass_label, pass_lang_filter in fill_passes:
@@ -1756,6 +1767,7 @@ def main() -> int:
                 dirty_tracks=module_dirty if args.google_then_placeholders else None,
             )
             rc = max(rc, r)
+        _prog(phase="module_done", module=mod.name)
 
     write_report(
         args.report_output.resolve(),
@@ -1786,6 +1798,8 @@ def main() -> int:
     )
     if report.google_entries:
         print(f"  строк через Google: {len(report.google_entries)} (полный список в отчёте)")
+
+    _prog(phase="done", stats=report.stats.__dict__, google_count=len(report.google_entries), report=str(args.report_output))
     return rc
 
 

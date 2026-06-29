@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -27,13 +27,13 @@ from PyQt6.QtWidgets import (
 )
 
 from gui_pkg.backup import backup_module_values_ru
-from gui_pkg.placeholder_editor import (
+from gui_pkg.logic import (
+    PlaceholderUndoStack,
     PlaceholderRow,
     apply_placeholder_translations,
     collect_all_module_rows,
     row_accepts_ru,
 )
-from gui_pkg.placeholder_undo import PlaceholderUndoStack
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
 
@@ -52,6 +52,8 @@ def _source_locale_label(module_path) -> str:
 
 
 class ValuesRuEditorDialog(QDialog):
+    module_saved = pyqtSignal(ModuleInfo)
+
     def __init__(
         self,
         module: ModuleInfo,
@@ -487,6 +489,7 @@ class ValuesRuEditorDialog(QDialog):
             self._rebuild_table()
         if self._on_saved:
             self._on_saved(self._module)
+        self.module_saved.emit(self._module)
         self._update_dirty_buttons()
         return True
 
@@ -533,4 +536,5 @@ class ValuesRuEditorDialog(QDialog):
         self._apply_filter() if self._filter_edit.text().strip() else self._rebuild_table()
         if self._on_saved:
             self._on_saved(self._module)
+        self.module_saved.emit(self._module)
         self._update_dirty_buttons()

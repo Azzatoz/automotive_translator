@@ -13,12 +13,25 @@ python3 scripts/setup_apk_tools.py
 - `apktool.jar`, `apksigner.jar`, `zipalign`
 - ключи Deepal и testkey (`keys/`)
 
-Источники (по порядку): переменная `APKTOOLS_ROOT`, `/opt/apktools/Resources`, `zipalign` из `ANDROID_HOME`.
+Источники JAR и ключей: переменная `APKTOOLS_ROOT`, `/opt/apktools/Resources`.
+
+`zipalign` и `lib64/libc++.so` — из Android SDK build-tools (копируются в эту папку при `setup_apk_tools.py`).
 
 ## Требования на ПК
 
 - **Java** (OpenJDK 11+) в `PATH`
 - **adb** — только для push на устройство (platform-tools)
+
+## framework-res (сборка системных APK)
+
+Положите framework с головного устройства в `framework-res/` в корне репозитория:
+
+```
+framework-res/1.apk
+```
+
+При `build` apktool получит `-p framework-res` (или путь из `APKTOOL_FRAME_PATH`).
+Без `1.apk` сборка системных модулей часто падает на `@android:color/…` и стилях framework.
 
 ## CLI
 

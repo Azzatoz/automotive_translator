@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 
 from gui_pkg.config import REPO_ROOT, SCRIPTS_DIR, SETTINGS_APP, SETTINGS_ORG
 from gui_pkg.confirm import confirm_dangerous_action
+from gui_pkg.process import ProcessController
 from gui_pkg.scanner import ModuleInfo
 
 _LIB = REPO_ROOT / "library"
@@ -43,12 +44,14 @@ class ApkPanel(QGroupBox):
     def __init__(
         self,
         *,
-        get_root: Callable[[], Path | None],
-        get_current_module: Callable[[], ModuleInfo | None],
-        get_modules: Callable[[], dict[str, ModuleInfo]],
+        get_root: Callable[[], Path | None] | None = None,  # legacy; prefer session (P3)
+        get_current_module: Callable[[], ModuleInfo | None] | None = None,
+        get_modules: Callable[[], dict[str, ModuleInfo]] | None = None,
         run_cli: Callable[[list[str], str], None],
         decompile_apk: Callable[[str], None],
-        on_modules_changed: Callable[[], None] | None = None,
+        on_modules_changed: Callable[[], None] | None = None,  # legacy, no longer used (P3)
+        session: "ProjectSession | None" = None,
+        runner: ProcessController | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__("3.  APK: распаковка, сборка, push", parent)
@@ -57,7 +60,13 @@ class ApkPanel(QGroupBox):
         self._get_modules = get_modules
         self._run_cli = run_cli
         self._decompile_apk = decompile_apk
-        self._on_modules_changed = on_modules_changed
+        self._on_modules_changed = None  # P3: panels react via session signals
+        self._session = session
+        self._runner = runner
+        if self._session is not None:
+            self._session.modules_changed.connect(self._on_session_modules_changed)
+        if self._runner is not None:
+            self._runner.finished.connect(self._on_runner_finished)
         self._settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
 
         root = QVBoxLayout(self)
@@ -184,8 +193,43 @@ class ApkPanel(QGroupBox):
         self._settings.setValue("apk/custom_pk8", self._pk8_edit.text().strip())
         self._settings.setValue("apk/custom_x509", self._x509_edit.text().strip())
 
+    def _effective_modules(self):
+        if self._session is not None:
+            return self._session.modules()
+        if self._get_modules is not None:
+            return self._get_modules()
+        return {}
+
+    def _effective_current_module(self):
+        if self._session is not None:
+            m = self._session.current_module()
+            if m is not None:
+                return m
+        if self._get_current_module is not None:
+            return self._get_current_module()
+        return None
+
+    def _effective_root(self) -> Path | None:
+        if self._session is not None:
+            try:
+                r = getattr(self._session, "root", None)
+                if r:
+                    return r
+            except Exception:
+                pass
+        if self._get_root is not None:
+            try:
+                return self._get_root()
+            except Exception:
+                pass
+        return None
+
+    def _on_session_modules_changed(self) -> None:
+        self.refresh_project_hint()
+        # legacy on_modules_changed no longer wired (P3)
+
     def refresh_project_hint(self) -> None:
-        modules = self._get_modules()
+        modules = self._effective_modules()
         src_n = sum(1 for m in modules.values() if m.is_src)
         apk_n = sum(1 for m in modules.values() if m.is_apk_only)
         paired = sum(1 for m in modules.values() if m.is_src and m.apk_path is not None)
@@ -202,9 +246,10 @@ class ApkPanel(QGroupBox):
     def refresh_status(self) -> None:
         status = toolchain_status()
         if status.get("ok"):
+            fw = " ✓" if status.get("framework_ok") else " —"
             text = (
                 f"✅ Инструменты готовы · java ✓ · adb "
-                f"{'✓' if status.get('adb') else '—'} · vendor/apktools"
+                f"{'✓' if status.get('adb') else '—'} · vendor/apktools · framework-res{fw}"
             )
         else:
             issues = status.get("issues") or status.get("error") or "не настроено"
@@ -221,11 +266,11 @@ class ApkPanel(QGroupBox):
 
     def _pick_src_dir(self) -> Path | None:
         start = ""
-        mod = self._get_current_module()
+        mod = self._effective_current_module()
         if mod and mod.is_src:
             start = str(mod.path)
         else:
-            root = self._get_root()
+            root = self._effective_root()
             if root:
                 start = str(root)
         path = QFileDialog.getExistingDirectory(self, "Папка *_src", start)
@@ -262,7 +307,7 @@ class ApkPanel(QGroupBox):
         self._decompile_apk(apk)
 
     def _decompile_selected(self) -> None:
-        mod = self._get_current_module()
+        mod = self._effective_current_module()
         if not mod:
             QMessageBox.warning(self, "APK", "Выберите APK в списке модулей слева.")
             return
@@ -283,14 +328,14 @@ class ApkPanel(QGroupBox):
         self._decompile_apk_path(str(apk))
 
     def _decompile_other_apk(self) -> None:
-        root = self._get_root()
+        root = self._effective_root()
         start = str(root) if root else ""
         path, _ = QFileDialog.getOpenFileName(self, "Выберите APK", start, "APK (*.apk)")
         if path:
             self._decompile_apk_path(path)
 
     def _build_current_module(self) -> None:
-        mod = self._get_current_module()
+        mod = self._effective_current_module()
         if not mod:
             QMessageBox.warning(self, "APK", "Выберите распакованный модуль слева.")
             return
@@ -311,7 +356,7 @@ class ApkPanel(QGroupBox):
             self._run_cli(args, f"apk build {src.name}")
 
     def _fill_package_from_module(self) -> None:
-        mod = self._get_current_module()
+        mod = self._effective_current_module()
         if not mod or not mod.is_src:
             QMessageBox.warning(self, "APK", "Выберите распакованный модуль слева.")
             return
@@ -326,7 +371,7 @@ class ApkPanel(QGroupBox):
         self._package_edit.setText(pkg)
 
     def _push_current_module(self) -> None:
-        mod = self._get_current_module()
+        mod = self._effective_current_module()
         if not mod or not mod.is_src:
             QMessageBox.warning(self, "APK", "Выберите распакованный модуль слева.")
             return
@@ -378,7 +423,12 @@ class ApkPanel(QGroupBox):
         self._fill_package_from_module()
         self._push_current_module()
 
+    def _on_runner_finished(self, exit_code: int) -> None:
+        label = getattr(self._runner, "current_label", None) or ""
+        self.on_command_finished(exit_code, label)
+
     def on_command_finished(self, exit_code: int, label: str) -> None:
+        # Legacy method (P3): panels now prefer reacting to runner.finished or session signals.
         self.refresh_status()
         if exit_code != 0:
             return
@@ -386,5 +436,3 @@ class ApkPanel(QGroupBox):
             self.refresh_status()
         if label.startswith("apk decompile"):
             self.refresh_project_hint()
-            if self._on_modules_changed:
-                self._on_modules_changed()

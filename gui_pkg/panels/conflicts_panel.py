@@ -31,19 +31,22 @@ class ConflictsPanel(QWidget):
     """Панель конфликтов словаря."""
 
     commands_enqueued = pyqtSignal()
+    apply_sources_requested = pyqtSignal(set)  # P3 signal instead of callback
+    init_conflicts_requested = pyqtSignal()
 
     def __init__(
         self,
         *,
         theme: AppTheme,
         runner: ProcessController,
-        get_current_module_name: Callable[[], str | None],
-        get_modules: Callable[[], dict[str, ModuleInfo]],
-        update_list_item: Callable[[str], None],
-        update_overview: Callable[[ModuleInfo], None],
-        log_line: Callable[[str, str], None],
-        on_apply_apk_sources: Callable[[set[str]], None],
-        on_init_conflicts: Callable[[], None],
+        get_current_module_name: Callable[[], str | None] | None = None,
+        session: "ProjectSession | None" = None,
+        get_modules: Callable[[], dict[str, ModuleInfo]] | None = None,
+        update_list_item: Callable[[str], None] | None = None,
+        update_overview: Callable[[ModuleInfo], None] | None = None,
+        log_line: Callable[[str, str], None] | None = None,
+        on_apply_apk_sources: Callable[[set[str]], None] = None,  # legacy fallback
+        on_init_conflicts: Callable[[], None] = None,  # legacy fallback
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -51,11 +54,20 @@ class ConflictsPanel(QWidget):
         self._runner = runner
         self._get_current_module_name = get_current_module_name
         self._get_modules = get_modules
-        self._update_list_item = update_list_item
-        self._update_overview = update_overview
-        self._log_line = log_line
+        self._update_list_item = update_list_item or (lambda _n: None)
+        self._update_overview = update_overview or (lambda _i: None)
+        self._log_line = log_line or (lambda *_a: None)
         self._on_apply_apk_sources = on_apply_apk_sources
         self._on_init_conflicts = on_init_conflicts
+        self._session = session
+
+        if self._session is not None:
+            self._session.modules_changed.connect(self.reload)
+            self._session.selection_changed.connect(self._on_session_selection_changed)
+
+        # P3: react to command completion directly (no need for MainWindow to call on_*)
+        if self._runner is not None:
+            self._runner.finished.connect(self._on_runner_finished)
 
         self._conflict_widgets: list[ConflictEntryWidget] = []
         self._conflicts_toolbar_buttons: list[ActionButton] = []
@@ -99,7 +111,7 @@ class ConflictsPanel(QWidget):
             (
                 "Подставить популярный вариант",
                 "Большинство",
-                self._on_init_conflicts,
+                self._emit_init_conflicts,
                 False,
             ),
             ("Выделить все", "Все", self._highlight_all, False),
@@ -166,6 +178,10 @@ class ConflictsPanel(QWidget):
         for w in self._conflict_widgets:
             w.apply_theme(theme)
 
+    def _on_session_selection_changed(self, name: str | None) -> None:
+        # P3: on selection change, re-evaluate the conflicts list (checkbox decides filter)
+        self.reload()
+
     def relayout_toolbar(self, width: int) -> None:
         relayout_action_grid(
             self._conflicts_toolbar_grid,
@@ -174,10 +190,24 @@ class ConflictsPanel(QWidget):
             max_columns=3,
         )
 
+    def _effective_modules(self) -> dict[str, ModuleInfo]:
+        if self._session is not None:
+            return self._session.modules()
+        if self._get_modules is not None:
+            return self._get_modules()
+        return {}
+
+    def _effective_current_module_name(self) -> str | None:
+        if self._session is not None and self._session.current_module_name:
+            return self._session.current_module_name
+        if self._get_current_module_name is not None:
+            return self._get_current_module_name()
+        return None
+
     def reload(self) -> None:
         self._clear_layout()
         module_name = (
-            self._get_current_module_name()
+            self._effective_current_module_name()
             if self._chk_filter_module_conflicts.isChecked()
             else None
         )
@@ -223,6 +253,12 @@ class ConflictsPanel(QWidget):
 
         self._update_summary()
 
+    def _on_runner_finished(self, exit_code: int) -> None:
+        if exit_code != 0:
+            return
+        label = getattr(self._runner, "current_label", None) or ""
+        self.on_apply_step_finished(label)
+
     def on_apply_step_finished(self, label: str) -> bool:
         """Обработать завершение apply conflicts (track). Возвращает True если обработано."""
         prefix = "apply conflicts ("
@@ -250,7 +286,7 @@ class ConflictsPanel(QWidget):
         from gui_pkg.scanner import count_conflicts_for_module, load_conflicts_cache
 
         cache = load_conflicts_cache()
-        modules = self._get_modules()
+        modules = self._effective_modules()
         for name, info in modules.items():
             if not info.stats:
                 info.stats = {}
@@ -267,17 +303,33 @@ class ConflictsPanel(QWidget):
                     conflicts=0,
                     dict_mismatches=int(info.stats.get("dict_mismatches", 0)),
                 )
-            self._update_list_item(name)
-        current_name = self._get_current_module_name()
+            if self._session is not None:
+                self._session.update_stats(name, dict(info.stats or {}))
+            else:
+                self._update_list_item(name)
+        current_name = self._effective_current_module_name()
         if current_name:
             info = modules.get(current_name)
             if info:
-                self._update_overview(info)
+                if self._session is not None:
+                    self._session.update_stats(current_name, dict(info.stats or {}))
+                else:
+                    self._update_overview(info)
+
+    def _emit_apply_sources(self, sources: set[str]) -> None:
+        if self._on_apply_apk_sources:
+            self._on_apply_apk_sources(sources)
+        self.apply_sources_requested.emit(sources)
+
+    def _emit_init_conflicts(self) -> None:
+        if self._on_init_conflicts:
+            self._on_init_conflicts()
+        self.init_conflicts_requested.emit()
 
     def apply_to_apk_current_module(self) -> None:
         from gui_pkg.scanner import load_conflicts_cache
 
-        info = self._get_modules().get(self._get_current_module_name() or "")
+        info = self._effective_modules().get(self._effective_current_module_name() or "")
         if not info:
             QMessageBox.information(self, "APK", "Выберите модуль слева.")
             return
@@ -306,7 +358,7 @@ class ConflictsPanel(QWidget):
                 "Нет конфликтов с выбранным переводом для этого модуля.",
             )
             return
-        self._on_apply_apk_sources(sources)
+        self._emit_apply_sources(sources)
 
     def apply_conflicts(self, *, only_highlighted: bool) -> None:
         if self._runner.is_running:

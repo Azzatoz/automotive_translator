@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 from gui_pkg.config import SCRIPTS_DIR
 from gui_pkg.scanner import ModuleInfo
 
-FillMode = Literal["normal", "library_only", "library_placeholders"]
+FillMode = Literal["normal", "library_only", "library_placeholders", "google_placeholders"]
 
 
 @dataclass
@@ -35,11 +35,16 @@ class FillModuleOptions:
 
     @classmethod
     def from_translate_panel(cls, panel: QWidget) -> FillModuleOptions:
-        from gui_pkg.translate_panel import TranslatePanel
+        from gui_pkg.panels.translate_panel import TranslatePanel
 
         if not isinstance(panel, TranslatePanel):
             return cls()
-        mode_map = {0: "normal", 1: "library_only", 2: "library_placeholders"}
+        mode_map = {
+            0: "normal",
+            1: "library_only",
+            2: "library_placeholders",
+            3: "google_placeholders",
+        }
         mode = mode_map.get(panel._mode_group.checkedId(), "normal")
         return cls(
             mode=mode,
@@ -56,6 +61,8 @@ def build_fill_module_args(module_path: Path, opts: FillModuleOptions) -> list[s
         args.append("--library-only")
     elif opts.mode == "library_placeholders":
         args.append("--ensure-dictionary")
+    elif opts.mode == "google_placeholders":
+        args.append("--google-then-placeholders")
     args.extend(["-m", str(module_path)])
     if opts.no_overwrite:
         args.append("--no-overwrite")
@@ -101,8 +108,14 @@ class FillModuleDialog(QDialog):
         self._rb_normal = QRadioButton("Словарь + Google")
         self._rb_library_only = QRadioButton("Только словарь")
         self._rb_library_placeholders = QRadioButton("Словарь + создать заглушки")
+        self._rb_google_placeholders = QRadioButton("Словарь + Google + заглушки")
         for i, rb in enumerate(
-            (self._rb_normal, self._rb_library_only, self._rb_library_placeholders)
+            (
+                self._rb_normal,
+                self._rb_library_only,
+                self._rb_library_placeholders,
+                self._rb_google_placeholders,
+            )
         ):
             self._mode_group.addButton(rb, i)
             mode_layout.addWidget(rb)
@@ -153,6 +166,7 @@ class FillModuleDialog(QDialog):
             "normal": self._rb_normal,
             "library_only": self._rb_library_only,
             "library_placeholders": self._rb_library_placeholders,
+            "google_placeholders": self._rb_google_placeholders,
             "ensure_dictionary": self._rb_library_placeholders,
         }
         mode_buttons.get(d.mode, self._rb_normal).setChecked(True)
@@ -178,11 +192,15 @@ class FillModuleDialog(QDialog):
                 "Словарь в APK; для пропусков — заглушка « » в словарь и values-ru. "
                 "Google не вызывается."
             ),
+            3: (
+                "Словарь en+zh, затем Google (en, потом zh); если Google не помог — "
+                "заглушка « » в словарь и values-ru (без ошибки)."
+            ),
         }
         self._mode_hint.setText(hints.get(mode_id, ""))
 
     def options(self) -> FillModuleOptions:
-        mode_map = {0: "normal", 1: "library_only", 2: "library_placeholders"}
+        mode_map = {0: "normal", 1: "library_only", 2: "library_placeholders", 3: "google_placeholders"}
         return FillModuleOptions(
             mode=mode_map.get(self._mode_group.checkedId(), "normal"),
             no_overwrite=self._chk_no_overwrite.isChecked(),

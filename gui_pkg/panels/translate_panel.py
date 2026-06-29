@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -21,26 +22,43 @@ from PyQt6.QtWidgets import (
 from gui_pkg.config import SCRIPTS_DIR
 from gui_pkg.scanner import ModuleInfo
 
+# Forward for type hints without hard dep at import time
+try:
+    from gui_pkg.core import ProjectSession  # type: ignore
+except Exception:  # pragma: no cover
+    ProjectSession = None  # type: ignore
+
 
 class TranslatePanel(QGroupBox):
     """Быстрые действия — перевод APK и словарь."""
 
+    # P3: panels emit intents; MainWindow (or coordinator) handles the actual commands
+    run_fill_requested = pyqtSignal()
+    dict_placeholders_json_requested = pyqtSignal()
+
     def __init__(
         self,
         *,
-        get_root: Callable[[], Path | None],
-        get_current_module: Callable[[], ModuleInfo | None],
-        get_module_count: Callable[[], int],
-        on_run_fill: Callable[[], None],
-        on_dict_placeholders_json: Callable[[], None] | None = None,
+        get_root: Callable[[], Path | None] | None = None,
+        get_current_module: Callable[[], ModuleInfo | None] | None = None,
+        get_module_count: Callable[[], int] | None = None,
+        on_run_fill: Callable[[], None] | None = None,  # legacy compat
+        on_dict_placeholders_json: Callable[[], None] | None = None,  # legacy compat
+        session: "ProjectSession | None" = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__("Быстрые действия — перевод", parent)
         self._get_root = get_root
         self._get_current_module = get_current_module
-        self._get_module_count = get_module_count
-        self._on_run_fill = on_run_fill
+        self._get_module_count = get_module_count or (lambda: 0)
+        self._on_run_fill = on_run_fill  # kept for transition
         self._on_dict_placeholders_json = on_dict_placeholders_json
+        self._session = session  # P3: prefer session data and signals when available
+
+        if self._session is not None:
+            # React to module changes without waiting for MainWindow to poke us
+            self._session.modules_changed.connect(self.update_scope_label)
+            self._session.selection_changed.connect(self._on_session_selection_for_scope)
 
         root = QVBoxLayout(self)
         root.setSpacing(10)
@@ -86,9 +104,15 @@ class TranslatePanel(QGroupBox):
         self._rb_normal = QRadioButton("Словарь + Google")
         self._rb_library_only = QRadioButton("Только словарь")
         self._rb_library_placeholders = QRadioButton("Словарь + создать заглушки")
+        self._rb_google_placeholders = QRadioButton("Словарь + Google + заглушки")
         self._rb_normal.setChecked(True)
         for i, rb in enumerate(
-            (self._rb_normal, self._rb_library_only, self._rb_library_placeholders)
+            (
+                self._rb_normal,
+                self._rb_library_only,
+                self._rb_library_placeholders,
+                self._rb_google_placeholders,
+            )
         ):
             self._mode_group.addButton(rb, i)
         mode_col = QVBoxLayout()
@@ -98,6 +122,7 @@ class TranslatePanel(QGroupBox):
         mode_row1.addStretch()
         mode_row2 = QHBoxLayout()
         mode_row2.addWidget(self._rb_library_placeholders)
+        mode_row2.addWidget(self._rb_google_placeholders)
         mode_row2.addStretch()
         mode_col.addLayout(mode_row1)
         mode_col.addLayout(mode_row2)
@@ -148,20 +173,19 @@ class TranslatePanel(QGroupBox):
         dict_hint.setObjectName("hintLabel")
         dict_hint.setWordWrap(True)
         dict_layout.addWidget(dict_hint)
-        if self._on_dict_placeholders_json is not None:
-            btn_json = QPushButton("Заглушки только в JSON (без APK)")
-            btn_json.setToolTip(
-                "collect --add-missing-placeholders — область по переключателю «Модули» выше"
-            )
-            btn_json.clicked.connect(self._on_dict_placeholders_json)
-            dict_layout.addWidget(btn_json)
-            self.dict_placeholders_json_button = btn_json
+        btn_json = QPushButton("Заглушки только в JSON (без APK)")
+        btn_json.setToolTip(
+            "collect --add-missing-placeholders — область по переключателю «Модули» выше"
+        )
+        btn_json.clicked.connect(self._emit_dict_json)
+        dict_layout.addWidget(btn_json)
+        self.dict_placeholders_json_button = btn_json
         self._dict_options.setVisible(False)
         root.addWidget(self._dict_options)
 
         self.run_fill_button = QPushButton("Перевести APK")
         self.run_fill_button.setObjectName("primaryBtn")
-        self.run_fill_button.clicked.connect(self._on_run_fill)
+        self.run_fill_button.clicked.connect(self._emit_run_fill)
         root.addWidget(self.run_fill_button)
 
         self._task_group.buttonClicked.connect(self._on_task_changed)
@@ -171,6 +195,48 @@ class TranslatePanel(QGroupBox):
 
     def scope_is_all_modules(self) -> bool:
         return self._rb_scope_all.isChecked()
+
+    def _on_session_selection_for_scope(self, _name: str | None) -> None:
+        self.update_scope_label()
+
+    # --- P3 helpers: prefer ProjectSession when available ---
+    def _effective_root(self) -> Path | None:
+        if self._session is not None:
+            try:
+                r = self._session.root
+                if r:
+                    return r
+            except Exception:
+                pass
+        if self._get_root is not None:
+            try:
+                return self._get_root()
+            except Exception:
+                pass
+        return None
+
+    def _effective_current_module(self):
+        if self._session is not None:
+            m = self._session.current_module()
+            if m is not None:
+                return m
+        if self._get_current_module is not None:
+            try:
+                return self._get_current_module()
+            except Exception:
+                pass
+        return None
+
+    def _effective_module_count(self) -> int:
+        if self._session is not None:
+            try:
+                return len(self._session.modules())
+            except Exception:
+                pass
+        try:
+            return self._get_module_count()
+        except Exception:
+            return 0
 
     def is_apk_task(self) -> bool:
         return self._rb_task_apk.isChecked()
@@ -201,11 +267,11 @@ class TranslatePanel(QGroupBox):
         self.update_scope_label()
 
     def update_scope_label(self) -> None:
-        root = self._get_root()
-        info = self._get_current_module()
+        root = self._effective_root()
+        info = self._effective_current_module()
         if self.scope_is_all_modules():
             if root:
-                n = self._get_module_count()
+                n = self._effective_module_count()
                 self._scope_label.setText(f"Обработка: все модули ({n})")
             else:
                 self._scope_label.setText("Укажите папку проекта вверху окна.")
@@ -218,7 +284,7 @@ class TranslatePanel(QGroupBox):
 
     def build_ensure_dictionary_args(self, *, parent: QWidget) -> list[str] | None:
         """fill --ensure-dictionary: заглушки в словарь и values-ru (без collect)."""
-        root = self._get_root()
+        root = self._effective_root()
         if root is None:
             QMessageBox.warning(parent, "fill", "Укажите папку проекта.")
             return None
@@ -228,7 +294,7 @@ class TranslatePanel(QGroupBox):
         if self.scope_is_all_modules():
             args.extend(["--root", str(root)])
         else:
-            info = self._get_current_module()
+            info = self._effective_current_module()
             if not info:
                 QMessageBox.warning(
                     parent,
@@ -247,7 +313,7 @@ class TranslatePanel(QGroupBox):
         return args
 
     def build_fill_args(self, *, parent: QWidget) -> list[str] | None:
-        root = self._get_root()
+        root = self._effective_root()
         if root is None:
             QMessageBox.warning(parent, "fill", "Укажите папку проекта.")
             return None
@@ -261,11 +327,13 @@ class TranslatePanel(QGroupBox):
                 args.append("--library-only")
             elif mode_id == 2:
                 args.append("--ensure-dictionary")
+            elif mode_id == 3:
+                args.append("--google-then-placeholders")
 
         if self.scope_is_all_modules():
             args.extend(["--root", str(root)])
         else:
-            info = self._get_current_module()
+            info = self._effective_current_module()
             if not info:
                 QMessageBox.warning(
                     parent,
@@ -320,5 +388,27 @@ class TranslatePanel(QGroupBox):
                 "Словарь en+zh в APK; для пропусков — заглушка « » в словарь и values-ru. "
                 "Google не вызывается."
             ),
+            3: (
+                "Словарь en+zh, затем Google (сначала en, потом zh); оставшиеся пропуски — "
+                "заглушка « » в словарь и values-ru (без остановки на ошибке Google)."
+            ),
         }
         self._fill_mode_hint.setText(hints.get(mode_id, ""))
+
+    # --- P3 signal emitters for actions (decouples UI from command logic) ---
+    def _emit_run_fill(self) -> None:
+        # legacy direct callback (if someone passed on_run_fill)
+        if self._on_run_fill is not None:
+            try:
+                self._on_run_fill()
+            except Exception:
+                pass
+        self.run_fill_requested.emit()
+
+    def _emit_dict_json(self) -> None:
+        if self._on_dict_placeholders_json is not None:
+            try:
+                self._on_dict_placeholders_json()
+            except Exception:
+                pass
+        self.dict_placeholders_json_requested.emit()

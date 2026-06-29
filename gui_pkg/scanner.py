@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from gui_pkg.config import TRACKS
-from gui_pkg.module_align import count_module_dict_mismatches
-from gui_pkg.placeholder_editor import module_translation_stats
+from gui_pkg.logic.module_align import count_module_dict_mismatches
+from gui_pkg.logic.placeholder_editor import module_translation_stats
 
 
 def display_module_name(folder_name: str) -> str:

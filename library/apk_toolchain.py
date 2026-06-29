@@ -11,12 +11,13 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from paths import REPO_ROOT
+from paths import FRAMEWORK_RES_DIR, REPO_ROOT
 
 VENDOR_APKTOOLS = REPO_ROOT / "vendor" / "apktools"
 MANIFEST_PATH = VENDOR_APKTOOLS / "manifest.json"
 
 SIGN_PROFILES = ("deepal", "testkey", "custom")
+FRAMEWORK_APK_NAME = "1.apk"
 
 
 @dataclass(frozen=True)
@@ -51,14 +52,19 @@ class ApkToolchainError(RuntimeError):
     pass
 
 
-def _run(cmd: list[str], *, cwd: Path | None = None, label: str = "") -> None:
+def _run(cmd: list[str], *, cwd: Path | None = None, label: str = "", env: dict[str, str] | None = None) -> None:
     prefix = f"[{label}] " if label else ""
     print(f"{prefix}$ {' '.join(cmd)}", flush=True)
+    run_env = None
+    if env is not None:
+        run_env = os.environ.copy()
+        run_env.update(env)
     proc = subprocess.run(
         cmd,
         cwd=str(cwd) if cwd else None,
         text=True,
         capture_output=False,
+        env=run_env,
     )
     if proc.returncode != 0:
         raise ApkToolchainError(f"Команда завершилась с кодом {proc.returncode}: {' '.join(cmd)}")
@@ -68,18 +74,140 @@ def _which(name: str) -> str | None:
     return shutil.which(name)
 
 
+def _read_magic(path: Path, size: int = 4) -> bytes:
+    try:
+        with path.open("rb") as f:
+            return f.read(size)
+    except OSError:
+        return b""
+
+
+def _is_native_executable(path: Path) -> bool:
+    """Проверить, что бинарник подходит для текущей ОС (не Windows .exe на Linux и т.п.)."""
+    if not path.is_file():
+        return False
+    magic = _read_magic(path, 4)
+    if sys.platform.startswith("linux"):
+        return magic.startswith(b"\x7fELF")
+    if sys.platform == "darwin":
+        return magic.startswith(b"\x7fELF") or magic[:2] in (b"\xfe\xed", b"\xce\xfa")
+    if sys.platform.startswith("win"):
+        return magic[:2] == b"MZ"
+    return os.access(path, os.X_OK)
+
+
+def _sdk_search_roots() -> list[Path]:
+    roots: list[Path] = []
+    for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        val = os.environ.get(key)
+        if val:
+            roots.append(Path(val))
+    home = Path.home()
+    roots.extend(
+        [
+            home / "Android" / "Sdk",
+            home / "Library" / "Android" / "sdk",
+        ]
+    )
+    seen: set[Path] = set()
+    out: list[Path] = []
+    for root in roots:
+        try:
+            resolved = root.resolve()
+        except OSError:
+            continue
+        if resolved in seen or not resolved.is_dir():
+            continue
+        seen.add(resolved)
+        out.append(resolved)
+    return out
+
+
 def _find_zipalign_in_android_home() -> Path | None:
-    android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-    if not android_home:
-        return None
-    root = Path(android_home) / "build-tools"
-    if not root.is_dir():
-        return None
-    candidates = sorted(root.glob("*/zipalign"), key=lambda p: p.parent.name)
-    for candidate in reversed(candidates):
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return candidate
+    for root in _sdk_search_roots():
+        build_tools = root / "build-tools"
+        if not build_tools.is_dir():
+            continue
+        candidates = sorted(build_tools.glob("*/zipalign"), key=lambda p: p.parent.name)
+        for candidate in reversed(candidates):
+            if _is_native_executable(candidate):
+                return candidate
     return None
+
+
+def _zipalign_lib_dir() -> Path:
+    return VENDOR_APKTOOLS / "lib64"
+
+
+def _zipalign_libs_ok() -> bool:
+    return (_zipalign_lib_dir() / "libc++.so").is_file()
+
+
+def _zipalign_run_env() -> dict[str, str]:
+    lib_dir = _zipalign_lib_dir()
+    if not _zipalign_libs_ok():
+        return {}
+    prev = os.environ.get("LD_LIBRARY_PATH", "")
+    path = str(lib_dir) if not prev else f"{lib_dir}:{prev}"
+    return {"LD_LIBRARY_PATH": path}
+
+
+def _copy_zipalign_bundle(src: Path) -> None:
+    """Скопировать zipalign и libc++.so из build-tools в vendor/apktools."""
+    zipalign_dst = VENDOR_APKTOOLS / "zipalign"
+    VENDOR_APKTOOLS.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, zipalign_dst)
+    zipalign_dst.chmod(zipalign_dst.stat().st_mode | 0o111)
+
+    lib_src = src.parent / "lib64" / "libc++.so"
+    if not lib_src.is_file():
+        raise ApkToolchainError(
+            f"Рядом с {src} нет lib64/libc++.so — установите полный пакет Android build-tools."
+        )
+    lib_dst_dir = _zipalign_lib_dir()
+    lib_dst_dir.mkdir(parents=True, exist_ok=True)
+    lib_dst = lib_dst_dir / "libc++.so"
+    shutil.copy2(lib_src, lib_dst)
+    lib_dst.chmod(lib_dst.stat().st_mode | 0o111)
+
+
+def _ensure_vendor_zipalign(*, force: bool = False) -> Path:
+    """Взять zipalign + libc++.so из Android SDK и положить в vendor/apktools."""
+    zipalign_dst = VENDOR_APKTOOLS / "zipalign"
+    if zipalign_dst.is_file() and not _is_native_executable(zipalign_dst):
+        zipalign_dst.unlink()
+    if (
+        zipalign_dst.is_file()
+        and _is_native_executable(zipalign_dst)
+        and _zipalign_libs_ok()
+        and not force
+    ):
+        return zipalign_dst
+
+    found = _find_zipalign_in_android_home()
+    if found is None:
+        w = _which("zipalign")
+        if w and _is_native_executable(Path(w)):
+            found = Path(w)
+    if found is None:
+        if zipalign_dst.is_file() and _zipalign_libs_ok():
+            return zipalign_dst
+        raise ApkToolchainError(
+            "Не найден zipalign для копирования в vendor/apktools. "
+            "Установите Android SDK build-tools (~/Android/Sdk) и запустите: "
+            "python3 scripts/setup_apk_tools.py --force"
+        )
+
+    _copy_zipalign_bundle(found)
+    return zipalign_dst
+
+
+def _vendor_zipalign() -> Path:
+    """zipalign только из vendor/apktools; при отсутствии — один раз подтянуть из SDK."""
+    vendor = VENDOR_APKTOOLS / "zipalign"
+    if vendor.is_file() and _is_native_executable(vendor) and _zipalign_libs_ok():
+        return vendor
+    return _ensure_vendor_zipalign()
 
 
 def _external_resource_roots() -> list[Path]:
@@ -105,6 +233,45 @@ def _external_resource_roots() -> list[Path]:
         seen.add(resolved)
         out.append(resolved)
     return out
+
+
+def resolve_framework_dir(
+    *,
+    framework_dir: Path | None = None,
+    use_framework: bool = True,
+) -> Path | None:
+    """
+    Папка для apktool -p (должен лежать framework APK, обычно 1.apk).
+    Приоритет: явный аргумент → APKTOOL_FRAME_PATH → framework-res/ в корне репо.
+    """
+    if not use_framework:
+        return None
+
+    candidates: list[Path] = []
+    if framework_dir is not None:
+        candidates.append(Path(framework_dir))
+
+    env = os.environ.get("APKTOOL_FRAME_PATH", "").strip()
+    if env:
+        p = Path(env)
+        if p.name.lower() == FRAMEWORK_APK_NAME:
+            p = p.parent
+        candidates.append(p)
+
+    candidates.append(FRAMEWORK_RES_DIR)
+
+    seen: set[Path] = set()
+    for cand in candidates:
+        try:
+            resolved = cand.resolve()
+        except OSError:
+            continue
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        if (resolved / FRAMEWORK_APK_NAME).is_file():
+            return resolved
+    return None
 
 
 def setup_vendor_tools(*, force: bool = False) -> dict:
@@ -134,7 +301,7 @@ def setup_vendor_tools(*, force: bool = False) -> dict:
             copy_if_needed(apktool, VENDOR_APKTOOLS / "apktool.jar")
             copy_if_needed(root / "apksigner.jar", VENDOR_APKTOOLS / "apksigner.jar")
             zipalign_src = root / "zipalign"
-            if zipalign_src.is_file():
+            if zipalign_src.is_file() and _is_native_executable(zipalign_src):
                 copy_if_needed(zipalign_src, VENDOR_APKTOOLS / "zipalign", executable=True)
             copy_if_needed(
                 root / "Deepal" / "deepal_cert.pk8",
@@ -149,10 +316,10 @@ def setup_vendor_tools(*, force: bool = False) -> dict:
             break
 
     zipalign_dst = VENDOR_APKTOOLS / "zipalign"
-    if not zipalign_dst.is_file():
-        found = _find_zipalign_in_android_home()
-        if found is not None:
-            copy_if_needed(found, zipalign_dst, executable=True)
+    try:
+        _ensure_vendor_zipalign(force=force)
+    except ApkToolchainError:
+        pass
 
     manifest = {
         "source": source_label,
@@ -176,7 +343,6 @@ def resolve_toolchain(
 
     apktool_jar = VENDOR_APKTOOLS / "apktool.jar"
     apksigner_jar = VENDOR_APKTOOLS / "apksigner.jar"
-    zipalign = VENDOR_APKTOOLS / "zipalign"
     keys_root = VENDOR_APKTOOLS / "keys"
 
     if not apktool_jar.is_file() or not apksigner_jar.is_file():
@@ -192,14 +358,7 @@ def resolve_toolchain(
             "Запустите: python3 scripts/setup_apk_tools.py"
         )
 
-    if not zipalign.is_file():
-        found = _find_zipalign_in_android_home()
-        if found is not None:
-            zipalign = found
-        else:
-            raise ApkToolchainError(
-                "Не найден zipalign. Укажите ANDROID_HOME или скопируйте zipalign в vendor/apktools."
-            )
+    zipalign = _vendor_zipalign()
 
     source = "vendor"
     if MANIFEST_PATH.is_file():
@@ -242,6 +401,7 @@ def toolchain_status() -> dict[str, str | bool]:
     pk8, x509 = tc.sign_key_paths("deepal")
     if not pk8.is_file() or not x509.is_file():
         issues.append("ключи Deepal")
+    fw = resolve_framework_dir()
     return {
         "ok": not issues or issues == ["adb (push недоступен)"],
         "java": True,
@@ -249,6 +409,8 @@ def toolchain_status() -> dict[str, str | bool]:
         "vendor": str(VENDOR_APKTOOLS),
         "source": tc.source,
         "apktool": str(tc.apktool_jar),
+        "framework_res": str(fw) if fw else "",
+        "framework_ok": fw is not None,
         "issues": issues,
     }
 
@@ -295,6 +457,8 @@ def build_signed_apk(
     custom_pk8: Path | None = None,
     custom_x509: Path | None = None,
     keep_src: bool = True,
+    framework_dir: Path | None = None,
+    use_framework: bool = True,
 ) -> Path:
     src_dir = src_dir.resolve()
     if not src_dir.is_dir():
@@ -316,13 +480,25 @@ def build_signed_apk(
             path.unlink()
 
     print(f"🏗️ Сборка: {src_dir}", flush=True)
-    _run(
-        [tc.java, "-jar", str(tc.apktool_jar), "b", str(src_dir), "-o", str(build_apk)],
-        label="apktool b",
-    )
+    build_cmd = [tc.java, "-jar", str(tc.apktool_jar), "b", str(src_dir), "-o", str(build_apk)]
+    fw_dir = resolve_framework_dir(framework_dir=framework_dir, use_framework=use_framework)
+    if fw_dir is not None:
+        print(f"📚 framework-res: {fw_dir} (apktool -p)", flush=True)
+        build_cmd.extend(["-p", str(fw_dir)])
+    else:
+        print(
+            "⚠️ framework-res не найден (нет 1.apk) — сборка без -p; "
+            "системные APK могут не собраться",
+            flush=True,
+        )
+    _run(build_cmd, label="apktool b")
 
     print(f"📏 zipalign → {aligned_apk}", flush=True)
-    _run([str(tc.zipalign), "-f", "4", str(build_apk), str(aligned_apk)], label="zipalign")
+    _run(
+        [str(tc.zipalign), "-f", "4", str(build_apk), str(aligned_apk)],
+        label="zipalign",
+        env=_zipalign_run_env(),
+    )
 
     print(f"🔐 apksigner → {signed_apk}", flush=True)
     _run(
