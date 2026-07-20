@@ -50,6 +50,7 @@ from source_resolve import (  # noqa: E402
     is_android_resource_reference,
     is_placeholder_ru,
     is_real_translation,
+    is_usable_library_ru,
     library_path_for_track,
     load_locale_roots,
     lookup_ru_in_merged_map,
@@ -81,6 +82,10 @@ def _prog(**fields: Any) -> None:
 
 class SkipTranslation(Exception):
     """Исходник не на --source-lang: не переводить и не менять values-ru."""
+
+
+class NotInLibrary(Exception):
+    """Строки нет в словаре и Google отключён (--library-only): не ошибка, а к сведению."""
 
 
 def _library_can_apply(
@@ -487,7 +492,7 @@ def make_translator(
 
         if src in string_map:
             ru = string_map[src]
-            if is_real_translation(src, ru):
+            if is_usable_library_ru(src, ru):
                 report.record_library(
                     module=module_name,
                     resource_key=resource_key,
@@ -500,7 +505,7 @@ def make_translator(
         if not allow_google:
             if google_then_placeholders:
                 return _placeholder_fallback(vlist)
-            raise RuntimeError("нет в библиотеке и Google отключён (--library-only)")
+            raise NotInLibrary("нет в библиотеке и Google отключён (--library-only)")
 
         print(
             f"  [Google] {module_name} {resource_key}",
@@ -937,6 +942,10 @@ def _fill_one_xml(
             new_text = translate_for_key(src_text, res_key, variants)
         except SkipTranslation:
             report.stats.lang_skipped += 1
+            continue
+        except NotInLibrary as e:
+            print(f"[info] {module_name} {sk}: {e}", flush=True)
+            report.stats.not_in_library += 1
             continue
         except Exception as e:  # noqa: BLE001
             print(f"[err] {module_name} {sk}: {e}", file=sys.stderr, flush=True)

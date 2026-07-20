@@ -34,7 +34,8 @@ _SNAKE_IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]+$")
 _COMMA_IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*(?:,[a-z][a-z0-9_]*)+$")
 _FONT_FAMILY_RE = re.compile(r"^google-sans", re.I)
 _HYPHENATED_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$")
-_ANDROID_FORMAT_PREFIX_RE = re.compile(r"^%[\d$]*[dfs@]")
+# Один %-плейсхолдер: %[индекс$][флаги][ширина][.точность]тип, тип — буква или %.
+_FORMAT_SPEC_RE = re.compile(r"%(?:\d+\$)?[-+ 0#,(]*\d*(?:\.\d+)?[a-zA-Z%]")
 # 2–3 буквы: коды локали (de, deu), не короткие англ. слова
 _SHORT_ASCII_WORDS = frozenset(
     "a an am as at be by do go he if in is it me my no of ok on or so to up us we".split()
@@ -255,6 +256,12 @@ def _looks_like_svg_path(text: str) -> bool:
     return False
 
 
+def _is_format_only(s: str) -> bool:
+    """True — строка целиком из %-плейсхолдеров и разделителей, переводить нечего."""
+    remainder = _FORMAT_SPEC_RE.sub("", s)
+    return not any(ch.isalpha() for ch in remainder)
+
+
 def looks_technical(text: str) -> bool:
     s = text.strip()
     if not s:
@@ -283,7 +290,7 @@ def looks_technical(text: str) -> bool:
         return True
     if _FONT_FAMILY_RE.match(s) or _HYPHENATED_ID_RE.match(s):
         return True
-    if _ANDROID_FORMAT_PREFIX_RE.match(s):
+    if s.count("%") and _is_format_only(s):
         return True
     if _LOCALE_CODE_RE.match(s) and s.lower() not in _SHORT_ASCII_WORDS:
         return True
@@ -763,7 +770,7 @@ def lookup_ru_in_merged_map(
 ) -> tuple[str | None, str | None]:
     for v in sort_variants_for_lookup(variants, values_en_first=values_en_first):
         ru = merged_map.get(v.text)
-        if is_real_translation(v.text, ru):
+        if is_usable_library_ru(v.text, ru):
             return ru, v.text
     return None, None
 
@@ -865,7 +872,13 @@ def apply_ru_to_track_maps(
         else:
             new_val = ru_s
         m = track_maps.setdefault(v.track, {})
-        if m.get(vtext) != new_val:
+        cur = m.get(vtext)
+        # не затирать уже сохранённый хороший перевод значением из текущего APK —
+        # иначе устаревший/неверный текст одного модуля отравляет общий словарь
+        # для всех остальных модулей, обрабатываемых после него.
+        if cur is not None and is_preserved_dictionary_ru(vtext, cur):
+            continue
+        if cur != new_val:
             m[vtext] = new_val
             dirty.add(v.track)
     return dirty
@@ -893,7 +906,7 @@ def ensure_ru_from_track_maps(
     """
     if variants and all(skip_for_translation_library(v.text) for v in variants):
         return variants[0].text, set(), False
-    ru, _ = lookup_ru_in_track_maps(
+    ru, _ = lookup_library_ru_for_apply(
         track_maps, variants, values_en_first=values_en_first
     )
     if ru is not None:
