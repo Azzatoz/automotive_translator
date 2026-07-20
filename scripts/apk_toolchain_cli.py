@@ -15,6 +15,7 @@ from apk_toolchain import (  # noqa: E402
     ApkToolchainError,
     build_signed_apk,
     decompile_apk,
+    pull_installed_apk,
     push_module,
     push_signed_apk,
     read_package_name,
@@ -62,6 +63,23 @@ def _cmd_push(args: argparse.Namespace) -> int:
         if not args.apk or not args.package:
             raise ApkToolchainError("Укажите --apk и --package или --module")
         push_signed_apk(args.apk.resolve(), args.package)
+    return 0
+
+
+def _cmd_pull(args: argparse.Namespace) -> int:
+    pkg = args.package
+    dest = args.dest
+    if args.module:
+        module_dir = args.module.resolve()
+        pkg = pkg or read_package_name(module_dir)
+        # рядом с модулями (сестринская папка *_src), не внутри программы
+        dest = dest or (module_dir.parent / "original apk")
+    if not pkg:
+        raise ApkToolchainError("Укажите --package или --module")
+    if not dest:
+        raise ApkToolchainError("Укажите --dest (папка для бэкапа) или --module")
+    out = pull_installed_apk(pkg, dest.resolve())
+    print(out)
     return 0
 
 
@@ -118,6 +136,14 @@ def main() -> int:
     p_push.add_argument("--apk", type=Path, default=None)
     p_push.add_argument("--package", default=None)
     p_push.set_defaults(func=_cmd_push)
+
+    p_pull = sub.add_parser("pull", help="adb pull установленного APK (бэкап перед push)")
+    p_pull.add_argument("--module", type=Path, default=None, help="Папка *_src модуля")
+    p_pull.add_argument("--package", default=None)
+    p_pull.add_argument(
+        "--dest", type=Path, default=None, help="Папка для сохранения (по умолчанию <module>/../original apk/)"
+    )
+    p_pull.set_defaults(func=_cmd_pull)
 
     p_pkg = sub.add_parser("package", help="Прочитать package из AndroidManifest.xml")
     p_pkg.add_argument("src", type=Path)

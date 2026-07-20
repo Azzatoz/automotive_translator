@@ -1,0 +1,224 @@
+.app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+  background: var(--bg-app);
+  color: var(--text-primary);
+}
+
+.app.drag-over {
+  outline: 2px dashed #3b82f6;
+  outline-offset: -4px;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border, #3d4f66);
+  background: var(--bg-surface, #1e293b);
+}
+
+.top .title {
+  font-weight: 600;
+}
+
+.top .root-select {
+  min-width: 220px;
+  max-width: 420px;
+  flex: 1;
+  background: var(--bg-muted, #293548);
+  color: var(--text-primary, #f8fafc);
+  border: 1px solid var(--border-strong, #4b5f78);
+  border-radius: var(--radius-sm, 6px);
+  padding: 6px 8px;
+}
+
+.top .toolchain {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--bg-muted, #293548);
+}
+
+.top .toolchain.ok {
+  background: var(--toolchain-ok-bg);
+  color: var(--toolchain-ok-fg);
+}
+
+.top .toolchain.bad {
+  background: var(--toolchain-bad-bg);
+  color: var(--toolchain-bad-fg);
+}
+
+.top .icon-btn {
+  min-width: 2.5rem;
+  padding: 6px 10px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.body {
+  display: grid;
+  min-height: 0;
+}
+
+.body.sidebar-open {
+  grid-template-columns: minmax(280px, 400px) minmax(0, 1fr);
+}
+
+.body.sidebar-hidden {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.body.sidebar-full {
+  grid-template-columns: 1fr 0;
+}
+
+.body.sidebar-full .content {
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-surface);
+}
+
+.panel {
+  padding: 16px;
+  overflow: auto;
+  flex: 1;
+  background: var(--bg-surface);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--text-secondary, #94a3b8);
+  border-top: 1px solid var(--border, #293548);
+  background: var(--bg-surface, #1e293b);
+  min-height: 32px;
+}
+
+.status.running {
+  background: var(--bg-running);
+}
+
+.status-track {
+  flex: 0 0 120px;
+  max-width: 200px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--bg-muted, #293548);
+  overflow: hidden;
+}
+
+.status-track.indeterminate .status-fill {
+  width: 40% !important;
+  animation: status-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes status-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.status-pct {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary, #e2e8f0);
+  min-width: 2.5em;
+}
+
+.status-fill {
+  display: block;
+  height: 100%;
+  background: var(--status-progress-fill);
+  border-radius: 99px;
+  transition: width 0.2s ease;
+  min-width: 0;
+}
+
+.status.running:not(:has(.status-pct)) .status-fill {
+  animation: status-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.status-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-btn {
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: 3px 10px;
+  font-size: 11px;
+  background: var(--bg-action, #2a3f5f);
+  border-color: var(--border-action, #4a6288);
+}
+
+.status-btn.danger {
+  background: var(--btn-danger-bg);
+  border-color: var(--btn-danger-border);
+  color: var(--btn-danger-text);
+}
+
+.ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.ctx-menu {
+  position: fixed;
+  z-index: 50;
+  background: var(--bg-surface, #1e293b);
+  border: 1px solid var(--border, #3d4f66);
+  border-radius: var(--radius-md, 8px);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+}
+
+.ctx-menu button {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 4px;
+}
+
+.ctx-menu button:hover {
+  background: var(--bg-muted, #293548);
+}

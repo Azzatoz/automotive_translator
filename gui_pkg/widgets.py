@@ -6,6 +6,7 @@ from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QMouseEvent, QResizeEvent, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -154,7 +155,9 @@ class StatCard(QFrame):
 
 
 class ModuleListRow(QWidget):
-    """Строка модуля: имя + цветной бейдж (как в HTML-макете)."""
+    """Строка модуля: чекбокс (сборка/push), имя + цветной бейдж."""
+
+    check_toggled = pyqtSignal(bool)
 
     def __init__(
         self,
@@ -163,6 +166,8 @@ class ModuleListRow(QWidget):
         status: str,
         *,
         selected: bool = False,
+        checked: bool = False,
+        checkable: bool = True,
         theme: AppTheme = THEME,
         parent: QWidget | None = None,
     ) -> None:
@@ -174,8 +179,16 @@ class ModuleListRow(QWidget):
         self._selected = selected
         self.setStyleSheet(theme.module_row_selected(selected))
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 8, 14, 8)
+        layout.setContentsMargins(8, 8, 14, 8)
         layout.setSpacing(8)
+        self._check = QCheckBox()
+        self._check.setChecked(checked)
+        self._check.setEnabled(checkable)
+        self._check.setToolTip(
+            "Отметить для сборки / push" if checkable else "Только для распакованных *_src"
+        )
+        self._check.toggled.connect(self.check_toggled.emit)
+        layout.addWidget(self._check)
         self._name = QLabel(display)
         self._name.setStyleSheet(theme.module_name_style(selected))
         self._name.setToolTip(display)
@@ -208,6 +221,8 @@ class ModuleListRow(QWidget):
         status: str,
         *,
         selected: bool,
+        checked: bool | None = None,
+        checkable: bool | None = None,
     ) -> None:
         self._display = display
         self._status = status
@@ -218,7 +233,21 @@ class ModuleListRow(QWidget):
         self._badge_label.setText(badge)
         self._badge_label.setStyleSheet(self._theme.badge_stylesheet(status, selected=selected))  # type: ignore[arg-type]
         self._name.setToolTip(display)
+        if checkable is not None:
+            self._check.setEnabled(checkable)
+        if checked is not None:
+            self._check.blockSignals(True)
+            self._check.setChecked(checked)
+            self._check.blockSignals(False)
         self._refresh_name_elide()
+
+    def set_checked(self, checked: bool) -> None:
+        self._check.blockSignals(True)
+        self._check.setChecked(checked)
+        self._check.blockSignals(False)
+
+    def is_checked(self) -> bool:
+        return self._check.isChecked()
 
     def apply_theme(self, theme: AppTheme) -> None:
         self._theme = theme
@@ -227,6 +256,8 @@ class ModuleListRow(QWidget):
             self._badge_label.text(),
             self._status,
             selected=self._selected,
+            checked=self._check.isChecked(),
+            checkable=self._check.isEnabled(),
         )
 
 

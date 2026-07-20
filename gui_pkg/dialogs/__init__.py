@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .apk_string_search_dialog import ApkStringSearchDialog
+from .deep_search_dialog import DeepSearchDialog
 from .dictionary_search_dialog import DictionarySearchDialog
 from .fill_module_dialog import FillModuleDialog, FillModuleOptions, build_fill_module_args
 from .module_align_dialog import ModuleAlignDialog
@@ -11,6 +12,7 @@ from .values_ru_editor_dialog import ValuesRuEditorDialog
 
 __all__ = [
     "ApkStringSearchDialog",
+    "DeepSearchDialog",
     "DictionarySearchDialog",
     "FillModuleDialog",
     "FillModuleOptions",

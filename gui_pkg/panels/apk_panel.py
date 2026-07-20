@@ -31,6 +31,7 @@ if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
 from apk_toolchain import (  # noqa: E402
+    _FATAL_ADB_MARKERS,
     find_signed_apk_for_module,
     read_package_name,
     toolchain_status,
@@ -38,6 +39,8 @@ from apk_toolchain import (  # noqa: E402
 
 _CLI = SCRIPTS_DIR / "apk_toolchain_cli.py"
 _SETUP = SCRIPTS_DIR / "setup_apk_tools.py"
+# push-специфичные стопы (сверх общих adb-ошибок из _FATAL_ADB_MARKERS)
+_FATAL_PUSH_MARKERS = (*_FATAL_ADB_MARKERS, "read-only file system", "недостаточно места")
 
 
 class ApkPanel(QGroupBox):
@@ -47,6 +50,7 @@ class ApkPanel(QGroupBox):
         get_root: Callable[[], Path | None] | None = None,  # legacy; prefer session (P3)
         get_current_module: Callable[[], ModuleInfo | None] | None = None,
         get_modules: Callable[[], dict[str, ModuleInfo]] | None = None,
+        get_checked_modules: Callable[[], list[ModuleInfo]] | None = None,
         run_cli: Callable[[list[str], str], None],
         decompile_apk: Callable[[str], None],
         on_modules_changed: Callable[[], None] | None = None,  # legacy, no longer used (P3)
@@ -58,6 +62,7 @@ class ApkPanel(QGroupBox):
         self._get_root = get_root
         self._get_current_module = get_current_module
         self._get_modules = get_modules
+        self._get_checked_modules = get_checked_modules
         self._run_cli = run_cli
         self._decompile_apk = decompile_apk
         self._on_modules_changed = None  # P3: panels react via session signals
@@ -65,6 +70,7 @@ class ApkPanel(QGroupBox):
         self._runner = runner
         if self._session is not None:
             self._session.modules_changed.connect(self._on_session_modules_changed)
+            self._session.selection_changed.connect(self._on_selection_changed)
         if self._runner is not None:
             self._runner.finished.connect(self._on_runner_finished)
         self._settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
@@ -96,6 +102,7 @@ class ApkPanel(QGroupBox):
         hint = QLabel(
             "Список модулей слева синхронизирован с папкой проекта: "
             "<b>распакованные *_src</b> и <b>APK без *_src</b> (бейдж «не распакован»). "
+            "Чекбокс слева от модуля — отметить для массовой сборки/push. "
             "Двойной щелчок по APK — распаковка."
         )
         hint.setObjectName("hintLabel")
@@ -104,11 +111,15 @@ class ApkPanel(QGroupBox):
 
         # ── Decompile ───────────────────────────────────────────────────
         dec_row = QHBoxLayout()
+        self._btn_decompile_all = QPushButton("Распаковать все APK")
+        self._btn_decompile_all.setObjectName("primaryBtn")
+        self._btn_decompile_all.setToolTip("Все APK без *_src в папке проекта (--no-force)")
+        self._btn_decompile_all.clicked.connect(self._decompile_all)
         self._btn_decompile_selected = QPushButton("Распаковать выбранный APK")
-        self._btn_decompile_selected.setObjectName("primaryBtn")
         self._btn_decompile_selected.clicked.connect(self._decompile_selected)
         self._btn_decompile_other = QPushButton("Другой APK…")
         self._btn_decompile_other.clicked.connect(self._decompile_other_apk)
+        dec_row.addWidget(self._btn_decompile_all)
         dec_row.addWidget(self._btn_decompile_selected)
         dec_row.addWidget(self._btn_decompile_other)
         dec_row.addStretch()
@@ -147,11 +158,24 @@ class ApkPanel(QGroupBox):
         root.addWidget(self._chk_remove_src)
 
         build_row = QHBoxLayout()
-        self._btn_build_module = QPushButton("Собрать выбранный модуль")
-        self._btn_build_module.clicked.connect(self._build_current_module)
+        self._btn_build_all = QPushButton("Собрать все модули")
+        self._btn_build_all.setObjectName("primaryBtn")
+        self._btn_build_all.setToolTip("Все папки *_src в проекте")
+        self._btn_build_all.clicked.connect(self._build_all)
+        self._btn_build_module = QPushButton("Собрать отмеченные")
+        self._btn_build_module.setToolTip(
+            "Отмеченные чекбоксом слева; если никого — текущий модуль"
+        )
+        self._btn_build_module.clicked.connect(self._build_target_modules)
+        self._btn_build_push = QPushButton("Собрать и запушить отмеченные")
+        self._btn_build_push.setObjectName("primaryBtn")
+        self._btn_build_push.setToolTip("Сборка + adb push для каждого отмеченного модуля")
+        self._btn_build_push.clicked.connect(self._build_and_push_target_modules)
         self._btn_build_folder = QPushButton("Собрать папку…")
         self._btn_build_folder.clicked.connect(self._build_folder)
+        build_row.addWidget(self._btn_build_all)
         build_row.addWidget(self._btn_build_module)
+        build_row.addWidget(self._btn_build_push)
         build_row.addWidget(self._btn_build_folder)
         build_row.addStretch()
         root.addLayout(build_row)
@@ -166,14 +190,50 @@ class ApkPanel(QGroupBox):
         push_row.addWidget(self._btn_pkg_from_module)
         root.addLayout(push_row)
 
+        backup_hint = QLabel(
+            "⚠️ Push перезаписывает APK на устройстве. Сначала скачайте резервную копию "
+            "текущего установленного APK (adb pull) — на случай отката. "
+            "Бэкапы сохраняются в папку «original apk» рядом с модулями (уровнем выше *_src)."
+        )
+        backup_hint.setObjectName("hintLabel")
+        backup_hint.setWordWrap(True)
+        root.addWidget(backup_hint)
+
+        backup_row = QHBoxLayout()
+        self._btn_pull_backup = QPushButton("Скачать резервный APK (модуль)")
+        self._btn_pull_backup.clicked.connect(self._pull_backup_current_module)
+        self._btn_pull_backup_all = QPushButton("Скачать резервные APK (все)")
+        self._btn_pull_backup_all.clicked.connect(self._pull_backup_all_modules)
+        backup_row.addWidget(self._btn_pull_backup)
+        backup_row.addWidget(self._btn_pull_backup_all)
+        backup_row.addStretch()
+        root.addLayout(backup_row)
+
+        self._chk_backup_ack = QCheckBox(
+            "Я сделал резервную копию APK и осознаю риски перезаписи на устройстве"
+        )
+        root.addWidget(self._chk_backup_ack)
+
         push_btn_row = QHBoxLayout()
         self._btn_push_module = QPushButton("Push выбранного модуля")
         self._btn_push_module.setObjectName("primaryBtn")
         self._btn_push_module.clicked.connect(self._push_current_module)
+        self._btn_push_target = QPushButton("Push отмеченные")
+        self._btn_push_target.setToolTip(
+            "Отмеченные чекбоксом слева; если никого — текущий модуль"
+        )
+        self._btn_push_target.clicked.connect(self._push_target_modules)
         self._btn_push_apk = QPushButton("Push APK…")
         self._btn_push_apk.clicked.connect(self._push_apk_file)
+        self._btn_push_all = QPushButton("Push все APK")
+        self._btn_push_all.setToolTip(
+            "Push всех распакованных модулей, для которых есть собранный signed APK"
+        )
+        self._btn_push_all.clicked.connect(self._push_all_modules)
         push_btn_row.addWidget(self._btn_push_module)
+        push_btn_row.addWidget(self._btn_push_target)
         push_btn_row.addWidget(self._btn_push_apk)
+        push_btn_row.addWidget(self._btn_push_all)
         push_btn_row.addStretch()
         root.addLayout(push_btn_row)
 
@@ -223,6 +283,39 @@ class ApkPanel(QGroupBox):
             except Exception:
                 pass
         return None
+
+    def _effective_checked_modules(self) -> list[ModuleInfo]:
+        if self._get_checked_modules is not None:
+            return [m for m in self._get_checked_modules() if m.is_src]
+        return []
+
+    def _target_src_modules(self) -> list[ModuleInfo]:
+        checked = self._effective_checked_modules()
+        if checked:
+            return checked
+        mod = self._effective_current_module()
+        if mod and mod.is_src:
+            return [mod]
+        return []
+
+    def _module_list_label(self, mods: list[ModuleInfo], *, limit: int = 8) -> str:
+        names = [m.display for m in mods[:limit]]
+        if len(mods) > limit:
+            names.append(f"… (+{len(mods) - limit})")
+        return "\n".join(names)
+
+    def _enqueue_cli_steps(self, steps: list[tuple[list[str], str]]) -> None:
+        if not steps:
+            return
+        if self._runner is not None:
+            for i, (args, label) in enumerate(steps):
+                if i == 0:
+                    self._runner.run_single(args, label)
+                else:
+                    self._runner.enqueue(args, label)
+            return
+        for args, label in steps:
+            self._run_cli(args, label)
 
     def _on_session_modules_changed(self) -> None:
         self.refresh_project_hint()
@@ -281,11 +374,11 @@ class ApkPanel(QGroupBox):
             return mod.path
         return None
 
-    def _build_args(self, src: Path) -> list[str] | None:
+    def _build_args(self, src: Path, *, confirm_remove: bool = True) -> list[str] | None:
         sign = self._sign_combo.currentData()
         args = [str(_CLI), "build", str(src), "--sign", str(sign)]
         if self._chk_remove_src.isChecked():
-            if not confirm_dangerous_action(
+            if confirm_remove and not confirm_dangerous_action(
                 self,
                 title="Сборка APK",
                 summary="Удалить папку исходников после сборки?",
@@ -305,6 +398,30 @@ class ApkPanel(QGroupBox):
 
     def _decompile_apk_path(self, apk: str) -> None:
         self._decompile_apk(apk)
+
+    def _decompile_all(self) -> None:
+        modules = self._effective_modules()
+        apk_mods = [m for m in modules.values() if m.is_apk_only and m.resolved_apk_path()]
+        if not apk_mods:
+            QMessageBox.information(self, "APK", "Нет APK без *_src для распаковки.")
+            return
+        root = self._effective_root()
+        if QMessageBox.question(
+            self,
+            "Распаковать все APK",
+            f"Распаковать {len(apk_mods)} APK?\n\n"
+            f"Папка: {root or '—'}\n"
+            f"Существующие *_src не перезаписываются (--no-force).",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        steps = [
+            (
+                [str(_CLI), "decompile", str(m.resolved_apk_path()), "--no-force"],
+                f"apk decompile {m.display}",
+            )
+            for m in sorted(apk_mods, key=lambda x: x.display.lower())
+        ]
+        self._enqueue_cli_steps(steps)
 
     def _decompile_selected(self) -> None:
         mod = self._effective_current_module()
@@ -334,18 +451,79 @@ class ApkPanel(QGroupBox):
         if path:
             self._decompile_apk_path(path)
 
-    def _build_current_module(self) -> None:
-        mod = self._effective_current_module()
-        if not mod:
-            QMessageBox.warning(self, "APK", "Выберите распакованный модуль слева.")
+    def _build_all(self) -> None:
+        modules = self._effective_modules()
+        src_mods = [m for m in modules.values() if m.is_src]
+        if not src_mods:
+            QMessageBox.information(self, "APK", "Нет распакованных *_src для сборки.")
             return
-        src = self._src_path_for_module(mod)
-        if src is None:
-            QMessageBox.information(self, "APK", "Сначала распакуйте APK (двойной щелчок в списке).")
+        sign = self._sign_combo.currentData()
+        remove = self._chk_remove_src.isChecked()
+        extra = (
+            f"\n\n⚠ После сборки папки *_src будут УДАЛЕНЫ ({len(src_mods)} шт.)!"
+            if remove
+            else ""
+        )
+        if QMessageBox.question(
+            self,
+            "Собрать все модули",
+            f"Собрать {len(src_mods)} модул(ей)?\nПодпись: {sign}{extra}",
+        ) != QMessageBox.StandardButton.Yes:
             return
-        args = self._build_args(src)
-        if args:
-            self._run_cli(args, f"apk build {mod.display}")
+        if remove and not confirm_dangerous_action(
+            self,
+            title="Сборка всех модулей",
+            summary="Удалить все папки *_src после сборки?",
+            details=f"Будет удалено {len(src_mods)} папок исходников.",
+        ):
+            return
+        steps: list[tuple[list[str], str]] = []
+        for mod in sorted(src_mods, key=lambda x: x.display.lower()):
+            args = self._build_args(mod.path, confirm_remove=False)
+            if args is None:
+                return
+            steps.append((args, f"apk build {mod.display}"))
+        self._enqueue_cli_steps(steps)
+
+    def _build_modules(self, mods: list[ModuleInfo], *, confirm_remove: bool = True) -> None:
+        if not mods:
+            QMessageBox.warning(
+                self,
+                "APK",
+                "Отметьте модули чекбоксом слева или выберите распакованный *_src.",
+            )
+            return
+        sign = self._sign_combo.currentData()
+        remove = self._chk_remove_src.isChecked()
+        extra = (
+            f"\n\n⚠ После сборки папки *_src будут УДАЛЕНЫ ({len(mods)} шт.)!"
+            if remove
+            else ""
+        )
+        if QMessageBox.question(
+            self,
+            "Собрать модули",
+            f"Собрать {len(mods)} модул(ей)?\nПодпись: {sign}{extra}\n\n"
+            f"{self._module_list_label(mods)}",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        if remove and confirm_remove and not confirm_dangerous_action(
+            self,
+            title="Сборка модулей",
+            summary="Удалить папки *_src после сборки?",
+            details=f"Будет удалено {len(mods)} папок исходников.",
+        ):
+            return
+        steps: list[tuple[list[str], str]] = []
+        for mod in mods:
+            args = self._build_args(mod.path, confirm_remove=False)
+            if args is None:
+                return
+            steps.append((args, f"apk build {mod.display}"))
+        if len(steps) == 1:
+            self._run_cli(steps[0][0], steps[0][1])
+        else:
+            self._enqueue_cli_steps(steps)
 
     def _build_folder(self) -> None:
         src = self._pick_src_dir()
@@ -370,7 +548,56 @@ class ApkPanel(QGroupBox):
             return
         self._package_edit.setText(pkg)
 
+    def _pull_backup_current_module(self) -> None:
+        mod = self._effective_current_module()
+        if not mod or not mod.is_src:
+            QMessageBox.warning(self, "APK", "Выберите распакованный модуль слева.")
+            return
+        pkg = self._package_edit.text().strip() or read_package_name(mod.path) or ""
+        if not pkg:
+            QMessageBox.warning(self, "APK", "Укажите package name.")
+            return
+        args = [str(_CLI), "pull", "--module", str(mod.path), "--package", pkg]
+        self._run_cli(args, f"apk pull {mod.display}")
+
+    def _pull_backup_all_modules(self) -> None:
+        targets: list[tuple[ModuleInfo, str]] = []
+        for mod in self._effective_modules().values():
+            if not mod.is_src:
+                continue
+            pkg = read_package_name(mod.path) or ""
+            if not pkg:
+                continue
+            targets.append((mod, pkg))
+        if not targets:
+            QMessageBox.information(
+                self, "APK", "Нет распакованных модулей с package для бэкапа."
+            )
+            return
+        steps = [
+            ([str(_CLI), "pull", "--module", str(mod.path), "--package", pkg], f"apk pull {mod.display}")
+            for mod, pkg in targets
+        ]
+        self._enqueue_cli_steps(steps)
+
+    def _check_backup_ack(self) -> bool:
+        if self._chk_backup_ack.isChecked():
+            return True
+        QMessageBox.warning(
+            self,
+            "APK",
+            "Отметьте галочку «Я сделал резервную копию APK и осознаю риски» перед push.\n"
+            "Рекомендуем сначала нажать «Скачать резервный APK».",
+        )
+        return False
+
+    def _on_selection_changed(self, _name: object) -> None:
+        # Новый путь к модулю — подтверждение бэкапа нужно дать заново.
+        self._chk_backup_ack.setChecked(False)
+
     def _push_current_module(self) -> None:
+        if not self._check_backup_ack():
+            return
         mod = self._effective_current_module()
         if not mod or not mod.is_src:
             QMessageBox.warning(self, "APK", "Выберите распакованный модуль слева.")
@@ -398,7 +625,129 @@ class ApkPanel(QGroupBox):
         args = [str(_CLI), "push", "--module", str(mod.path), "--package", pkg]
         self._run_cli(args, f"apk push {mod.display}")
 
+    def _push_modules(self, mods: list[ModuleInfo]) -> None:
+        if not self._check_backup_ack():
+            return
+        if not mods:
+            QMessageBox.warning(
+                self,
+                "APK",
+                "Отметьте модули чекбоксом слева или выберите распакованный *_src.",
+            )
+            return
+        targets: list[tuple[ModuleInfo, str]] = []
+        for mod in mods:
+            pkg = read_package_name(mod.path) or ""
+            if not pkg:
+                QMessageBox.warning(
+                    self,
+                    "APK",
+                    f"package не найден в AndroidManifest модуля «{mod.display}».",
+                )
+                return
+            targets.append((mod, pkg))
+        if not confirm_dangerous_action(
+            self,
+            title="Push на устройство",
+            summary=f"Записать signed APK для {len(targets)} модул(ей)?",
+            details="adb root + remount + push\n\n" + self._module_list_label(mods),
+        ):
+            return
+        steps = [
+            ([str(_CLI), "push", "--module", str(mod.path), "--package", pkg], f"apk push {mod.display}")
+            for mod, pkg in targets
+        ]
+        self._enqueue_cli_steps(steps)
+
+    def _push_all_modules(self) -> None:
+        if not self._check_backup_ack():
+            return
+        targets: list[tuple[ModuleInfo, str]] = []
+        for mod in self._effective_modules().values():
+            if not mod.is_src:
+                continue
+            pkg = read_package_name(mod.path) or ""
+            if not pkg or find_signed_apk_for_module(mod.path, pkg) is None:
+                continue
+            targets.append((mod, pkg))
+        if not targets:
+            QMessageBox.information(
+                self, "APK", "Нет модулей с собранным signed APK для push."
+            )
+            return
+        details = "\n".join(f"• {mod.display} ({pkg})" for mod, pkg in targets)
+        if not confirm_dangerous_action(
+            self,
+            title="Push всех APK",
+            summary=f"Записать {len(targets)} APK на устройство?",
+            details=details,
+        ):
+            return
+        steps = [
+            ([str(_CLI), "push", "--module", str(mod.path), "--package", pkg], f"apk push {mod.display}")
+            for mod, pkg in targets
+        ]
+        self._enqueue_cli_steps(steps)
+
+    def _build_and_push_modules(self, mods: list[ModuleInfo]) -> None:
+        if not self._check_backup_ack():
+            return
+        if not mods:
+            QMessageBox.warning(
+                self,
+                "APK",
+                "Отметьте модули чекбоксом слева или выберите распакованный *_src.",
+            )
+            return
+        sign = self._sign_combo.currentData()
+        remove = self._chk_remove_src.isChecked()
+        details = (
+            f"Для каждого: apktool b + подпись ({sign}) → adb push\n\n"
+            f"{self._module_list_label(mods)}"
+        )
+        if remove:
+            details += f"\n\n⚠ Папки *_src будут удалены после сборки ({len(mods)} шт.)!"
+        if not confirm_dangerous_action(
+            self,
+            title="Собрать и запушить",
+            summary=f"Собрать и записать {len(mods)} модул(ей) на устройство?",
+            details=details,
+        ):
+            return
+        steps: list[tuple[list[str], str]] = []
+        for mod in mods:
+            build_args = self._build_args(mod.path, confirm_remove=False)
+            if build_args is None:
+                return
+            pkg = read_package_name(mod.path)
+            if not pkg:
+                QMessageBox.warning(
+                    self,
+                    "APK",
+                    f"package не найден в AndroidManifest модуля «{mod.display}».",
+                )
+                return
+            steps.append((build_args, f"apk build {mod.display}"))
+            steps.append(
+                (
+                    [str(_CLI), "push", "--module", str(mod.path), "--package", pkg],
+                    f"apk push {mod.display}",
+                )
+            )
+        self._enqueue_cli_steps(steps)
+
+    def _build_target_modules(self) -> None:
+        self._build_modules(self._target_src_modules())
+
+    def _push_target_modules(self) -> None:
+        self._push_modules(self._target_src_modules())
+
+    def _build_and_push_target_modules(self) -> None:
+        self._build_and_push_modules(self._target_src_modules())
+
     def _push_apk_file(self) -> None:
+        if not self._check_backup_ack():
+            return
         pkg = self._package_edit.text().strip()
         if not pkg:
             QMessageBox.warning(self, "APK", "Укажите package name.")
@@ -417,7 +766,13 @@ class ApkPanel(QGroupBox):
         self._run_cli(args, "apk push")
 
     def build_current_module(self) -> None:
-        self._build_current_module()
+        self._build_target_modules()
+
+    def build_and_push_modules(self, mods: list[ModuleInfo]) -> None:
+        self._build_and_push_modules(mods)
+
+    def build_and_push_current_module(self) -> None:
+        self._build_and_push_target_modules()
 
     def push_current_module(self) -> None:
         self._fill_package_from_module()
@@ -425,6 +780,15 @@ class ApkPanel(QGroupBox):
 
     def _on_runner_finished(self, exit_code: int) -> None:
         label = getattr(self._runner, "current_label", None) or ""
+        if exit_code != 0 and label.startswith("apk push") and self._runner is not None:
+            tail = (self._runner.last_lines_text() or "").lower()
+            if any(m in tail for m in _FATAL_PUSH_MARKERS):
+                self._runner.kill()  # остальные push в очереди не имеют смысла — стоп
+                QMessageBox.critical(
+                    self,
+                    "Push остановлен",
+                    self._runner.last_lines_text() or "Push завершился с ошибкой.",
+                )
         self.on_command_finished(exit_code, label)
 
     def on_command_finished(self, exit_code: int, label: str) -> None:
@@ -436,3 +800,33 @@ class ApkPanel(QGroupBox):
             self.refresh_status()
         if label.startswith("apk decompile"):
             self.refresh_project_hint()
+        root = self._effective_root()
+        if root:
+            modules = self._effective_modules()
+            if label.startswith("apk build "):
+                self._record_apk_op(root, modules, label, "build")
+            elif label.startswith("apk push "):
+                self._record_apk_op(root, modules, label, "push")
+
+    def _record_apk_op(self, root: Path, modules, label: str, op: str) -> None:
+        try:
+            from gui_pkg.logic.module_apk_ops import (
+                merge_apk_ops_into_stats,
+                module_name_from_apk_label,
+                record_module_apk_op,
+            )
+        except ImportError:
+            # ponytail: module_apk_ops.py отсутствует в репозитории (не восстановлен ни из
+            # одного коммита/стеша) — статистика build/push операций не пишется до тех пор,
+            # пока файл не будет воссоздан.
+            return
+
+        name = module_name_from_apk_label(label, modules)
+        if not name:
+            return
+        ops = record_module_apk_op(root, name, op)  # type: ignore[arg-type]
+        if self._session is not None:
+            info = self._session.get_module(name)
+            if info is not None:
+                info.stats = merge_apk_ops_into_stats(info.stats or {}, ops)
+                self._session.update_stats(name, info.stats)

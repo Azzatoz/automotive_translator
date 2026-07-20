@@ -111,6 +111,7 @@ class LayoutPanel(QGroupBox):
             row_widget.setObjectName("radioCard")
             row_widget.setCursor(Qt.CursorShape.PointingHandCursor)
             layout_form.addWidget(row_widget)
+            rb.toggled.connect(self._sync_action_buttons)
 
         self._chk_dry_run = QCheckBox(
             "Пробный запуск — показать что изменится, ничего не записывать"
@@ -144,6 +145,7 @@ class LayoutPanel(QGroupBox):
         btn_row.addWidget(self.scan_button)
         btn_row.addStretch()
         layout_form.addLayout(btn_row)
+        self._sync_action_buttons()
 
     def mode_label(self) -> str:
         labels = ("layout report", "layout inject", "layout inplace")
@@ -155,6 +157,11 @@ class LayoutPanel(QGroupBox):
     def prepare_inject(self, *, dry_run: bool = False) -> None:
         self._rb_inject.setChecked(True)
         self._chk_dry_run.setChecked(dry_run)
+
+    def _sync_action_buttons(self, *_args) -> None:
+        is_report = self._rb_report.isChecked()
+        self.run_button.setVisible(not is_report)
+        self.scan_button.setVisible(is_report)
 
     def build_args(
         self,

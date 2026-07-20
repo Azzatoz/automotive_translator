@@ -23,6 +23,7 @@ TOR_DIR = REPO_ROOT / "tor"
 DOCS_DIR = REPO_ROOT / "docs"
 REQUIREMENTS_DIR = REPO_ROOT / "requirements"
 CHECKPOINTS_DIR = REPO_ROOT / "checkpoints"
+BACKUP_DIR = REPO_ROOT / "backup"
 VENDOR_APKTOOLS = REPO_ROOT / "vendor" / "apktools"
 FRAMEWORK_RES_DIR = REPO_ROOT / "framework-res"
 

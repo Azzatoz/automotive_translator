@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -55,6 +56,7 @@ class ModuleSidebar(QWidget):
                 self._modules = initial
                 self.rebuild_list()
         self._module_rows: dict[str, tuple[QListWidgetItem, ModuleListRow]] = {}
+        self._checked: set[str] = set()
         self._sort_mode = "name"
         self._status_filter = "all"
         self._google_modules: set[str] = set()
@@ -91,11 +93,23 @@ class ModuleSidebar(QWidget):
         self._sort_combo.currentIndexChanged.connect(self._on_filter_changed)
         filter_row.addWidget(self._sort_combo, stretch=1)
         head_layout.addLayout(filter_row)
+
+        check_row = QHBoxLayout()
+        btn_check_src = QPushButton("Отметить все src")
+        btn_check_src.setToolTip("Чекбоксы слева — какие модули собрать / запушить")
+        btn_check_src.clicked.connect(self.check_all_src_modules)
+        btn_clear = QPushButton("Снять отметки")
+        btn_clear.clicked.connect(self.clear_checked_modules)
+        check_row.addWidget(btn_check_src)
+        check_row.addWidget(btn_clear)
+        check_row.addStretch()
+        head_layout.addLayout(check_row)
         layout.addWidget(head)
 
         self._list = QListWidget()
         self._list.setToolTip(
-            "Двойной щелчок — заглушки (распакованный модуль) или распаковка APK; ПКМ — меню"
+            "Чекбокс — отметить для сборки/push. "
+            "Двойной щелчок — заглушки или распаковка APK; ПКМ — меню"
         )
         self._list.currentItemChanged.connect(self._on_current_changed)
         self._list.itemDoubleClicked.connect(self._on_double_clicked)
@@ -135,6 +149,7 @@ class ModuleSidebar(QWidget):
 
         names.sort(key=sort_tuple)
         self._sorted_names = names
+        self._checked &= set(names)
         self._list.clear()
         self._module_rows.clear()
         for name in names:
@@ -142,9 +157,27 @@ class ModuleSidebar(QWidget):
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, name)
             item.setSizeHint(QSize(0, 48))
-            row = ModuleListRow(info.display, "…", "unprocessed", theme=self._theme)
             if info.kind == "apk":
-                row = ModuleListRow(info.display, "не распакован", "apk_only", theme=self._theme)
+                row = ModuleListRow(
+                    info.display,
+                    "не распакован",
+                    "apk_only",
+                    theme=self._theme,
+                    checked=False,
+                    checkable=False,
+                )
+            else:
+                row = ModuleListRow(
+                    info.display,
+                    "…",
+                    "unprocessed",
+                    theme=self._theme,
+                    checked=name in self._checked,
+                    checkable=info.is_src,
+                )
+            row.check_toggled.connect(
+                lambda checked, module_name=name: self._on_row_check_toggled(module_name, checked)
+            )
             self._list.addItem(item)
             self._list.setItemWidget(item, row)
             self._module_rows[name] = (item, row)
@@ -173,6 +206,55 @@ class ModuleSidebar(QWidget):
             if item and item.data(Qt.ItemDataRole.UserRole) == name:
                 self._list.setCurrentItem(item)
                 break
+
+    def checked_module_names(self) -> list[str]:
+        return sorted(
+            self._checked,
+            key=lambda n: (self._modules.get(n).display.lower() if self._modules.get(n) else n),
+        )
+
+    def is_module_checked(self, name: str) -> bool:
+        return name in self._checked
+
+    def set_module_checked(self, name: str, checked: bool) -> None:
+        info = self._modules.get(name)
+        if not info or not info.is_src:
+            self._checked.discard(name)
+            checked = False
+        elif checked:
+            self._checked.add(name)
+        else:
+            self._checked.discard(name)
+        row_data = self._module_rows.get(name)
+        if row_data:
+            row_data[1].set_checked(checked)
+
+    def toggle_module_checked(self, name: str) -> None:
+        self.set_module_checked(name, name not in self._checked)
+
+    def check_all_src_modules(self) -> None:
+        for name, info in self._modules.items():
+            if info.is_src:
+                self._checked.add(name)
+        for name in self._checked:
+            row_data = self._module_rows.get(name)
+            if row_data:
+                row_data[1].set_checked(True)
+
+    def clear_checked_modules(self) -> None:
+        self._checked.clear()
+        for _item, row in self._module_rows.values():
+            row.set_checked(False)
+
+    def _on_row_check_toggled(self, name: str, checked: bool) -> None:
+        if checked:
+            info = self._modules.get(name)
+            if info and info.is_src:
+                self._checked.add(name)
+            else:
+                self.set_module_checked(name, False)
+        else:
+            self._checked.discard(name)
 
     def update_list_item(self, name: str) -> None:
         info = self._modules.get(name)

@@ -6,6 +6,7 @@ search, placeholder handling, etc.
 from __future__ import annotations
 
 from .apk_string_search import ApkRuSearchHit, search_all_modules
+from .deep_module_search import DeepSearchHit, search_modules_deep
 from .dictionary_data import (
     load_google_fill_index,
     load_dictionary_placeholders,
@@ -35,6 +36,7 @@ from .similar_search import search_similar_in_library
 
 __all__ = [
     "ApkRuSearchHit",
+    "DeepSearchHit",
     "ModuleDictMismatch",
     "PlaceholderRow",
     "PlaceholderUndoStack",
@@ -54,6 +56,7 @@ __all__ = [
     "prefill_placeholders_from_library",
     "row_accepts_ru",
     "search_all_modules",
+    "search_modules_deep",
     "search_similar_in_library",
     "updates_for_sources",
 ]

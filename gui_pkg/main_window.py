@@ -39,6 +39,7 @@ from gui_pkg.dialogs import (
     PlaceholdersDialog,
     ValuesRuEditorDialog,
     ApkStringSearchDialog,
+    DeepSearchDialog,
     DictionarySearchDialog,
     SimilarTranslationsDialog,
 )
@@ -227,8 +228,14 @@ class MainWindow(QMainWindow):
             "Поиск подстроки в res/values-ru по всем загруженным модулям"
         )
         self._btn_apk_search.clicked.connect(self._open_apk_string_search)
+        self._btn_deep_search = QPushButton("Глубокий поиск…")
+        self._btn_deep_search.setToolTip(
+            "Поиск по всем файлам модуля, включая \\uXXXX в XML и smali"
+        )
+        self._btn_deep_search.clicked.connect(self._open_deep_search)
         title_layout.addWidget(self._btn_browse)
         title_layout.addWidget(self._btn_apk_search)
+        title_layout.addWidget(self._btn_deep_search)
         title_layout.addWidget(self._btn_reload)
         root_layout.addWidget(title_bar)
 
@@ -384,6 +391,7 @@ class MainWindow(QMainWindow):
         self._apk_panel = ApkPanel(
             run_cli=self._run_apk_cli,
             decompile_apk=self._decompile_apk_file,
+            get_checked_modules=self._checked_src_modules,
             session=self._session,
             runner=self._runner,
             parent=self,
@@ -578,6 +586,16 @@ class MainWindow(QMainWindow):
             return
         self._decompile_apk_file(str(apk))
 
+    def _checked_src_modules(self) -> list[ModuleInfo]:
+        if not self._module_sidebar:
+            return []
+        names = self._module_sidebar.checked_module_names()
+        return [
+            self._modules[n]
+            for n in names
+            if n in self._modules and self._modules[n].is_src
+        ]
+
     def _build_apk_module(self, info: ModuleInfo) -> None:
         if not info.is_src:
             QMessageBox.information(self, "APK", "Сначала распакуйте APK в модуль *_src.")
@@ -660,6 +678,27 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         dlg.hit_opened.connect(self._open_apk_search_hit)
+        dlg.exec()
+
+    def _open_deep_search(self) -> None:
+        if not self._modules:
+            QMessageBox.information(
+                self,
+                "Глубокий поиск",
+                "Сначала выберите папку проекта и нажмите «Обновить».",
+            )
+            return
+        current = None
+        if self._session is not None:
+            current = self._session.current_module_name
+        elif self._module_sidebar:
+            current = self._module_sidebar.current_module_name()
+        dlg = DeepSearchDialog(
+            session=self._session,
+            current_module_name=current,
+            theme=self._theme,
+            parent=self,
+        )
         dlg.exec()
 
     def _open_apk_search_hit(self, hit: ApkRuSearchHit, query: str) -> None:
@@ -1285,7 +1324,10 @@ class MainWindow(QMainWindow):
     def _show_fill_summary(self, prog: dict[str, Any]) -> None:
         """Show a friendly summary dialog after successful fill/ensure."""
         stats = prog.get("stats") or {}
-        lib = stats.get("library", 0)
+        # ensure-dictionary (Словарь + создать заглушки) пишет применённые из словаря
+        # переводы в applied_from_library, а не в library (тот копится только в normal/
+        # library-only режимах через translate()) — берём то поле, где реально есть данные.
+        lib = stats.get("library", 0) or stats.get("applied_from_library", 0)
         goog = stats.get("google", 0)
         unch = stats.get("unchanged", 0)
         notlib = stats.get("not_in_library", 0)

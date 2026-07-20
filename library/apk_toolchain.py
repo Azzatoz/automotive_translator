@@ -559,6 +559,15 @@ def find_signed_apk_for_module(module_dir: Path, package: str | None = None) -> 
     return None
 
 
+# Однозначно фатальные ответы adb — продолжать (root/remount/push) бессмысленно.
+_FATAL_ADB_MARKERS = (
+    "no devices/emulators found",
+    "more than one device/emulator",
+    "device unauthorized",
+    "device offline",
+)
+
+
 def _adb_run(tc: ApkToolchain, args: list[str], *, label: str = "adb") -> subprocess.CompletedProcess:
     if not tc.adb:
         raise ApkToolchainError("adb не найден в PATH. Установите Android platform-tools.")
@@ -569,7 +578,30 @@ def _adb_run(tc: ApkToolchain, args: list[str], *, label: str = "adb") -> subpro
         print(proc.stdout.rstrip(), flush=True)
     if proc.stderr:
         print(proc.stderr.rstrip(), flush=True)
+    combined = (proc.stdout + proc.stderr).lower()
+    for marker in _FATAL_ADB_MARKERS:
+        if marker in combined:
+            raise ApkToolchainError(f"adb: {marker}. Проверьте подключение устройства и повторите push.")
     return proc
+
+
+def _remote_free_bytes(tc: ApkToolchain, remote_dir: str) -> int | None:
+    """Свободное место (в байтах) в remote_dir по `df`, или None если не удалось разобрать вывод."""
+    proc = _adb_run(tc, ["shell", "df", remote_dir], label="df")
+    if proc.returncode != 0:
+        return None
+    lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    parts = lines[-1].split()
+    # toybox/busybox df: Filesystem 1K-blocks Used Available Use% Mounted-on
+    for i, p in enumerate(parts):
+        if p.endswith("%") and i > 0:
+            try:
+                return int(parts[i - 1]) * 1024
+            except ValueError:
+                return None
+    return None
 
 
 def push_signed_apk(
@@ -582,6 +614,9 @@ def push_signed_apk(
     apk_path = apk_path.resolve()
     if not apk_path.is_file():
         raise ApkToolchainError(f"Signed APK не найден: {apk_path}")
+    apk_size = apk_path.stat().st_size
+    if apk_size == 0:
+        raise ApkToolchainError(f"APK пустой (0 байт), сборка повреждена: {apk_path}")
     if not package.strip():
         raise ApkToolchainError("Укажите package name (из AndroidManifest.xml).")
 
@@ -599,13 +634,31 @@ def push_signed_apk(
         raise ApkToolchainError(f"adb: пустой remote path для {pkg}")
 
     print(f"📦 {pkg}", flush=True)
-    print(f"   local:  {apk_path}", flush=True)
+    print(f"   local:  {apk_path} ({apk_size / 1024 / 1024:.1f} MB)", flush=True)
     print(f"   remote: {remote}", flush=True)
+
+    remote_dir = remote.rsplit("/", 1)[0] or "/system"
+    free = _remote_free_bytes(tc, remote_dir)
+    margin = 5 * 1024 * 1024  # запас 5 MB на всякий случай
+    if free is not None:
+        print(f"💾 свободно в {remote_dir}: {free / 1024 / 1024:.1f} MB", flush=True)
+        if free < apk_size + margin:
+            raise ApkToolchainError(
+                f"Недостаточно места в {remote_dir}: свободно {free / 1024 / 1024:.1f} MB, "
+                f"нужно {(apk_size + margin) / 1024 / 1024:.1f} MB (APK + запас). Push отменён."
+            )
+    else:
+        print(f"⚠️ не удалось проверить свободное место в {remote_dir} (df не распознан)", flush=True)
 
     _adb_run(tc, ["root"], label="adb root")
     _adb_run(tc, ["remount"], label="adb remount")
     proc = _adb_run(tc, ["push", str(apk_path), remote], label="adb push")
     if proc.returncode != 0:
+        if "read-only file system" in (proc.stdout + proc.stderr).lower():
+            raise ApkToolchainError(
+                "adb push: система осталась в режиме read-only после adb root + adb remount "
+                "(вероятно dm-verity/AVB). Нужен `adb reboot`, после загрузки — повторите push."
+            )
         raise ApkToolchainError("adb push завершился с ошибкой")
 
     if clear_cache:
@@ -627,6 +680,29 @@ def push_signed_apk(
             _adb_run(tc, ["shell", "kill", "-9", *pids.split()], label="kill")
 
     print(f"✅ {pkg}", flush=True)
+
+
+def pull_installed_apk(package: str, dest_dir: Path) -> Path:
+    """Скачать текущий установленный на устройстве APK пакета (бэкап перед push)."""
+    if not package.strip():
+        raise ApkToolchainError("Укажите package name.")
+    tc = resolve_toolchain()
+    pkg = package.strip()
+
+    proc = _adb_run(tc, ["shell", "pm", "path", pkg], label="pm path")
+    if proc.returncode != 0 or not proc.stdout.strip():
+        raise ApkToolchainError(f"adb: {pkg} не установлен на устройстве (pm path пустой).")
+    remote = proc.stdout.strip().splitlines()[0].removeprefix("package:").strip()
+    if not remote:
+        raise ApkToolchainError(f"adb: пустой remote path для {pkg}")
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / remote.rsplit("/", 1)[-1]
+    proc = _adb_run(tc, ["pull", remote, str(dest)], label="adb pull")
+    if proc.returncode != 0 or not dest.is_file():
+        raise ApkToolchainError(f"adb pull не удался для {pkg} ({remote}).")
+    print(f"✅ бэкап {pkg}: {dest}", flush=True)
+    return dest
 
 
 def push_module(module_dir: Path, *, package: str | None = None) -> None:

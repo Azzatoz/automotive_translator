@@ -1,7 +1,41 @@
+# Python
 .venv/
+venv/
 __pycache__/
 *.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Rust toolchains & deps
+node_modules/
+.cargo/
+.rustup/
+
+# IDE / OS
+.cursor/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Secrets / signing keys
+vendor/apktools/keys/
+**/apktools/keys/
+
+# Runtime / generated (не код)
+var/
 reports/
 checkpoints/
-.cursor/
-vendor/apktools/keys/
+dist/
+*.log
+
+# Portable assemble output (копия src/)
+windows_app/core/
+
+# Локальные дампы / архивы исходников
+archive/
