@@ -593,6 +593,15 @@ def _should_skip_ensure(
     return fvr._should_skip_filled_ru(skip_existing, ru_text, source_text)
 
 
+def _final_ensure_ru(ru_val: str, existing_ru: str | None) -> str:
+    """Не понижать уже переведённую строку до заглушки, если словарь ничего не дал
+    (--ensure-dictionary с overwrite_apk=True не проходит через _should_skip_ensure,
+    поэтому без этой проверки реальный перевод в APK затирался бы заглушкой)."""
+    if is_placeholder_ru(ru_val) and existing_ru and not is_placeholder_ru(existing_ru):
+        return existing_ru
+    return ru_val
+
+
 def _sync_apk_ru_to_dictionary(
     track_maps: dict[Track, dict[str, str]],
     dirty_tracks: set[Track],
@@ -1073,7 +1082,7 @@ def _fill_one_xml_ensure(
             if from_lib:
                 report.stats.applied_from_library += 1
             if not dry_run:
-                new_el.text = ru_val
+                new_el.text = _final_ensure_ru(ru_val, ru_apk)
             work += 1
 
         elif child.tag == "plurals":
@@ -1154,7 +1163,7 @@ def _fill_one_xml_ensure(
                 if from_lib:
                     report.stats.applied_from_library += 1
                 if not dry_run:
-                    tgt_it.text = ru_val
+                    tgt_it.text = _final_ensure_ru(ru_val, ru_apk)
                 work += 1
 
         elif child.tag == "string-array":
@@ -1231,7 +1240,7 @@ def _fill_one_xml_ensure(
                 if from_lib:
                     report.stats.applied_from_library += 1
                 if not dry_run:
-                    tgt_it.text = ru_val
+                    tgt_it.text = _final_ensure_ru(ru_val, ru_it)
                 work += 1
         else:
             merged_root.append(fvr._deep_copy_el(child))
