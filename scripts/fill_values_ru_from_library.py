@@ -1509,18 +1509,26 @@ def _print_run_mode_banner(args: argparse.Namespace) -> None:
         mode = "Словарь + Google (обычный)"
 
     google_on = not (args.library_only or args.ensure_dictionary)
-    overwrite_ready = not args.no_overwrite  # "трогать готовые строки"
-    skip_existing = not args.no_skip_existing
+    # Чекбокс "не трогать готовые строки" (--no-overwrite): снят → перезаписывать
+    # несовпадения со словарём тоже, не только пустые заглушки. Работает одинаково
+    # во всех режимах (--ensure-dictionary через overwrite_apk, остальные — через
+    # skip_existing в fill_module()).
+    overwrite_ready = not args.no_overwrite
 
     print(f"[режим] {mode}", flush=True)
     print(
         "[режим] Google=" + _on_off(google_on)
         + " | трогать_готовые_строки=" + _on_off(overwrite_ready)
-        + " | skip_existing=" + _on_off(skip_existing)
         + " | dry_run=" + _on_off(args.dry_run)
         + " | strings_only=" + _on_off(args.strings_only),
         flush=True,
     )
+    if args.no_skip_existing:
+        print(
+            "[режим] --no-skip-existing: доп. CLI-флаг, перезаписывает готовые строки "
+            "даже если галочка «не трогать готовые» включена",
+            flush=True,
+        )
 
 
 def main() -> int:
@@ -1802,7 +1810,10 @@ def main() -> int:
                 tools_dir=args.tools_dir.resolve(),
                 report=report,
                 resume=not args.no_resume,
-                skip_existing=not args.no_skip_existing,
+                # "не трогать готовые строки" (--no-overwrite) — тот же чекбокс, что и в
+                # --ensure-dictionary: снят → перезаписывать несовпадения со словарём тоже.
+                # --no-skip-existing остаётся отдельным CLI-эскейпхэтчем поверх чекбокса.
+                skip_existing=args.no_overwrite and not args.no_skip_existing,
                 save_every=max(1, args.save_every),
                 translate_delay=max(0.0, args.delay),
                 library_only=args.library_only,
