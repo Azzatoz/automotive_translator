@@ -34,6 +34,9 @@ checkpoints/
 dist/
 *.log
 
+# framework-res.apk своей прошивки (выбран/скачан через GUI) — локальное, не для репо
+framework-res-custom/
+
 # Portable assemble output (копия src/)
 windows_app/core/
 

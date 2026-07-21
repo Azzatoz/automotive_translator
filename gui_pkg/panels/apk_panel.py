@@ -38,10 +38,11 @@ from apk_toolchain import (  # noqa: E402
     read_package_name,
     toolchain_status,
 )
-from paths import FRAMEWORK_RES_DIR  # noqa: E402
 
 _CLI = SCRIPTS_DIR / "apk_toolchain_cli.py"
 _SETUP = SCRIPTS_DIR / "setup_apk_tools.py"
+# отдельно от framework-res/ (дефолтный), чтобы «свой файл» не перезаписывал его
+_CUSTOM_FRAMEWORK_DIR = REPO_ROOT / "framework-res-custom"
 # push-специфичные стопы (сверх общих adb-ошибок из _FATAL_ADB_MARKERS)
 _FATAL_PUSH_MARKERS = (*_FATAL_ADB_MARKERS, "read-only file system", "недостаточно места")
 
@@ -104,21 +105,33 @@ class ApkPanel(QGroupBox):
 
         framework_row = QHBoxLayout()
         framework_row.addWidget(QLabel("Framework-res:"))
+        self._framework_combo = QComboBox()
+        self._framework_combo.addItem("По умолчанию (framework-res/)", "default")
+        self._framework_combo.addItem("Без framework (-p)", "none")
+        self._framework_combo.addItem("Свой файл…", "custom")
+        self._framework_combo.currentIndexChanged.connect(self._on_framework_mode_changed)
+        framework_row.addWidget(self._framework_combo)
+        framework_row.addStretch()
+        root.addLayout(framework_row)
+
+        framework_custom_row = QHBoxLayout()
+        self._framework_path_edit = QLineEdit()
+        self._framework_path_edit.setPlaceholderText("Путь к framework-res.apk (своей прошивки)")
+        self._framework_path_edit.setReadOnly(True)
         self._btn_framework_pick = QPushButton("Выбрать файл…")
         self._btn_framework_pick.setToolTip(
-            "framework-res.apk с той прошивки, из которой распакованы модули — "
-            "используется для apktool -p при сборке"
+            "framework-res.apk с той прошивки, из которой распакованы модули"
         )
         self._btn_framework_pick.clicked.connect(self._pick_framework_res)
-        framework_row.addWidget(self._btn_framework_pick)
         self._btn_framework_pull = QPushButton("Достать с устройства")
         self._btn_framework_pull.setToolTip(
             "adb pull /system/framework/framework-res.apk с подключённого устройства"
         )
         self._btn_framework_pull.clicked.connect(self._pull_framework_res)
-        framework_row.addWidget(self._btn_framework_pull)
-        framework_row.addStretch()
-        root.addLayout(framework_row)
+        framework_custom_row.addWidget(self._framework_path_edit, stretch=1)
+        framework_custom_row.addWidget(self._btn_framework_pick)
+        framework_custom_row.addWidget(self._btn_framework_pull)
+        root.addLayout(framework_custom_row)
 
         hint = QLabel(
             "Список модулей слева синхронизирован с папкой проекта: "
@@ -270,6 +283,15 @@ class ApkPanel(QGroupBox):
         if x509:
             self._x509_edit.setText(x509)
 
+        fw_mode = self._settings.value("apk/framework_mode", "default", str)
+        idx = self._framework_combo.findData(fw_mode)
+        if idx >= 0:
+            self._framework_combo.blockSignals(True)
+            self._framework_combo.setCurrentIndex(idx)
+            self._framework_combo.blockSignals(False)
+        self._refresh_framework_path_label()
+        self._update_framework_row_visibility()
+
     def _save_custom_keys(self) -> None:
         self._settings.setValue("apk/custom_pk8", self._pk8_edit.text().strip())
         self._settings.setValue("apk/custom_x509", self._x509_edit.text().strip())
@@ -380,12 +402,11 @@ class ApkPanel(QGroupBox):
         if not path:
             return
         try:
-            install_framework_res(Path(path), FRAMEWORK_RES_DIR)
+            install_framework_res(Path(path), _CUSTOM_FRAMEWORK_DIR)
         except ApkToolchainError as exc:
             QMessageBox.critical(self, "Framework-res", str(exc))
             return
-        self.refresh_status()
-        QMessageBox.information(self, "Framework-res", "Установлен как framework-res для сборки.")
+        self._refresh_framework_path_label()
 
     def _pull_framework_res(self) -> None:
         if not confirm_dangerous_action(
@@ -393,13 +414,27 @@ class ApkPanel(QGroupBox):
             title="Framework-res",
             summary="Скачать framework-res.apk с подключённого устройства?",
             details=(
-                "adb pull /system/framework/framework-res.apk — заменит текущий "
-                "framework-res, используемый для сборки (apktool -p)."
+                "adb pull /system/framework/framework-res.apk в отдельную папку — "
+                "используется, только если выбрано «Свой файл…»."
             ),
         ):
             return
-        args = [str(_CLI), "pull-framework"]
+        args = [str(_CLI), "pull-framework", "--dest", str(_CUSTOM_FRAMEWORK_DIR)]
         self._run_cli(args, "apk pull-framework")
+
+    def _on_framework_mode_changed(self, _index: int) -> None:
+        self._settings.setValue("apk/framework_mode", self._framework_combo.currentData())
+        self._update_framework_row_visibility()
+
+    def _update_framework_row_visibility(self) -> None:
+        is_custom = self._framework_combo.currentData() == "custom"
+        self._framework_path_edit.setVisible(is_custom)
+        self._btn_framework_pick.setVisible(is_custom)
+        self._btn_framework_pull.setVisible(is_custom)
+
+    def _refresh_framework_path_label(self) -> None:
+        apk = _CUSTOM_FRAMEWORK_DIR / "1.apk"
+        self._framework_path_edit.setText(str(apk) if apk.is_file() else "")
 
     def _pick_key(self, target: QLineEdit, filt: str) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Выберите ключ", "", filt)
@@ -443,6 +478,20 @@ class ApkPanel(QGroupBox):
                 return None
             self._save_custom_keys()
             args.extend(["--pk8", pk8, "--x509", x509])
+        fw_mode = self._framework_combo.currentData()
+        if fw_mode == "none":
+            args.append("--no-framework")
+        elif fw_mode == "custom":
+            fw_apk = _CUSTOM_FRAMEWORK_DIR / "1.apk"
+            if not fw_apk.is_file():
+                QMessageBox.warning(
+                    self,
+                    "Framework-res",
+                    "Выберите файл или достаньте framework-res с устройства "
+                    "(режим «Свой файл…»).",
+                )
+                return None
+            args.extend(["--framework-dir", str(_CUSTOM_FRAMEWORK_DIR)])
         return args
 
     def _decompile_apk_path(self, apk: str) -> None:
@@ -857,6 +906,8 @@ class ApkPanel(QGroupBox):
             self.refresh_status()
         if label.startswith("apk decompile"):
             self.refresh_project_hint()
+        if label.startswith("apk pull-framework"):
+            self._refresh_framework_path_label()
         root = self._effective_root()
         if root:
             modules = self._effective_modules()
