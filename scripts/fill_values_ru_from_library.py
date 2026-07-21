@@ -1492,6 +1492,37 @@ def write_report(path: Path, report: SessionReport, *, meta: dict[str, Any]) -> 
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _on_off(flag: bool) -> str:
+    return "ON" if flag else "OFF"
+
+
+def _print_run_mode_banner(args: argparse.Namespace) -> None:
+    """Единая сводка режима в начале лога — что реально включено/выключено,
+    чтобы не гадать по разрозненным [info]-строкам ниже."""
+    if args.ensure_dictionary:
+        mode = "Словарь + создать заглушки (--ensure-dictionary)"
+    elif args.google_then_placeholders:
+        mode = "Словарь + Google + заглушки (--google-then-placeholders)"
+    elif args.library_only or args.library_overwrite:
+        mode = "Только словарь (--library-only)"
+    else:
+        mode = "Словарь + Google (обычный)"
+
+    google_on = not (args.library_only or args.ensure_dictionary)
+    overwrite_ready = not args.no_overwrite  # "трогать готовые строки"
+    skip_existing = not args.no_skip_existing
+
+    print(f"[режим] {mode}", flush=True)
+    print(
+        "[режим] Google=" + _on_off(google_on)
+        + " | трогать_готовые_строки=" + _on_off(overwrite_ready)
+        + " | skip_existing=" + _on_off(skip_existing)
+        + " | dry_run=" + _on_off(args.dry_run)
+        + " | strings_only=" + _on_off(args.strings_only),
+        flush=True,
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="values-ru: библиотека → Google; отчёт по строкам Google"
@@ -1591,6 +1622,7 @@ def main() -> int:
 
     if args.ensure_dictionary:
         args.library_only = True
+    _print_run_mode_banner(args)
     if args.google_then_placeholders and args.ensure_dictionary:
         print("Нельзя совмещать --ensure-dictionary и --google-then-placeholders", file=sys.stderr)
         return 2
