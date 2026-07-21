@@ -200,6 +200,20 @@ class ModuleListRow(QWidget):
         layout.addWidget(self._badge_label)
         self._refresh_name_elide()
 
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        # QListWidget.setItemWidget() не гарантирует, что клик по эмбеднутому
+        # чекбоксу дойдёт до него самого, а не будет съеден выделением строки
+        # в списке — обрабатываем клик по его геометрии здесь напрямую.
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and self._check.isEnabled()
+            and self._check.geometry().contains(event.position().toPoint())
+        ):
+            self._check.toggle()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
     def _refresh_name_elide(self) -> None:
         available = self._name.width()
         if available <= 0:

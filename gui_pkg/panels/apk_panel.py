@@ -255,15 +255,9 @@ class ApkPanel(QGroupBox):
         self._btn_push_target.clicked.connect(self._push_target_modules)
         self._btn_push_apk = QPushButton("Push APK…")
         self._btn_push_apk.clicked.connect(self._push_apk_file)
-        self._btn_push_all = QPushButton("Push все APK")
-        self._btn_push_all.setToolTip(
-            "Push всех распакованных модулей, для которых есть собранный signed APK"
-        )
-        self._btn_push_all.clicked.connect(self._push_all_modules)
         push_btn_row.addWidget(self._btn_push_module)
         push_btn_row.addWidget(self._btn_push_target)
         push_btn_row.addWidget(self._btn_push_apk)
-        push_btn_row.addWidget(self._btn_push_all)
         push_btn_row.addStretch()
         root.addLayout(push_btn_row)
 
@@ -710,36 +704,6 @@ class ApkPanel(QGroupBox):
             title="Push на устройство",
             summary=f"Записать signed APK для {len(targets)} модул(ей)?",
             details="adb root + remount + push\n\n" + self._module_list_label(mods),
-        ):
-            return
-        steps = [
-            ([str(_CLI), "push", "--module", str(mod.path), "--package", pkg], f"apk push {mod.display}")
-            for mod, pkg in targets
-        ]
-        self._enqueue_cli_steps(steps)
-
-    def _push_all_modules(self) -> None:
-        if not self._check_backup_ack():
-            return
-        targets: list[tuple[ModuleInfo, str]] = []
-        for mod in self._effective_modules().values():
-            if not mod.is_src:
-                continue
-            pkg = read_package_name(mod.path) or ""
-            if not pkg or find_signed_apk_for_module(mod.path, pkg) is None:
-                continue
-            targets.append((mod, pkg))
-        if not targets:
-            QMessageBox.information(
-                self, "APK", "Нет модулей с собранным signed APK для push."
-            )
-            return
-        details = "\n".join(f"• {mod.display} ({pkg})" for mod, pkg in targets)
-        if not confirm_dangerous_action(
-            self,
-            title="Push всех APK",
-            summary=f"Записать {len(targets)} APK на устройство?",
-            details=details,
         ):
             return
         steps = [
