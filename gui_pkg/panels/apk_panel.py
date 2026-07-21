@@ -187,10 +187,6 @@ class ApkPanel(QGroupBox):
         custom_row.addWidget(btn_x509)
         root.addLayout(custom_row)
 
-        self._chk_remove_src = QCheckBox("Удалить папку *_src после сборки (опасно)")
-        self._chk_remove_src.setToolTip("Аналог build-apk.sh — исходники будут удалены")
-        root.addWidget(self._chk_remove_src)
-
         build_row = QHBoxLayout()
         self._btn_build_all = QPushButton("Собрать все модули")
         self._btn_build_all.setObjectName("primaryBtn")
@@ -458,18 +454,9 @@ class ApkPanel(QGroupBox):
             return mod.path
         return None
 
-    def _build_args(self, src: Path, *, confirm_remove: bool = True) -> list[str] | None:
+    def _build_args(self, src: Path) -> list[str] | None:
         sign = self._sign_combo.currentData()
         args = [str(_CLI), "build", str(src), "--sign", str(sign)]
-        if self._chk_remove_src.isChecked():
-            if confirm_remove and not confirm_dangerous_action(
-                self,
-                title="Сборка APK",
-                summary="Удалить папку исходников после сборки?",
-                details=f"Папка {src} будет удалена после успешной подписи.",
-            ):
-                return None
-            args.append("--remove-src")
         if sign == "custom":
             pk8 = self._pk8_edit.text().strip()
             x509 = self._x509_edit.text().strip()
@@ -556,34 +543,21 @@ class ApkPanel(QGroupBox):
             QMessageBox.information(self, "APK", "Нет распакованных *_src для сборки.")
             return
         sign = self._sign_combo.currentData()
-        remove = self._chk_remove_src.isChecked()
-        extra = (
-            f"\n\n⚠ После сборки папки *_src будут УДАЛЕНЫ ({len(src_mods)} шт.)!"
-            if remove
-            else ""
-        )
         if QMessageBox.question(
             self,
             "Собрать все модули",
-            f"Собрать {len(src_mods)} модул(ей)?\nПодпись: {sign}{extra}",
+            f"Собрать {len(src_mods)} модул(ей)?\nПодпись: {sign}",
         ) != QMessageBox.StandardButton.Yes:
-            return
-        if remove and not confirm_dangerous_action(
-            self,
-            title="Сборка всех модулей",
-            summary="Удалить все папки *_src после сборки?",
-            details=f"Будет удалено {len(src_mods)} папок исходников.",
-        ):
             return
         steps: list[tuple[list[str], str]] = []
         for mod in sorted(src_mods, key=lambda x: x.display.lower()):
-            args = self._build_args(mod.path, confirm_remove=False)
+            args = self._build_args(mod.path)
             if args is None:
                 return
             steps.append((args, f"apk build {mod.display}"))
         self._enqueue_cli_steps(steps)
 
-    def _build_modules(self, mods: list[ModuleInfo], *, confirm_remove: bool = True) -> None:
+    def _build_modules(self, mods: list[ModuleInfo]) -> None:
         if not mods:
             QMessageBox.warning(
                 self,
@@ -592,29 +566,16 @@ class ApkPanel(QGroupBox):
             )
             return
         sign = self._sign_combo.currentData()
-        remove = self._chk_remove_src.isChecked()
-        extra = (
-            f"\n\n⚠ После сборки папки *_src будут УДАЛЕНЫ ({len(mods)} шт.)!"
-            if remove
-            else ""
-        )
         if QMessageBox.question(
             self,
             "Собрать модули",
-            f"Собрать {len(mods)} модул(ей)?\nПодпись: {sign}{extra}\n\n"
+            f"Собрать {len(mods)} модул(ей)?\nПодпись: {sign}\n\n"
             f"{self._module_list_label(mods)}",
         ) != QMessageBox.StandardButton.Yes:
             return
-        if remove and confirm_remove and not confirm_dangerous_action(
-            self,
-            title="Сборка модулей",
-            summary="Удалить папки *_src после сборки?",
-            details=f"Будет удалено {len(mods)} папок исходников.",
-        ):
-            return
         steps: list[tuple[list[str], str]] = []
         for mod in mods:
-            args = self._build_args(mod.path, confirm_remove=False)
+            args = self._build_args(mod.path)
             if args is None:
                 return
             steps.append((args, f"apk build {mod.display}"))
@@ -798,13 +759,10 @@ class ApkPanel(QGroupBox):
             )
             return
         sign = self._sign_combo.currentData()
-        remove = self._chk_remove_src.isChecked()
         details = (
             f"Для каждого: apktool b + подпись ({sign}) → adb push\n\n"
             f"{self._module_list_label(mods)}"
         )
-        if remove:
-            details += f"\n\n⚠ Папки *_src будут удалены после сборки ({len(mods)} шт.)!"
         if not confirm_dangerous_action(
             self,
             title="Собрать и запушить",
@@ -814,7 +772,7 @@ class ApkPanel(QGroupBox):
             return
         steps: list[tuple[list[str], str]] = []
         for mod in mods:
-            build_args = self._build_args(mod.path, confirm_remove=False)
+            build_args = self._build_args(mod.path)
             if build_args is None:
                 return
             pkg = read_package_name(mod.path)
