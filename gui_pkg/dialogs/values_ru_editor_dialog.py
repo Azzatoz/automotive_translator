@@ -9,7 +9,6 @@ from PyQt6.QtCore import Qt, pyqtSignal, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QApplication,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -79,6 +78,8 @@ class ValuesRuEditorDialog(QDialog):
         self._undo_rows: list[list[PlaceholderRow]] = []
         self._source_label = _source_locale_label(module.path)
         self._loaded = False
+        self._page = 0
+        self._page_size = 200
 
         self.setWindowTitle(f"values-ru — {module.display}")
         self.setMinimumSize(900, 560)
@@ -105,6 +106,21 @@ class ValuesRuEditorDialog(QDialog):
         )
         self._filter_edit.textChanged.connect(self._apply_filter)
         root.addWidget(self._filter_edit)
+
+        page_row = QHBoxLayout()
+        self._page_label = QLabel()
+        self._page_label.setObjectName("hintLabel")
+        page_row.addWidget(self._page_label)
+        btn_prev = QPushButton("Назад")
+        btn_prev.clicked.connect(self._prev_page)
+        page_row.addWidget(btn_prev)
+        self._btn_page_prev = btn_prev
+        btn_next = QPushButton("Вперёд")
+        btn_next.clicked.connect(self._next_page)
+        page_row.addWidget(btn_next)
+        self._btn_page_next = btn_next
+        page_row.addStretch(1)
+        root.addLayout(page_row)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
@@ -273,6 +289,7 @@ class ValuesRuEditorDialog(QDialog):
                 or needle in r.resource_id.casefold()
                 or needle in self._track_label(r).casefold()
             ]
+        self._page = 0
         self._rebuild_table(select_first=True)
 
     def _row_id_at(self, table_row: int) -> str | None:
@@ -307,35 +324,78 @@ class ValuesRuEditorDialog(QDialog):
         ru_item.setToolTip(self._ru_for_row(row))
         return src_item, name_item, type_item, ru_item
 
-    def _select_row_id(self, row_id: str) -> None:
-        for r in range(self._table.rowCount()):
-            if self._row_id_at(r) == row_id:
-                self._table.setCurrentCell(r, _COL_SOURCE)
-                cur = self._current_row()
-                self._current_row_id = cur.row_id if cur else None
-                self._show_detail(cur)
-                break
+    def _page_count(self) -> int:
+        if not self._filtered:
+            return 1
+        return max(1, (len(self._filtered) + self._page_size - 1) // self._page_size)
+
+    def _page_slice(self) -> list[PlaceholderRow]:
+        start = self._page * self._page_size
+        return self._filtered[start : start + self._page_size]
+
+    def _update_page_label(self) -> None:
+        total = len(self._filtered)
+        if not total:
+            self._page_label.setText("Нет строк на странице")
+            self._btn_page_prev.setEnabled(False)
+            self._btn_page_next.setEnabled(False)
+            return
+        start = self._page * self._page_size
+        shown_from = start + 1
+        shown_to = min(start + self._page_size, total)
+        self._page_label.setText(
+            f"Строки {shown_from}–{shown_to} из {total} · стр. {self._page + 1}/{self._page_count()}"
+        )
+        self._btn_page_prev.setEnabled(self._page > 0)
+        self._btn_page_next.setEnabled(self._page < self._page_count() - 1)
+
+    def _prev_page(self) -> None:
+        if self._page > 0:
+            self._page -= 1
+            self._rebuild_table(select_first=True)
+
+    def _next_page(self) -> None:
+        if self._page < self._page_count() - 1:
+            self._page += 1
+            self._rebuild_table(select_first=True)
+
+    def _select_row_id(self, row_id: str) -> bool:
+        for idx, row in enumerate(self._filtered):
+            if row.row_id == row_id:
+                self._page = idx // self._page_size
+                self._rebuild_table()
+                for r in range(self._table.rowCount()):
+                    if self._row_id_at(r) == row_id:
+                        self._table.setCurrentCell(r, _COL_SOURCE)
+                        cur = self._current_row()
+                        self._current_row_id = cur.row_id if cur else None
+                        self._show_detail(cur)
+                        return True
+                return False
+        return False
 
     def _rebuild_table(self, *, select_first: bool = False) -> None:
+        if self._page >= self._page_count():
+            self._page = max(0, self._page_count() - 1)
+        visible = self._page_slice()
+
         self._loading_detail = True
         prev_id = self._current_row_id
         self._table.blockSignals(True)
         self._table.setSortingEnabled(False)
         self._table.setRowCount(0)
-        self._table.setRowCount(len(self._filtered))
-        app = QApplication.instance()
-        for i, row in enumerate(self._filtered):
+        self._table.setRowCount(len(visible))
+        for i, row in enumerate(visible):
             items = self._make_items(row)
             for col, item in enumerate(items):
                 self._table.setItem(i, col, item)
-            if app is not None and i > 0 and i % 250 == 0:
-                app.processEvents()
         self._table.setSortingEnabled(True)
         self._update_count_label()
+        self._update_page_label()
         self._table.blockSignals(False)
 
-        if self._filtered:
-            pick = self._filtered[0].row_id if select_first else prev_id
+        if visible:
+            pick = visible[0].row_id if select_first else prev_id
             for r in range(self._table.rowCount()):
                 if self._row_id_at(r) == pick:
                     self._table.setCurrentCell(r, _COL_SOURCE)
