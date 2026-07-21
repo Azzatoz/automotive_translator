@@ -186,6 +186,7 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         central = QWidget()
         central.setObjectName("centralRoot")
+        central.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setCentralWidget(central)
         root_layout = QVBoxLayout(central)
         root_layout.setContentsMargins(10, 10, 10, 6)
@@ -193,6 +194,7 @@ class MainWindow(QMainWindow):
 
         self._title_bar = QWidget()
         self._title_bar.setObjectName("titleBar")
+        self._title_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         title_bar = self._title_bar
         title_layout = QHBoxLayout(title_bar)
         title_layout.setContentsMargins(14, 10, 14, 10)
@@ -257,6 +259,7 @@ class MainWindow(QMainWindow):
         sidebar = QWidget()
         self._sidebar = sidebar
         sidebar.setObjectName("sidebarPanel")
+        sidebar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
         sidebar_layout.setSpacing(0)
@@ -270,6 +273,7 @@ class MainWindow(QMainWindow):
         content = QWidget()
         self._content_panel = content
         content.setObjectName("contentPanel")
+        content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(0)
@@ -729,6 +733,13 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if isinstance(app, QApplication):
             self._theme_mgr.apply(app)
+            # setStyleSheet() на уже показанном приложении не всегда перерисовывает
+            # ID-селекторы (background панелей) без явного unpolish/polish — иначе
+            # текст перекрашивается в цвета новой темы, а фон остаётся от старой.
+            for w in app.allWidgets():
+                w.style().unpolish(w)
+                w.style().polish(w)
+                w.update()
         self._btn_theme.setText(self._theme_mgr.toggle_button_icon())
         self._btn_theme.setToolTip(self._theme_mgr.toggle_button_tooltip())
         self._refresh_theme_styles()

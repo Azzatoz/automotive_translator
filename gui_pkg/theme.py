@@ -115,8 +115,8 @@ class AppTheme:
     def _check_icon_data_uri(self) -> str:
         return (
             "data:image/svg+xml;charset=utf-8,"
-            "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E"
-            "%3Cpath fill='%23ffffff' d='M6.5 11.5L3 8l1-1 2.5 2.5L12 4l1 1z'/%3E"
+            "%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E"
+            "%3Cpath%20fill='%23ffffff'%20d='M6.5%2011.5L3%208l1-1%202.5%202.5L12%204l1%201z'/%3E"
             "%3C/svg%3E"
         )
 
@@ -124,8 +124,8 @@ class AppTheme:
         color = self.border_info.replace("#", "%23")
         return (
             "data:image/svg+xml;charset=utf-8,"
-            "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E"
-            f"%3Ccircle cx='8' cy='8' r='4.5' fill='{color}'/%3E"
+            "%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E"
+            f"%3Ccircle%20cx='8'%20cy='8'%20r='4.5'%20fill='{color}'/%3E"
             "%3C/svg%3E"
         )
 
@@ -348,7 +348,7 @@ QCheckBox::indicator:checked {{
     border: 1.5px solid {t.border_info};
     border-radius: 4px;
     background: {t.border_info};
-    image: url({t._check_icon_data_uri()});
+    image: url("{t._check_icon_data_uri()}");
 }}
 QCheckBox::indicator:checked:hover {{
     background: {t.text_info};
@@ -376,7 +376,7 @@ QRadioButton::indicator:checked {{
     border: 1.5px solid {t.border_info};
     border-radius: 9px;
     background: {t.bg_surface};
-    image: url({t._radio_icon_data_uri()});
+    image: url("{t._radio_icon_data_uri()}");
 }}
 QRadioButton::indicator:checked:hover {{
     border-color: {t.text_info};
