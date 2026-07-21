@@ -31,11 +31,14 @@ if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
 from apk_toolchain import (  # noqa: E402
+    ApkToolchainError,
     _FATAL_ADB_MARKERS,
     find_signed_apk_for_module,
+    install_framework_res,
     read_package_name,
     toolchain_status,
 )
+from paths import FRAMEWORK_RES_DIR  # noqa: E402
 
 _CLI = SCRIPTS_DIR / "apk_toolchain_cli.py"
 _SETUP = SCRIPTS_DIR / "setup_apk_tools.py"
@@ -98,6 +101,24 @@ class ApkPanel(QGroupBox):
         setup_row.addWidget(self._btn_refresh_status)
         setup_row.addStretch()
         root.addLayout(setup_row)
+
+        framework_row = QHBoxLayout()
+        framework_row.addWidget(QLabel("Framework-res:"))
+        self._btn_framework_pick = QPushButton("Выбрать файл…")
+        self._btn_framework_pick.setToolTip(
+            "framework-res.apk с той прошивки, из которой распакованы модули — "
+            "используется для apktool -p при сборке"
+        )
+        self._btn_framework_pick.clicked.connect(self._pick_framework_res)
+        framework_row.addWidget(self._btn_framework_pick)
+        self._btn_framework_pull = QPushButton("Достать с устройства")
+        self._btn_framework_pull.setToolTip(
+            "adb pull /system/framework/framework-res.apk с подключённого устройства"
+        )
+        self._btn_framework_pull.clicked.connect(self._pull_framework_res)
+        framework_row.addWidget(self._btn_framework_pull)
+        framework_row.addStretch()
+        root.addLayout(framework_row)
 
         hint = QLabel(
             "Список модулей слева синхронизирован с папкой проекта: "
@@ -351,6 +372,34 @@ class ApkPanel(QGroupBox):
 
     def _run_setup(self) -> None:
         self._run_cli([str(_SETUP)], "apk setup")
+
+    def _pick_framework_res(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Выберите framework-res.apk", "", "APK (*.apk)"
+        )
+        if not path:
+            return
+        try:
+            install_framework_res(Path(path), FRAMEWORK_RES_DIR)
+        except ApkToolchainError as exc:
+            QMessageBox.critical(self, "Framework-res", str(exc))
+            return
+        self.refresh_status()
+        QMessageBox.information(self, "Framework-res", "Установлен как framework-res для сборки.")
+
+    def _pull_framework_res(self) -> None:
+        if not confirm_dangerous_action(
+            self,
+            title="Framework-res",
+            summary="Скачать framework-res.apk с подключённого устройства?",
+            details=(
+                "adb pull /system/framework/framework-res.apk — заменит текущий "
+                "framework-res, используемый для сборки (apktool -p)."
+            ),
+        ):
+            return
+        args = [str(_CLI), "pull-framework"]
+        self._run_cli(args, "apk pull-framework")
 
     def _pick_key(self, target: QLineEdit, filt: str) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Выберите ключ", "", filt)

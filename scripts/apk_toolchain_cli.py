@@ -15,6 +15,7 @@ from apk_toolchain import (  # noqa: E402
     ApkToolchainError,
     build_signed_apk,
     decompile_apk,
+    pull_framework_res,
     pull_installed_apk,
     push_module,
     push_signed_apk,
@@ -23,6 +24,7 @@ from apk_toolchain import (  # noqa: E402
     setup_vendor_tools,
     toolchain_status,
 )
+from paths import FRAMEWORK_RES_DIR  # noqa: E402
 
 
 def _cmd_status(_args: argparse.Namespace) -> int:
@@ -79,6 +81,13 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     if not dest:
         raise ApkToolchainError("Укажите --dest (папка для бэкапа) или --module")
     out = pull_installed_apk(pkg, dest.resolve())
+    print(out)
+    return 0
+
+
+def _cmd_pull_framework(args: argparse.Namespace) -> int:
+    dest_dir = args.dest.resolve() if args.dest else FRAMEWORK_RES_DIR
+    out = pull_framework_res(dest_dir, remote_path=args.remote)
     print(out)
     return 0
 
@@ -144,6 +153,15 @@ def main() -> int:
         "--dest", type=Path, default=None, help="Папка для сохранения (по умолчанию <module>/../original apk/)"
     )
     p_pull.set_defaults(func=_cmd_pull)
+
+    p_pull_fw = sub.add_parser("pull-framework", help="adb pull framework-res.apk с устройства")
+    p_pull_fw.add_argument(
+        "--dest", type=Path, default=None, help="Папка назначения (по умолчанию framework-res/)"
+    )
+    p_pull_fw.add_argument(
+        "--remote", default="/system/framework/framework-res.apk", help="Путь на устройстве"
+    )
+    p_pull_fw.set_defaults(func=_cmd_pull_framework)
 
     p_pkg = sub.add_parser("package", help="Прочитать package из AndroidManifest.xml")
     p_pkg.add_argument("src", type=Path)

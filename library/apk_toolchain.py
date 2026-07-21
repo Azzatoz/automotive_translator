@@ -682,6 +682,40 @@ def push_signed_apk(
     print(f"✅ {pkg}", flush=True)
 
 
+def pull_framework_res(
+    dest_dir: Path,
+    *,
+    remote_path: str = "/system/framework/framework-res.apk",
+) -> Path:
+    """Скачать framework-res.apk с устройства для сборки под конкретную прошивку.
+
+    apktool -p ждёт файл с именем 1.apk в переданной папке — сохраняем под
+    этим именем сразу, чтобы результат можно было использовать как есть.
+    """
+    tc = resolve_toolchain()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / FRAMEWORK_APK_NAME
+    proc = _adb_run(tc, ["pull", remote_path, str(dest)], label="adb pull framework-res")
+    if proc.returncode != 0 or not dest.is_file():
+        raise ApkToolchainError(
+            f"adb pull framework-res не удался ({remote_path}). "
+            "Проверьте подключение устройства и путь к framework-res.apk на нём."
+        )
+    print(f"✅ framework-res: {dest}", flush=True)
+    return dest
+
+
+def install_framework_res(src_apk: Path, dest_dir: Path) -> Path:
+    """Установить локальный framework-res.apk (любое имя) как активный для apktool -p."""
+    if not src_apk.is_file():
+        raise ApkToolchainError(f"Файл не найден: {src_apk}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / FRAMEWORK_APK_NAME
+    shutil.copy2(src_apk, dest)
+    print(f"✅ framework-res: {dest}", flush=True)
+    return dest
+
+
 def pull_installed_apk(package: str, dest_dir: Path) -> Path:
     """Скачать текущий установленный на устройстве APK пакета (бэкап перед push)."""
     if not package.strip():
