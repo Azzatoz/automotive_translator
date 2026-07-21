@@ -33,6 +33,7 @@ class LayoutPanel(QGroupBox):
         *,
         get_root: Callable[[], Path | None] | None = None,
         get_current_module: Callable[[], ModuleInfo | None] | None = None,
+        get_checked_modules: Callable[[], list[ModuleInfo]] | None = None,
         scope_is_all_modules: Callable[[], bool] | None = None,
         translate_panel: object | None = None,  # for scope query (P3)
         session: "ProjectSession | None" = None,
@@ -42,6 +43,7 @@ class LayoutPanel(QGroupBox):
         self._session = session  # P3
         self._get_root = get_root
         self._get_current_module = get_current_module
+        self._get_checked_modules = get_checked_modules
         self._scope_is_all_modules = scope_is_all_modules
         self._translate_panel = translate_panel  # prefer this for scope to avoid lambdas
 
@@ -163,6 +165,26 @@ class LayoutPanel(QGroupBox):
         self.run_button.setVisible(not is_report)
         self.scan_button.setVisible(is_report)
 
+    def _base_args(self, *, mode: str | None) -> tuple[list[str], str]:
+        if mode is None:
+            mode_id = self._mode_group.checkedId()
+            mode = ("report", "inject", "inplace")[max(0, mode_id)]
+
+        args = [str(LAYOUT_DIR / "extract_layout_hardcode.py")]
+        if mode == "inject":
+            args.append("--inject-values")
+        elif mode == "inplace":
+            args.append("--translate-inplace")
+        return args, mode
+
+    def _finish_args(self, args: list[str], *, mode: str) -> list[str]:
+        if self._chk_dry_run.isChecked() or mode == "report":
+            args.append("--dry-run")
+        prefix = self._key_prefix.text().strip()
+        if prefix:
+            args.extend(["--key-prefix", prefix])
+        return args
+
     def build_args(
         self,
         *,
@@ -174,17 +196,13 @@ class LayoutPanel(QGroupBox):
             QMessageBox.warning(parent, "layout extract", "Укажите папку проекта.")
             return None
 
-        if mode is None:
-            mode_id = self._mode_group.checkedId()
-            mode = ("report", "inject", "inplace")[max(0, mode_id)]
+        args, mode = self._base_args(mode=mode)
 
-        args = [str(LAYOUT_DIR / "extract_layout_hardcode.py")]
-        if mode == "inject":
-            args.append("--inject-values")
-        elif mode == "inplace":
-            args.append("--translate-inplace")
-
-        if self._effective_scope_is_all_modules():
+        checked = self._effective_checked_modules()
+        if checked:
+            for info in checked:
+                args.extend(["-m", str(info.path)])
+        elif self._effective_scope_is_all_modules():
             args.extend(["--root", str(root)])
         else:
             info = self._effective_current_module()
@@ -192,18 +210,32 @@ class LayoutPanel(QGroupBox):
                 QMessageBox.warning(
                     parent,
                     "Layout",
-                    "Выберите модуль слева или включите «Все модули в папке проекта».",
+                    "Выберите модуль слева, отметьте модули чекбоксом или включите "
+                    "«Все модули в папке проекта».",
                 )
                 return None
             args.extend(["-m", str(info.path)])
 
-        if self._chk_dry_run.isChecked() or mode == "report":
-            args.append("--dry-run")
+        return self._finish_args(args, mode=mode)
 
-        prefix = self._key_prefix.text().strip()
-        if prefix:
-            args.extend(["--key-prefix", prefix])
-        return args
+    def build_args_for_module(
+        self,
+        info: ModuleInfo,
+        *,
+        mode: str | None = None,
+    ) -> list[str]:
+        """Для контекстного меню модуля — игнорирует область/чекбоксы, всегда только этот модуль."""
+        args, mode = self._base_args(mode=mode)
+        args.extend(["-m", str(info.path)])
+        return self._finish_args(args, mode=mode)
+
+    def _effective_checked_modules(self) -> list[ModuleInfo]:
+        if self._get_checked_modules is not None:
+            try:
+                return [m for m in self._get_checked_modules() if m.is_src]
+            except Exception:
+                pass
+        return []
 
     # --- P3 effective accessors (prefer session + translate_panel over callbacks) ---
     def _effective_root(self) -> Path | None:

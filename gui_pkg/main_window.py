@@ -289,6 +289,7 @@ class MainWindow(QMainWindow):
             self._action_buttons.append(self._translate_panel.dict_placeholders_json_button)
         self._layout_panel = LayoutPanel(
             session=self._session,
+            get_checked_modules=self._checked_src_modules,
             translate_panel=self._translate_panel,  # P3: for scope without lambda
             parent=self,
         )
@@ -1171,6 +1172,11 @@ class MainWindow(QMainWindow):
         act_fill = menu.addAction("Перевести модуль…")
         act_align = menu.addAction("Подставить из словаря в APK…")
         menu.addSeparator()
+        act_layout_hardcode = menu.addAction("Хардкод в layout")
+        act_layout_hardcode.setToolTip(
+            "Запустить с текущим режимом панели «1. Хардкод в layout-файлах» только для этого модуля"
+        )
+        menu.addSeparator()
         act_edit_values_ru = menu.addAction("Редактировать values-ru…")
         act_edit_values_ru.setToolTip(
             "Исходник из values-en (если есть), правка res/values-ru в окне"
@@ -1191,6 +1197,8 @@ class MainWindow(QMainWindow):
             self._fill_single_module(info)
         elif chosen == act_align:
             self._open_module_align_dialog(info)
+        elif chosen == act_layout_hardcode:
+            self._run_layout_for_module(info)
         elif chosen == act_edit_values_ru:
             self._open_values_ru_editor(info)
         elif chosen == act_build_apk:
@@ -1572,6 +1580,15 @@ class MainWindow(QMainWindow):
             return
         self._cmd_coord.request_refresh_after_command(reload_modules=True)
         self._runner.run_single(args, panel.mode_label())
+        self._show_log_tab()
+
+    def _run_layout_for_module(self, info: ModuleInfo) -> None:
+        panel = self._layout_panel
+        if not panel:
+            return
+        args = panel.build_args_for_module(info)
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
+        self._runner.run_single(args, f"{panel.mode_label()} {info.display}")
         self._show_log_tab()
 
     def _quick_layout_scan(self) -> None:
