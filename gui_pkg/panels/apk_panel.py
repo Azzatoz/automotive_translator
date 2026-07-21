@@ -789,6 +789,14 @@ class ApkPanel(QGroupBox):
                     "Push остановлен",
                     self._runner.last_lines_text() or "Push завершился с ошибкой.",
                 )
+        if exit_code != 0 and label.startswith("apk build") and self._runner is not None:
+            self._runner.kill()  # остальные сборки в очереди отменяем — первая же упавшая стопорит батч
+            QMessageBox.critical(
+                self,
+                "Сборка остановлена",
+                f"«{label}» завершилась с ошибкой — остальные сборки в очереди отменены.\n\n"
+                + (self._runner.last_lines_text() or "Сборка завершилась с ошибкой."),
+            )
         self.on_command_finished(exit_code, label)
 
     def on_command_finished(self, exit_code: int, label: str) -> None:
