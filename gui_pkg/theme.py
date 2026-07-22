@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from PyQt6.QtCore import QObject, QSettings, pyqtSignal
@@ -9,6 +10,8 @@ from PyQt6.QtWidgets import QApplication
 
 ModuleStatus = Literal["ready", "ready_drift", "placeholders", "conflicts", "unprocessed", "apk_only"]
 StatTone = Literal["default", "success", "warning", "danger"]
+
+_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 
 @dataclass(frozen=True)
@@ -112,22 +115,18 @@ class AppTheme:
         pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(self.text_muted))
         app.setPalette(pal)
 
-    def _check_icon_data_uri(self) -> str:
-        return (
-            "data:image/svg+xml;charset=utf-8,"
-            "%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E"
-            "%3Cpath%20fill='%23ffffff'%20d='M6.5%2011.5L3%208l1-1%202.5%202.5L12%204l1%201z'/%3E"
-            "%3C/svg%3E"
-        )
+    def _check_icon_path(self) -> str:
+        # Qt Style Sheets' url() does not load data: URIs reliably (silently
+        # drops the image, leaving just the indicator's solid background) —
+        # a real file on disk is the only combination that's actually
+        # rendered by Qt's Fusion style for ::indicator.
+        return (_ASSETS_DIR / "checkbox_check.svg").as_posix()
 
-    def _radio_icon_data_uri(self) -> str:
-        color = self.border_info.replace("#", "%23")
-        return (
-            "data:image/svg+xml;charset=utf-8,"
-            "%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E"
-            f"%3Ccircle%20cx='8'%20cy='8'%20r='4.5'%20fill='{color}'/%3E"
-            "%3C/svg%3E"
-        )
+    def _radio_icon_path(self) -> str:
+        # border_info is identical across both themes today, so a single
+        # static asset works; if that ever diverges, generate a per-theme
+        # file instead of trying url(data:...) again.
+        return (_ASSETS_DIR / "radio_dot.svg").as_posix()
 
     def stylesheet(self) -> str:
         t = self
@@ -348,7 +347,7 @@ QCheckBox::indicator:checked {{
     border: 1.5px solid {t.border_info};
     border-radius: 4px;
     background: {t.border_info};
-    image: url("{t._check_icon_data_uri()}");
+    image: url("{t._check_icon_path()}");
 }}
 QCheckBox::indicator:checked:hover {{
     background: {t.text_info};
@@ -376,7 +375,7 @@ QRadioButton::indicator:checked {{
     border: 1.5px solid {t.border_info};
     border-radius: 9px;
     background: {t.bg_surface};
-    image: url("{t._radio_icon_data_uri()}");
+    image: url("{t._radio_icon_path()}");
 }}
 QRadioButton::indicator:checked:hover {{
     border-color: {t.text_info};
