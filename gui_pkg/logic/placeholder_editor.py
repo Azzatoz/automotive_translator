@@ -90,30 +90,30 @@ def _iter_module_translatable_rows(
     values_en_first = coverage.values_en_first
 
     for xml_name in TRANSLATABLE_XML:
-        ru_path = module_path / "res" / "values-ru" / xml_name
-        if not ru_path.is_file():
-            continue
-        try:
-            ru_root = ET.parse(ru_path).getroot()
-        except ET.ParseError:
+        locales = load_locale_roots(module_path, xml_name)
+        def_root = locales["def"]
+        if def_root is None:
             continue
 
-        locales = load_locale_roots(module_path, xml_name)
-        def_map = elements_by_key(locales["def"])
+        # Ключевые слова по source (values/), а не по values-ru: строка, которую
+        # не успели даже добавить в values-ru (не то что перевести), раньше не
+        # попадала ни в total, ни в rows — прогресс модуля мог показывать 100%,
+        # хотя большая часть строк приложения вообще не была скопирована в ru.
+        ru_map = elements_by_key(locales["ru"])
         en_map = elements_by_key(locales["en"])
         zh_cn_map = elements_by_key(locales["zh_cn"])
         zh_map = elements_by_key(locales["zh"])
 
-        for child in ru_root:
+        for child in def_root:
             name = child.attrib.get("name")
             if not name:
                 continue
             key = (child.tag, name)
+            ru_el = ru_map.get(key)
 
             if child.tag == "string":
-                def_el = def_map.get(key)
                 variants = collect_source_variants(
-                    def_el=def_el,
+                    def_el=child,
                     en_el=en_map.get(key),
                     zh_cn_el=zh_cn_map.get(key),
                     zh_el=zh_map.get(key),
@@ -122,7 +122,7 @@ def _iter_module_translatable_rows(
                 if not variants:
                     continue
                 total += 1
-                ru_text = child.text or ""
+                ru_text = (ru_el.text or "") if ru_el is not None else ""
                 if not is_untranslated_ru(ru_text):
                     translated += 1
                     if placeholders_only:
@@ -145,7 +145,6 @@ def _iter_module_translatable_rows(
                 continue
 
             elif child.tag == "plurals":
-                def_pl = def_map.get(key)
                 en_pl = en_map.get(key)
                 zh_cn_pl = zh_cn_map.get(key)
                 zh_pl = zh_map.get(key)
@@ -153,7 +152,7 @@ def _iter_module_translatable_rows(
                     q = item.attrib.get("quantity", "")
                     get_text = lambda e, qty=q: _plural_get_text(e, qty)
                     variants = collect_source_variants(
-                        def_el=def_pl,
+                        def_el=child,
                         en_el=en_pl,
                         zh_cn_el=zh_cn_pl,
                         zh_el=zh_pl,
@@ -162,7 +161,8 @@ def _iter_module_translatable_rows(
                     if not variants:
                         continue
                     total += 1
-                    ru_text = item.text or ""
+                    ru_item = find_item_quantity(ru_el, q) if ru_el is not None else None
+                    ru_text = (ru_item.text or "") if ru_item is not None else ""
                     if not is_untranslated_ru(ru_text):
                         translated += 1
                         if placeholders_only:
@@ -185,14 +185,14 @@ def _iter_module_translatable_rows(
                     continue
 
             elif child.tag == "string-array":
-                def_arr = def_map.get(key)
                 en_arr = en_map.get(key)
                 zh_cn_arr = zh_cn_map.get(key)
                 zh_arr = zh_map.get(key)
+                ru_items = ru_el.findall("item") if ru_el is not None else []
                 for idx, item in enumerate(child.findall("item")):
                     get_text = lambda e, i=idx: _array_get_text(e, i)
                     variants = collect_source_variants(
-                        def_el=def_arr,
+                        def_el=child,
                         en_el=en_arr,
                         zh_cn_el=zh_cn_arr,
                         zh_el=zh_arr,
@@ -201,7 +201,7 @@ def _iter_module_translatable_rows(
                     if not variants:
                         continue
                     total += 1
-                    ru_text = item.text or ""
+                    ru_text = ru_items[idx].text or "" if idx < len(ru_items) else ""
                     if not is_untranslated_ru(ru_text):
                         translated += 1
                         if placeholders_only:
@@ -322,14 +322,40 @@ def _apply_row_to_xml(root: ET.Element, row: PlaceholderRow, ru_text: str) -> bo
             if it is not None:
                 it.text = ru_text
                 return True
-            return False
+            new_item = ET.SubElement(child, "item", {"quantity": row.sub_key})
+            new_item.text = ru_text
+            return True
         if row.tag == "string-array" and row.sub_key is not None:
             items = child.findall("item")
             idx = int(row.sub_key)
             if idx < len(items):
                 items[idx].text = ru_text
                 return True
-            return False
+            # строка есть в источнике на этой позиции, но values-ru короче —
+            # добьём пустыми элементами до нужного индекса
+            for _ in range(idx - len(items)):
+                ET.SubElement(child, "item").text = ""
+            ET.SubElement(child, "item").text = ru_text
+            return True
+
+    # элемента для этого ключа в values-ru ещё нет вообще (строка была в
+    # values/, но её никогда не копировали в ru) — создаём с нуля
+    if row.tag == "string":
+        new_el = ET.SubElement(root, "string", {"name": row.name})
+        new_el.text = ru_text
+        return True
+    if row.tag == "plurals" and row.sub_key:
+        new_pl = ET.SubElement(root, "plurals", {"name": row.name})
+        new_item = ET.SubElement(new_pl, "item", {"quantity": row.sub_key})
+        new_item.text = ru_text
+        return True
+    if row.tag == "string-array" and row.sub_key is not None:
+        new_arr = ET.SubElement(root, "string-array", {"name": row.name})
+        idx = int(row.sub_key)
+        for _ in range(idx):
+            ET.SubElement(new_arr, "item").text = ""
+        ET.SubElement(new_arr, "item").text = ru_text
+        return True
     return False
 
 
@@ -363,12 +389,15 @@ def apply_placeholder_translations(
     xml_count = 0
     for xml_name, pairs in by_xml.items():
         ru_path = module_path / "res" / "values-ru" / xml_name
-        if not ru_path.is_file():
-            continue
-        try:
-            root = ET.parse(ru_path).getroot()
-        except ET.ParseError:
-            continue
+        if ru_path.is_file():
+            try:
+                root = ET.parse(ru_path).getroot()
+            except ET.ParseError:
+                continue
+        else:
+            # values-ru/<xml_name> ещё не существует — строка была только в
+            # values/, файл создаём с нуля, а не пропускаем правку молча
+            root = ET.Element("resources")
         changed = False
         for row, ru_text in pairs:
             if _apply_row_to_xml(root, row, ru_text):
