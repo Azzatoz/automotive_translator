@@ -761,7 +761,11 @@ class PlaceholdersDialog(QDialog):
             self._meta_label.setText(
                 f"<code>{row.xml_file}</code> · <b>{row.resource_id}</b> · трек {track}{lib_note}"
             )
-            self._source_edit.setPlainText(row.source)
+            if row.variants:
+                lines = [f"[{v.locale}] {v.text}" for v in row.variants]
+                self._source_edit.setPlainText("\n".join(lines))
+            else:
+                self._source_edit.setPlainText(row.source)
             self._ru_edit.setPlainText(self._resolve_ru_for_row(row))
         self._loading_fields = False
 

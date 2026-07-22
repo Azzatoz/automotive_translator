@@ -698,7 +698,14 @@ def sort_variants_for_lookup(
             ),
         )
     if any(v.track == "zh" for v in variants) and any(v.track == "en" for v in variants):
-        return sorted(variants, key=lambda v: (0 if v.track == "zh" else 1, v.locale, v.text))
+        return sorted(
+            variants,
+            key=lambda v: (
+                0 if v.locale == "values-en" else (1 if v.track == "zh" else 2),
+                v.locale,
+                v.text,
+            ),
+        )
     return variants
 
 
