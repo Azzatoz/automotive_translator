@@ -279,11 +279,16 @@ class MainWindow(QMainWindow):
         content_layout.setSpacing(0)
         self._translate_panel = TranslatePanel(
             session=self._session,
+            get_checked_modules=self._checked_src_modules,
             parent=self,
         )
         # P3: connect to panel's intent signals instead of passing callbacks
         self._translate_panel.run_fill_requested.connect(self._run_fill)
         self._translate_panel.dict_placeholders_json_requested.connect(self._quick_dict_placeholders_json)
+        if self._module_sidebar:
+            self._module_sidebar.checked_modules_changed.connect(
+                self._translate_panel.update_scope_label
+            )
         self._action_buttons.append(self._translate_panel.run_fill_button)
         if hasattr(self._translate_panel, "dict_placeholders_json_button"):
             self._action_buttons.append(self._translate_panel.dict_placeholders_json_button)
@@ -1405,7 +1410,12 @@ class MainWindow(QMainWindow):
         return args
 
     def _collect_scope_label(self) -> tuple[str, Path | None]:
-        """Подпись области и путь для collect (--root = модуль или вся папка)."""
+        """Подпись области и путь для collect (--root = модуль или вся папка).
+
+        Не учитывает отмеченные модули — для них есть отдельный путь
+        (_checked_collect_targets), т.к. collect_translation_library_ru.py
+        принимает только один --root за запуск.
+        """
         panel = self._translate_panel
         if panel and not panel.scope_is_all_modules():
             info = self._current_module()
@@ -1414,6 +1424,40 @@ class MainWindow(QMainWindow):
             return f"модуля «{info.display}»", info.path
         n_mod = len(self._modules)
         return f"всех {n_mod} модулей", None
+
+    def _checked_collect_targets(self) -> list[ModuleInfo]:
+        """Отмеченные модули для collect — по одному запуску на каждый (--root не список)."""
+        return self._checked_src_modules()
+
+    def _collect_steps(
+        self, *, add_missing_placeholders: bool = False
+    ) -> list[tuple[list[str], str]] | None:
+        """(args, label) для collect: по шагу на отмеченный модуль, иначе один шаг
+        (текущий модуль или вся папка) — как раньше. None = область не выбрана."""
+        checked = self._checked_collect_targets()
+        if checked:
+            steps: list[tuple[list[str], str]] = []
+            for info in checked:
+                args = self._build_collect_args(
+                    add_missing_placeholders=add_missing_placeholders,
+                    module_path=info.path,
+                )
+                if not args:
+                    return None
+                steps.append((args, f"collect {info.display}"))
+            return steps
+        panel = self._translate_panel
+        _scope, module_path = self._collect_scope_label()
+        if panel and not panel.scope_is_all_modules() and module_path is None:
+            return None
+        args = self._build_collect_args(
+            add_missing_placeholders=add_missing_placeholders,
+            module_path=module_path,
+        )
+        if not args:
+            return None
+        label = "collect placeholders" if add_missing_placeholders else "collect --track both"
+        return [(args, label)]
 
     def _run_fill(self) -> None:
         panel = self._translate_panel
@@ -1427,24 +1471,29 @@ class MainWindow(QMainWindow):
                 details="Уже переведённые строки в APK могут быть перезаписаны из словаря.",
             ):
                 return
+        checked = self._checked_collect_targets()
         if panel.wants_dictionary_collect_chain():
             root = self._current_root()
             if root is None:
                 QMessageBox.warning(self, "fill", "Укажите папку проекта.")
                 return
-            scope, module_path = self._collect_scope_label()
-            if panel.scope_is_all_modules() is False and module_path is None:
-                QMessageBox.warning(
-                    self,
-                    "Словарь",
-                    "Выберите модуль слева или включите «Все в папке».",
+            if checked:
+                scope = f"отмеченных модулей ({len(checked)})"
+                collect_note = ""
+            else:
+                scope, module_path = self._collect_scope_label()
+                if panel.scope_is_all_modules() is False and module_path is None:
+                    QMessageBox.warning(
+                        self,
+                        "Словарь",
+                        "Выберите модуль слева, отметьте модули чекбоксом или включите «Все в папке».",
+                    )
+                    return
+                collect_note = (
+                    ""
+                    if module_path is None
+                    else "\n3. Collect по выбранному модулю; остальные модули в словарь не сканируются."
                 )
-                return
-            collect_note = (
-                ""
-                if module_path is None
-                else "\n3. Collect по выбранному модулю; остальные модули в словарь не сканируются."
-            )
             if not confirm_dangerous_action(
                 self,
                 title="Словарь из APK",
@@ -1462,24 +1511,23 @@ class MainWindow(QMainWindow):
         self._cmd_coord.request_refresh_after_command(reload_modules=True)
         label = "fill"
         if panel.wants_dictionary_collect_chain():
-            scope, module_path = self._collect_scope_label()
-            if panel.scope_is_all_modules() is False and module_path is None:
-                return
-            collect_args = self._build_collect_args(module_path=module_path)
-            if not collect_args:
+            collect_steps = self._collect_steps()
+            if not collect_steps:
                 return
             self._runner.enqueue(args, label)
-            self._runner.enqueue(collect_args, "collect --track both")
+            for collect_args, collect_label in collect_steps:
+                self._runner.enqueue(collect_args, collect_label)
             self._show_log_tab()
             return
         if panel.wants_auto_collect():
             root = self._current_root()
             if root:
-                collect_args = self._build_collect_args()
-                if not collect_args:
+                collect_steps = self._collect_steps()
+                if not collect_steps:
                     return
                 self._runner.enqueue(args, label)
-                self._runner.enqueue(collect_args, "collect --track both")
+                for collect_args, collect_label in collect_steps:
+                    self._runner.enqueue(collect_args, collect_label)
                 self._show_log_tab()
                 return
         self._runner.run_single(args, label)
@@ -1489,14 +1537,18 @@ class MainWindow(QMainWindow):
         panel = self._translate_panel
         if not panel:
             return
-        scope, _ = self._collect_scope_label()
-        if not panel.scope_is_all_modules() and self._current_module() is None:
-            QMessageBox.warning(
-                self,
-                "Заглушки",
-                "Выберите модуль слева или включите «Все в папке».",
-            )
-            return
+        checked = self._checked_collect_targets()
+        if checked:
+            scope = f"отмеченных модулей ({len(checked)})"
+        else:
+            scope, _ = self._collect_scope_label()
+            if not panel.scope_is_all_modules() and self._current_module() is None:
+                QMessageBox.warning(
+                    self,
+                    "Заглушки",
+                    "Выберите модуль слева, отметьте модули чекбоксом или включите «Все в папке».",
+                )
+                return
         if not confirm_dangerous_action(
             self,
             title="Заглушки в словарь",
@@ -1522,14 +1574,18 @@ class MainWindow(QMainWindow):
         if self._current_root() is None:
             QMessageBox.warning(self, "Словарь", "Укажите папку проекта.")
             return
-        scope, module_path = self._collect_scope_label()
-        if panel and not panel.scope_is_all_modules() and module_path is None:
-            QMessageBox.warning(
-                self,
-                "Словарь",
-                "Выберите модуль слева или включите «Все в папке».",
-            )
-            return
+        checked = self._checked_collect_targets()
+        if checked:
+            scope = f"отмеченных модулей ({len(checked)})"
+        else:
+            scope, module_path = self._collect_scope_label()
+            if panel and not panel.scope_is_all_modules() and module_path is None:
+                QMessageBox.warning(
+                    self,
+                    "Словарь",
+                    "Выберите модуль слева, отметьте модули чекбоксом или включите «Все в папке».",
+                )
+                return
         if not confirm_dangerous_action(
             self,
             title="Заглушки только в словарь",
@@ -1541,15 +1597,15 @@ class MainWindow(QMainWindow):
             ),
         ):
             return
-        args = self._build_collect_args(
-            add_missing_placeholders=True,
-            module_path=module_path,
-        )
-        if not args:
+        steps = self._collect_steps(add_missing_placeholders=True)
+        if not steps:
             return
         self._cmd_coord.request_refresh_after_command(reload_modules=True)
-        label = "collect placeholders"
-        self._runner.run_single(args, label)
+        if len(steps) == 1:
+            self._runner.run_single(*steps[0])
+        else:
+            for args, label in steps:
+                self._runner.enqueue(args, label)
         self._show_log_tab()
 
     def _quick_sort(self) -> None:

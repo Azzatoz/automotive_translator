@@ -42,6 +42,7 @@ class TranslatePanel(QGroupBox):
         get_root: Callable[[], Path | None] | None = None,
         get_current_module: Callable[[], ModuleInfo | None] | None = None,
         get_module_count: Callable[[], int] | None = None,
+        get_checked_modules: Callable[[], list[ModuleInfo]] | None = None,
         on_run_fill: Callable[[], None] | None = None,  # legacy compat
         on_dict_placeholders_json: Callable[[], None] | None = None,  # legacy compat
         session: "ProjectSession | None" = None,
@@ -51,6 +52,7 @@ class TranslatePanel(QGroupBox):
         self._get_root = get_root
         self._get_current_module = get_current_module
         self._get_module_count = get_module_count or (lambda: 0)
+        self._get_checked_modules = get_checked_modules
         self._on_run_fill = on_run_fill  # kept for transition
         self._on_dict_placeholders_json = on_dict_placeholders_json
         self._session = session  # P3: prefer session data and signals when available
@@ -227,6 +229,14 @@ class TranslatePanel(QGroupBox):
                 pass
         return None
 
+    def _effective_checked_modules(self) -> list[ModuleInfo]:
+        if self._get_checked_modules is not None:
+            try:
+                return [m for m in self._get_checked_modules() if m.is_src]
+            except Exception:
+                pass
+        return []
+
     def _effective_module_count(self) -> int:
         if self._session is not None:
             try:
@@ -267,6 +277,13 @@ class TranslatePanel(QGroupBox):
         self.update_scope_label()
 
     def update_scope_label(self) -> None:
+        checked = self._effective_checked_modules()
+        if checked:
+            names = ", ".join(m.display for m in checked[:3])
+            if len(checked) > 3:
+                names += f" … (+{len(checked) - 3})"
+            self._scope_label.setText(f"Обработка: отмечено {len(checked)} — {names}")
+            return
         root = self._effective_root()
         info = self._effective_current_module()
         if self.scope_is_all_modules():
@@ -279,8 +296,38 @@ class TranslatePanel(QGroupBox):
             self._scope_label.setText(f"Обработка: {info.display}")
         else:
             self._scope_label.setText(
-                "Выберите модуль слева или переключитесь на «Все в папке»."
+                "Выберите модуль слева, отметьте чекбоксом или переключитесь на «Все в папке»."
             )
+
+    def _append_scope_args(self, args: list[str], root: Path, *, parent: QWidget) -> bool:
+        """True — область успешно добавлена в args; False — предупреждение уже показано."""
+        checked = self._effective_checked_modules()
+        if checked:
+            for info in checked:
+                args.extend(["-m", str(info.path)])
+            return True
+        if self.scope_is_all_modules():
+            args.extend(["--root", str(root)])
+            return True
+        info = self._effective_current_module()
+        if not info:
+            QMessageBox.warning(
+                parent,
+                "Перевод",
+                "Выберите модуль слева, отметьте модули чекбоксом или включите "
+                "«Все модули в папке проекта».",
+            )
+            return False
+        args.extend(["-m", str(info.path)])
+        return True
+
+    def _append_common_flags(self, args: list[str]) -> None:
+        if self._chk_no_overwrite.isChecked():
+            args.append("--no-overwrite")
+        if self._chk_dry_run.isChecked():
+            args.append("--dry-run")
+        if self._chk_strings_only.isChecked():
+            args.append("--strings-only")
 
     def build_ensure_dictionary_args(self, *, parent: QWidget) -> list[str] | None:
         """fill --ensure-dictionary: заглушки в словарь и values-ru (без collect)."""
@@ -290,26 +337,9 @@ class TranslatePanel(QGroupBox):
             return None
 
         args = [str(SCRIPTS_DIR / "fill_values_ru_from_library.py"), "--ensure-dictionary"]
-
-        if self.scope_is_all_modules():
-            args.extend(["--root", str(root)])
-        else:
-            info = self._effective_current_module()
-            if not info:
-                QMessageBox.warning(
-                    parent,
-                    "Перевод",
-                    "Выберите модуль слева или включите «Все модули в папке проекта».",
-                )
-                return None
-            args.extend(["-m", str(info.path)])
-
-        if self._chk_no_overwrite.isChecked():
-            args.append("--no-overwrite")
-        if self._chk_dry_run.isChecked():
-            args.append("--dry-run")
-        if self._chk_strings_only.isChecked():
-            args.append("--strings-only")
+        if not self._append_scope_args(args, root, parent=parent):
+            return None
+        self._append_common_flags(args)
         return args
 
     def build_fill_args(self, *, parent: QWidget) -> list[str] | None:
@@ -330,25 +360,9 @@ class TranslatePanel(QGroupBox):
             elif mode_id == 3:
                 args.append("--google-then-placeholders")
 
-        if self.scope_is_all_modules():
-            args.extend(["--root", str(root)])
-        else:
-            info = self._effective_current_module()
-            if not info:
-                QMessageBox.warning(
-                    parent,
-                    "Перевод",
-                    "Выберите модуль слева или включите «Все модули в папке проекта».",
-                )
-                return None
-            args.extend(["-m", str(info.path)])
-
-        if self._chk_no_overwrite.isChecked():
-            args.append("--no-overwrite")
-        if self._chk_dry_run.isChecked():
-            args.append("--dry-run")
-        if self._chk_strings_only.isChecked():
-            args.append("--strings-only")
+        if not self._append_scope_args(args, root, parent=parent):
+            return None
+        self._append_common_flags(args)
         return args
 
     def _on_task_changed(self) -> None:

@@ -32,6 +32,7 @@ class ModuleSidebar(QWidget):
     module_selected = pyqtSignal(str)
     module_double_clicked = pyqtSignal(str)
     context_menu_requested = pyqtSignal(object, object)  # QPoint, QListWidgetItem
+    checked_modules_changed = pyqtSignal()
 
     def __init__(
         self,
@@ -228,6 +229,7 @@ class ModuleSidebar(QWidget):
         row_data = self._module_rows.get(name)
         if row_data:
             row_data[1].set_checked(checked)
+        self.checked_modules_changed.emit()
 
     def toggle_module_checked(self, name: str) -> None:
         self.set_module_checked(name, name not in self._checked)
@@ -240,11 +242,13 @@ class ModuleSidebar(QWidget):
             row_data = self._module_rows.get(name)
             if row_data:
                 row_data[1].set_checked(True)
+        self.checked_modules_changed.emit()
 
     def clear_checked_modules(self) -> None:
         self._checked.clear()
         for _item, row in self._module_rows.values():
             row.set_checked(False)
+        self.checked_modules_changed.emit()
 
     def _on_row_check_toggled(self, name: str, checked: bool) -> None:
         if checked:
@@ -253,8 +257,10 @@ class ModuleSidebar(QWidget):
                 self._checked.add(name)
             else:
                 self.set_module_checked(name, False)
+                return
         else:
             self._checked.discard(name)
+        self.checked_modules_changed.emit()
 
     def update_list_item(self, name: str) -> None:
         info = self._modules.get(name)
