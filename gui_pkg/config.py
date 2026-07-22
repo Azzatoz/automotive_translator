@@ -9,6 +9,7 @@ if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
 from paths import (  # noqa: E402
+    BACKUP_DIR,
     CONFLICTS_EN,
     CONFLICTS_ZH,
     DICT_EN,
@@ -58,6 +59,7 @@ ROOT_PRESETS: list[tuple[str, Path]] = [
 ]
 
 __all__ = [
+    "BACKUP_DIR",
     "LAYOUT_DIR",
     "LIBRARY_DIR",
     "REPO_ROOT",

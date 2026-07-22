@@ -24,7 +24,7 @@ from apk_toolchain import (  # noqa: E402
     setup_vendor_tools,
     toolchain_status,
 )
-from paths import FRAMEWORK_RES_DIR  # noqa: E402
+from paths import BACKUP_DIR, FRAMEWORK_RES_DIR  # noqa: E402
 
 
 def _cmd_status(_args: argparse.Namespace) -> int:
@@ -74,8 +74,8 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     if args.module:
         module_dir = args.module.resolve()
         pkg = pkg or read_package_name(module_dir)
-        # рядом с модулями (сестринская папка *_src), не внутри программы
-        dest = dest or (module_dir.parent / "original apk")
+        # бэкапы живут в самой программе (BACKUP_DIR), не в папке проекта
+        dest = dest or (BACKUP_DIR / "original_apk" / module_dir.name)
     if not pkg:
         raise ApkToolchainError("Укажите --package или --module")
     if not dest:
@@ -150,7 +150,7 @@ def main() -> int:
     p_pull.add_argument("--module", type=Path, default=None, help="Папка *_src модуля")
     p_pull.add_argument("--package", default=None)
     p_pull.add_argument(
-        "--dest", type=Path, default=None, help="Папка для сохранения (по умолчанию <module>/../original apk/)"
+        "--dest", type=Path, default=None, help="Папка для сохранения (по умолчанию backup/original_apk/<модуль>/ в самой программе)"
     )
     p_pull.set_defaults(func=_cmd_pull)
 

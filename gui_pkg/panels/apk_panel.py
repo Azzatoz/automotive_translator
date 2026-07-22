@@ -223,7 +223,7 @@ class ApkPanel(QGroupBox):
         backup_hint = QLabel(
             "⚠️ Push перезаписывает APK на устройстве. Сначала скачайте резервную копию "
             "текущего установленного APK (adb pull) — на случай отката. "
-            "Бэкапы сохраняются в папку «original apk» рядом с модулями (уровнем выше *_src)."
+            "Бэкапы сохраняются в backup/original_apk/ внутри самой программы, не в папке проекта."
         )
         backup_hint.setObjectName("hintLabel")
         backup_hint.setWordWrap(True)
