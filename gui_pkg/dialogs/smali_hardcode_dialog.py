@@ -113,7 +113,7 @@ class SmaliHardcodeDialog(QDialog):
 
         hint = QLabel(
             "Сканирует <code>const-string</code> в smali всех декомпилированных модулей: "
-            "текст с CJK/латиницей (хардкод) или любые unicode-символы, включая <code>\\uXXXX</code>. "
+            "непереведённый CJK и любые не-ASCII/unicode-символы, включая <code>\\uXXXX</code>. "
             "Только поиск, ничего не изменяет."
         )
         hint.setWordWrap(True)
@@ -255,7 +255,7 @@ class SmaliHardcodeDialog(QDialog):
             parts.append("unicode")
         if hit.has_escape:
             parts.append("\\u-escape")
-        return ", ".join(parts) if parts else "latin"
+        return ", ".join(parts)
 
     def _rebuild_table(self) -> None:
         self._table.setSortingEnabled(False)

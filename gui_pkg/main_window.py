@@ -236,16 +236,9 @@ class MainWindow(QMainWindow):
             "Поиск по всем файлам модуля, включая \\uXXXX в XML и smali"
         )
         self._btn_deep_search.clicked.connect(self._open_deep_search)
-        self._btn_smali_hardcode = QPushButton("Хардкод в smali…")
-        self._btn_smali_hardcode.setToolTip(
-            "Поиск хардкода (CJK/латиница) и unicode-строк в const-string по всем smali; "
-            "можно сохранить отчёт с путями и номерами строк"
-        )
-        self._btn_smali_hardcode.clicked.connect(self._open_smali_hardcode_search)
         title_layout.addWidget(self._btn_browse)
         title_layout.addWidget(self._btn_apk_search)
         title_layout.addWidget(self._btn_deep_search)
-        title_layout.addWidget(self._btn_smali_hardcode)
         title_layout.addWidget(self._btn_reload)
         root_layout.addWidget(title_bar)
 
@@ -389,6 +382,13 @@ class MainWindow(QMainWindow):
                 ),
                 ("Поиск хардкода", "Скан\nlayout", self._quick_layout_scan, False),
                 ("Перенести хардкод в strings", "В\nstrings", self._quick_layout_inject, False),
+                (
+                    "Поиск непереведённого CJK/unicode в const-string по всем smali; "
+                    "можно сохранить отчёт с путями и номерами строк",
+                    "Хардкод\nsmali",
+                    self._open_smali_hardcode_search,
+                    False,
+                ),
             ],
             parent=self,
         )
@@ -417,6 +417,26 @@ class MainWindow(QMainWindow):
         for btn in self._apk_panel.findChildren(QPushButton):
             self._action_buttons.append(btn)
         layout.addWidget(self._apk_panel)
+
+        # ── Хардкод в smali ─────────────────────────────────────────────
+        smali_group = QGroupBox("Хардкод в smali")
+        smali_form = QVBoxLayout(smali_group)
+        smali_hint = QLabel(
+            "Ищет непереведённый CJK и любые не-ASCII/unicode-строки в "
+            "<code>const-string</code> по всем модулям. Только поиск и отчёт, "
+            "ничего не меняет."
+        )
+        smali_hint.setObjectName("hintLabel")
+        smali_hint.setWordWrap(True)
+        smali_form.addWidget(smali_hint)
+        smali_row = QHBoxLayout()
+        btn_smali_hardcode = QPushButton("Поиск хардкода в smali…")
+        btn_smali_hardcode.clicked.connect(self._open_smali_hardcode_search)
+        self._action_buttons.append(btn_smali_hardcode)
+        smali_row.addWidget(btn_smali_hardcode)
+        smali_row.addStretch()
+        smali_form.addLayout(smali_row)
+        layout.addWidget(smali_group)
 
         # ── 4. Обслуживание словаря ───────────────────────────────────────
         dict_group = QGroupBox("4.  Обслуживание словаря")
@@ -719,7 +739,7 @@ class MainWindow(QMainWindow):
         )
         dlg.exec()
 
-    def _open_smali_hardcode_search(self) -> None:
+    def _open_smali_hardcode_search(self, *, only_module: ModuleInfo | None = None) -> None:
         if not self._modules:
             QMessageBox.information(
                 self,
@@ -728,7 +748,8 @@ class MainWindow(QMainWindow):
             )
             return
         dlg = SmaliHardcodeDialog(
-            session=self._session,
+            modules={only_module.name: only_module} if only_module else None,
+            session=None if only_module else self._session,
             theme=self._theme,
             root=self._current_root(),
             parent=self,
@@ -1205,6 +1226,10 @@ class MainWindow(QMainWindow):
         act_layout_hardcode.setToolTip(
             "Запустить с текущим режимом панели «1. Хардкод в layout-файлах» только для этого модуля"
         )
+        act_smali_hardcode = menu.addAction("Хардкод в smali")
+        act_smali_hardcode.setToolTip(
+            "Поиск непереведённого CJK/unicode в const-string только для этого модуля"
+        )
         menu.addSeparator()
         act_edit_values_ru = menu.addAction("Редактировать values-ru…")
         act_edit_values_ru.setToolTip(
@@ -1228,6 +1253,8 @@ class MainWindow(QMainWindow):
             self._open_module_align_dialog(info)
         elif chosen == act_layout_hardcode:
             self._run_layout_for_module(info)
+        elif chosen == act_smali_hardcode:
+            self._open_smali_hardcode_search(only_module=info)
         elif chosen == act_edit_values_ru:
             self._open_values_ru_editor(info)
         elif chosen == act_build_apk:

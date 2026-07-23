@@ -19,7 +19,6 @@ from gui_pkg.scanner import ModuleInfo
 _CONST_STRING_RE = re.compile(
     r'const-string(?:/jumbo)?\s+[vp]\d+,\s*"((?:[^"\\]|\\.)*)"'
 )
-_LATIN_RE = re.compile(r"[A-Za-z]")
 _FORMAT_ONLY_RE = re.compile(r"^%[\w$]+$")
 _DIGITS_ONLY_RE = re.compile(r"^\d[\d\s.,:/%-]*$")
 _UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
@@ -39,6 +38,7 @@ def _unescape_smali(raw: str) -> str:
 
 
 def _is_hardcode(text: str) -> bool:
+    """Хардкод = непереведённый CJK или любой не-ASCII текст. Чистая латиница не в счёт (шум)."""
     s = (text or "").strip()
     if not s:
         return False
@@ -48,7 +48,7 @@ def _is_hardcode(text: str) -> bool:
         return False
     if _DIGITS_ONLY_RE.match(s):
         return False
-    return bool(has_cjk(s) or _LATIN_RE.search(s))
+    return has_cjk(s) or any(ord(c) > 127 for c in s)
 
 
 @dataclass(frozen=True)
@@ -184,7 +184,7 @@ def write_report(hits: list[SmaliHardcodeHit], root: Path) -> Path:
                     types.append("unicode")
                 if h.has_escape:
                     types.append("\\u-escape")
-                type_label = ", ".join(types) if types else "latin"
+                type_label = ", ".join(types)
                 text_one_line = h.text.replace("\n", "\\n")
                 lines.append(f"    строка {h.line}: [{type_label}] {text_one_line!r}")
 
