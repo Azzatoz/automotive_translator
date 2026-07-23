@@ -4,16 +4,16 @@
   "kind": "pending_no_ru",
   "string_map": {},
   "meta": {
-    "updated_at": "2026-06-17T06:23:49Z",
-    "source_root": "/media/devv/10949c9f-ce94-43f9-9784-be7b8cc34bc92/DeepalN07/Debug 4.1.1/translated",
+    "updated_at": "2026-07-23T14:59:49Z",
+    "source_root": "/media/devv/10949c9f-ce94-43f9-9784-be7b8cc34bc92/Nevo/Original apks/systemui_src",
     "track": "zh-rCN",
-    "modules_scanned": 20,
+    "modules_scanned": 1,
     "stats": {
-      "modules_total": 20,
-      "modules_with_values_ru": 20,
-      "occurrences": 12728,
-      "unique_sources": 7921,
-      "string_map_size": 17602,
+      "modules_total": 1,
+      "modules_with_values_ru": 1,
+      "occurrences": 929,
+      "unique_sources": 806,
+      "string_map_size": 24648,
       "new_entries": 0,
       "new_translated_entries": 0,
       "placeholder_entries": 0,
@@ -21,7 +21,7 @@
       "pending_promoted": 0,
       "pending_removed": 0,
       "missing_entries": 0,
-      "conflicts": 886
+      "conflicts": 1
     },
     "pending_total": 0,
     "pending_empty": 0

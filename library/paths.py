@@ -23,7 +23,9 @@ TOR_DIR = REPO_ROOT / "tor"
 DOCS_DIR = REPO_ROOT / "docs"
 REQUIREMENTS_DIR = REPO_ROOT / "requirements"
 CHECKPOINTS_DIR = REPO_ROOT / "checkpoints"
+BACKUP_DIR = REPO_ROOT / "backup"
 VENDOR_APKTOOLS = REPO_ROOT / "vendor" / "apktools"
+FRAMEWORK_RES_DIR = REPO_ROOT / "framework-res"
 
 DICT_EN = DICTIONARIES_DIR / "translation_library_ru_en.json"
 DICT_ZH = DICTIONARIES_DIR / "translation_library_ru_zh-rCN.json"
@@ -41,7 +43,6 @@ CONFLICTS_ZH = REPORTS_DIR / "translation_library_ru_zh-rCN_conflicts.json"
 CONFLICTS_LEGACY = REPORTS_DIR / "translation_library_ru_conflicts.json"
 
 REQ_GUI = REQUIREMENTS_DIR / "gui.txt"
-REQ_FILL = REQUIREMENTS_DIR / "fill-values-ru.txt"
 
 SCRIPT_FILL = SCRIPTS_DIR / "fill_values_ru_from_library.py"
 SCRIPT_SORT = SCRIPTS_DIR / "sort_translation_libraries.py"

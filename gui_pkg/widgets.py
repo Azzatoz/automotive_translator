@@ -6,6 +6,7 @@ from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QMouseEvent, QResizeEvent, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -93,6 +94,7 @@ class ActionButton(QPushButton):
 class LogView(QPlainTextEdit):
     def __init__(self, theme: AppTheme = THEME, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("logView")
         self._theme = theme
         self.setReadOnly(True)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
@@ -153,7 +155,9 @@ class StatCard(QFrame):
 
 
 class ModuleListRow(QWidget):
-    """Строка модуля: имя + цветной бейдж (как в HTML-макете)."""
+    """Строка модуля: чекбокс (сборка/push), имя + цветной бейдж."""
+
+    check_toggled = pyqtSignal(bool)
 
     def __init__(
         self,
@@ -162,6 +166,8 @@ class ModuleListRow(QWidget):
         status: str,
         *,
         selected: bool = False,
+        checked: bool = False,
+        checkable: bool = True,
         theme: AppTheme = THEME,
         parent: QWidget | None = None,
     ) -> None:
@@ -173,18 +179,40 @@ class ModuleListRow(QWidget):
         self._selected = selected
         self.setStyleSheet(theme.module_row_selected(selected))
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 8, 14, 8)
+        layout.setContentsMargins(8, 8, 14, 8)
         layout.setSpacing(8)
+        self._check = QCheckBox()
+        self._check.setChecked(checked)
+        self._check.setEnabled(checkable)
+        self._check.setToolTip(
+            "Отметить для сборки / push" if checkable else "Только для распакованных *_src"
+        )
+        self._check.toggled.connect(self.check_toggled.emit)
+        layout.addWidget(self._check)
         self._name = QLabel(display)
         self._name.setStyleSheet(theme.module_name_style(selected))
         self._name.setToolTip(display)
         self._name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._badge_label = QLabel(badge)
-        self._badge_label.setStyleSheet(theme.badge_stylesheet(status))  # type: ignore[arg-type]
+        self._badge_label.setStyleSheet(theme.badge_stylesheet(status, selected=selected))  # type: ignore[arg-type]
         self._badge_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self._name, stretch=1)
         layout.addWidget(self._badge_label)
         self._refresh_name_elide()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        # QListWidget.setItemWidget() не гарантирует, что клик по эмбеднутому
+        # чекбоксу дойдёт до него самого, а не будет съеден выделением строки
+        # в списке — обрабатываем клик по его геометрии здесь напрямую.
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and self._check.isEnabled()
+            and self._check.geometry().contains(event.position().toPoint())
+        ):
+            self._check.toggle()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def _refresh_name_elide(self) -> None:
         available = self._name.width()
@@ -207,6 +235,8 @@ class ModuleListRow(QWidget):
         status: str,
         *,
         selected: bool,
+        checked: bool | None = None,
+        checkable: bool | None = None,
     ) -> None:
         self._display = display
         self._status = status
@@ -215,9 +245,23 @@ class ModuleListRow(QWidget):
         self._name.setText(display)
         self._name.setStyleSheet(self._theme.module_name_style(selected))
         self._badge_label.setText(badge)
-        self._badge_label.setStyleSheet(self._theme.badge_stylesheet(status))  # type: ignore[arg-type]
+        self._badge_label.setStyleSheet(self._theme.badge_stylesheet(status, selected=selected))  # type: ignore[arg-type]
         self._name.setToolTip(display)
+        if checkable is not None:
+            self._check.setEnabled(checkable)
+        if checked is not None:
+            self._check.blockSignals(True)
+            self._check.setChecked(checked)
+            self._check.blockSignals(False)
         self._refresh_name_elide()
+
+    def set_checked(self, checked: bool) -> None:
+        self._check.blockSignals(True)
+        self._check.setChecked(checked)
+        self._check.blockSignals(False)
+
+    def is_checked(self) -> bool:
+        return self._check.isChecked()
 
     def apply_theme(self, theme: AppTheme) -> None:
         self._theme = theme
@@ -226,6 +270,8 @@ class ModuleListRow(QWidget):
             self._badge_label.text(),
             self._status,
             selected=self._selected,
+            checked=self._check.isChecked(),
+            checkable=self._check.isEnabled(),
         )
 
 
@@ -374,3 +420,47 @@ class ConflictEntryWidget(QFrame):
         if btn is None:
             return ""
         return str(btn.property("ru_value") or btn.text())
+
+
+def enable_table_cell_copy(table) -> None:
+    """Right-click 'Копировать' + Ctrl+C on the current cell copies its full text
+    (tooltip if set — usually the untruncated value — else the displayed text)."""
+    from PyQt6.QtGui import QKeySequence as _QKeySequence
+    from PyQt6.QtGui import QShortcut as _QShortcut
+    from PyQt6.QtWidgets import QApplication as _QApplication
+    from PyQt6.QtWidgets import QMenu as _QMenu
+
+    def _cell_text(item) -> str:
+        if item is None:
+            return ""
+        text = item.text()
+        # Truncated preview ("...…") — tooltip usually holds the untruncated value.
+        # Otherwise the cell's own text is already the full value (e.g. a resource id)
+        # and the tooltip may hold unrelated supplementary info.
+        if text.endswith("…") and item.toolTip():
+            return item.toolTip()
+        return text
+
+    def _copy_item(item) -> None:
+        text = _cell_text(item)
+        if text:
+            clipboard = _QApplication.clipboard()
+            if clipboard:
+                clipboard.setText(text)
+
+    def _copy_current() -> None:
+        _copy_item(table.currentItem())
+
+    def _show_menu(pos) -> None:
+        item = table.itemAt(pos)
+        if item is None:
+            return
+        menu = _QMenu(table)
+        act_copy = menu.addAction("Копировать")
+        chosen = menu.exec(table.viewport().mapToGlobal(pos))
+        if chosen == act_copy:
+            _copy_item(item)
+
+    table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    table.customContextMenuRequested.connect(_show_menu)
+    _QShortcut(_QKeySequence.StandardKey.Copy, table, _copy_current)

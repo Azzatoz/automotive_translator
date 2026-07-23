@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from gui_pkg.config import TRACKS
-from gui_pkg.module_align import count_module_dict_mismatches
-from gui_pkg.placeholder_editor import module_translation_stats
+from gui_pkg.config import REPO_ROOT, TRACKS
+from gui_pkg.logic.module_align import count_module_dict_mismatches
+from gui_pkg.logic.placeholder_editor import module_translation_stats
+
+sys.path.insert(0, str(REPO_ROOT / "library"))
+from apk_toolchain import find_signed_apk_for_module, read_package_name  # noqa: E402
+from source_resolve import parse_xml  # noqa: E402
 
 
 def display_module_name(folder_name: str) -> str:
@@ -193,6 +198,48 @@ def resolve_module_status(
     return "unprocessed"
 
 
+def _latest_source_mtime(module_path: Path) -> float:
+    """Самый свежий mtime среди того, из чего apktool собирает APK (res/assets/manifest/smali)."""
+    latest = 0.0
+    for name in ("res", "assets"):
+        sub = module_path / name
+        if not sub.is_dir():
+            continue
+        for f in sub.rglob("*"):
+            if f.is_file():
+                try:
+                    latest = max(latest, f.stat().st_mtime)
+                except OSError:
+                    pass
+    manifest = module_path / "AndroidManifest.xml"
+    if manifest.is_file():
+        try:
+            latest = max(latest, manifest.stat().st_mtime)
+        except OSError:
+            pass
+    for smali_dir in module_path.glob("smali*"):
+        if smali_dir.is_dir():
+            for f in smali_dir.rglob("*.smali"):
+                try:
+                    latest = max(latest, f.stat().st_mtime)
+                except OSError:
+                    pass
+    return latest
+
+
+def module_needs_rebuild(module_path: Path) -> bool:
+    """Модуль правили после последней сборки signed APK (или его вовсе ещё нет)."""
+    pkg = read_package_name(module_path)
+    apk = find_signed_apk_for_module(module_path, pkg)
+    if apk is None or not apk.is_file():
+        return False
+    try:
+        apk_mtime = apk.stat().st_mtime
+    except OSError:
+        return False
+    return _latest_source_mtime(module_path) > apk_mtime
+
+
 def scan_module(
     module_path: Path,
     conflicts_cache: dict[str, list[dict[str, Any]]] | None = None,
@@ -200,6 +247,7 @@ def scan_module(
     values_ru = module_path / "res" / "values-ru"
     folder = module_path.name
     conflicts = count_conflicts_for_module(folder, conflicts_cache)
+    needs_rebuild = module_needs_rebuild(module_path)
 
     if not values_ru.is_dir():
         return {
@@ -209,6 +257,20 @@ def scan_module(
             "conflicts": conflicts,
             "dict_mismatches": 0,
             "status": "unprocessed",
+            "needs_rebuild": needs_rebuild,
+        }
+
+    # Битый values-ru/strings.xml: не маскируем под «все заглушки»
+    strings_ru = values_ru / "strings.xml"
+    if strings_ru.is_file() and parse_xml(strings_ru) is None:
+        return {
+            "total": 0,
+            "translated": 0,
+            "placeholders": 0,
+            "conflicts": conflicts,
+            "dict_mismatches": 0,
+            "status": "xml_error",
+            "needs_rebuild": needs_rebuild,
         }
 
     total, translated, placeholders = module_translation_stats(module_path)
@@ -221,6 +283,7 @@ def scan_module(
     )
 
     return {
+        "needs_rebuild": needs_rebuild,
         "total": total,
         "translated": translated,
         "placeholders": placeholders,
@@ -231,6 +294,13 @@ def scan_module(
 
 
 def badge_text(stats: dict[str, Any]) -> str:
+    text = _badge_text_base(stats)
+    if stats.get("needs_rebuild"):
+        text += " · пересобрать"
+    return text
+
+
+def _badge_text_base(stats: dict[str, Any]) -> str:
     status = stats.get("status", "unprocessed")
     if status == "conflicts":
         n = stats.get("conflicts", 0)
@@ -255,6 +325,8 @@ def badge_text(stats: dict[str, Any]) -> str:
         return f"✓ готов · {n} расхожд."
     if status == "ready":
         return "✓ готов"
+    if status == "xml_error":
+        return "битый XML"
     if status == "apk_only":
         return "не распакован"
     return "не обработан"

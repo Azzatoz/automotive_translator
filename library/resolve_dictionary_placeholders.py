@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Закрыть заглушки в словарях без Google: ru = source для техстрок.
+Закрыть заглушки в словарях: ru = source для техстрок.
 
 Только то, что в fill считается copy-as-is / looks_technical / шаблоны.
 Остальные заглушки — вручную (GUI: двойной щелчок по модулю) или fill по APK.
@@ -77,7 +77,7 @@ def _copy_as_is_fill(text: str) -> bool:
 
 
 def should_copy_source_as_ru(text: str, *, track: Track | None = None) -> bool:
-    """Техстрока / шаблон / бренд — в ru копируем исходник, Google не нужен."""
+    """Техстрока / шаблон / бренд — в ru копируем исходник."""
     if text in _NEEDS_HUMAN_RU:
         return False
     if text in _BRAND_OR_PRODUCT_AS_IS:
@@ -320,7 +320,7 @@ def resolve_track(track: Track, path: Path, *, dry_run: bool) -> tuple[int, int]
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Заглушки → ru=source для техстрок (без Google)")
+    ap = argparse.ArgumentParser(description="Заглушки → ru=source для техстрок")
     ap.add_argument("--track", choices=("en", "zh", "both"), default="both")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()

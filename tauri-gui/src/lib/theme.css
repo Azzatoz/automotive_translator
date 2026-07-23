@@ -1,0 +1,131 @@
+/* Design tokens from gui_pkg/theme.py (PyQt parity) */
+
+:root {
+  --radius-sm: 6px;
+  --radius-md: 8px;
+}
+
+html:not([data-theme]),
+html[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-app: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-muted: #f8fafc;
+  --bg-action: #ffffff;
+  --bg-action-hover: #f8fafc;
+  --bg-info: #eff6ff;
+  --bg-info-hover: #dbeafe;
+  --bg-success: #dcfce7;
+  --bg-success-muted: #e4f2ea;
+  --bg-warning: #fef3c7;
+  --bg-danger: #fee2e2;
+  --bg-apk-only: #fef3c7;
+  --bg-running: #e2e8f0;
+  --bg-log: #f8fafc;
+
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --text-muted: #94a3b8;
+  --text-info: #1d4ed8;
+  --text-success: #15803d;
+  --text-success-muted: #4d8f63;
+  --text-warning: #b45309;
+  --text-danger: #b91c1c;
+  --text-apk-only: #b45309;
+
+  --border: #e2e8f0;
+  --border-action: #cbd5e1;
+  --border-action-hover: #94a3b8;
+  --border-info: #3b82f6;
+  --border-strong: #cbd5e1;
+
+  --btn-danger-bg: #fee2e2;
+  --btn-danger-border: #fca5a5;
+  --btn-danger-text: #b91c1c;
+  --btn-danger-hover-bg: #fecaca;
+
+  --toolchain-ok-bg: #dcfce7;
+  --toolchain-ok-fg: #15803d;
+  --toolchain-bad-bg: #fee2e2;
+  --toolchain-bad-fg: #b91c1c;
+
+  --progress-track: #e2e8f0;
+  --progress-fill: #15803d;
+  --status-progress-fill: linear-gradient(90deg, #3b82f6, #60a5fa);
+
+  --badge-ready-bg: var(--bg-success);
+  --badge-ready-fg: var(--text-success);
+  --badge-ready-drift-bg: var(--bg-success-muted);
+  --badge-ready-drift-fg: var(--text-success-muted);
+  --badge-placeholders-bg: var(--bg-warning);
+  --badge-placeholders-fg: var(--text-warning);
+  --badge-conflicts-bg: var(--bg-danger);
+  --badge-conflicts-fg: var(--text-danger);
+  --badge-unprocessed-bg: var(--bg-muted);
+  --badge-unprocessed-fg: var(--text-secondary);
+  --badge-apk-only-bg: var(--bg-warning);
+  --badge-apk-only-fg: var(--text-warning);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-app: #0f172a;
+  --bg-surface: #1e293b;
+  --bg-muted: #293548;
+  --bg-action: #2a3f5f;
+  --bg-action-hover: #354d72;
+  --bg-info: #1e3a8a;
+  --bg-info-hover: #1d4ed8;
+  --bg-success: #14532d;
+  --bg-success-muted: #166534;
+  --bg-warning: #713f12;
+  --bg-danger: #7f1d1d;
+  --bg-apk-only: #3b2f05;
+  --bg-running: #172033;
+  --bg-log: #0f172a;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --text-info: #93c5fd;
+  --text-success: #4ade80;
+  --text-success-muted: #86efac;
+  --text-warning: #fbbf24;
+  --text-danger: #fca5a5;
+  --text-apk-only: #facc15;
+
+  --border: #3d4f66;
+  --border-action: #4a6288;
+  --border-action-hover: #6b8fd4;
+  --border-info: #3b82f6;
+  --border-strong: #4b5f78;
+
+  --btn-danger-bg: #7f1d1d;
+  --btn-danger-border: #991b1b;
+  --btn-danger-text: #fecaca;
+  --btn-danger-hover-bg: #991b1b;
+
+  --toolchain-ok-bg: #14532d;
+  --toolchain-ok-fg: #4ade80;
+  --toolchain-bad-bg: #450a0a;
+  --toolchain-bad-fg: #fca5a5;
+
+  --progress-track: #293548;
+  --progress-fill: #4ade80;
+  --status-progress-fill: linear-gradient(90deg, #3b82f6, #60a5fa);
+
+  --badge-ready-bg: #14532d;
+  --badge-ready-fg: var(--text-success);
+  --badge-ready-drift-bg: var(--bg-success-muted);
+  --badge-ready-drift-fg: var(--text-success-muted);
+  --badge-placeholders-bg: #422006;
+  --badge-placeholders-fg: var(--text-warning);
+  --badge-conflicts-bg: #450a0a;
+  --badge-conflicts-fg: var(--text-danger);
+  --badge-unprocessed-bg: var(--bg-muted);
+  --badge-unprocessed-fg: #cbd5e1;
+  --badge-apk-only-bg: #3b2f05;
+  --badge-apk-only-fg: #facc15;
+}

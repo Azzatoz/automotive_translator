@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from PyQt6.QtCore import QObject, QSettings, pyqtSignal
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QApplication
 
 ModuleStatus = Literal["ready", "ready_drift", "placeholders", "conflicts", "unprocessed", "apk_only"]
 StatTone = Literal["default", "success", "warning", "danger"]
+
+_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 
 @dataclass(frozen=True)
@@ -72,45 +75,58 @@ class AppTheme:
         return cls(
             bg_app="#0f172a",
             bg_surface="#1e293b",
-            bg_muted="#334155",
-            bg_info="#1e3a5f",
-            bg_info_hover="#1e40af",
+            bg_muted="#293548",
+            bg_info="#1e3a8a",
+            bg_info_hover="#1d4ed8",
             bg_success="#14532d",
-            bg_success_muted="#1a3d28",
-            bg_warning="#78350f",
+            bg_success_muted="#166534",
+            bg_warning="#713f12",
             bg_danger="#7f1d1d",
-            text_primary="#f1f5f9",
+            text_primary="#f8fafc",
             text_secondary="#94a3b8",
             text_muted="#64748b",
-            text_info="#60a5fa",
+            text_info="#93c5fd",
             text_success="#4ade80",
-            text_success_muted="#6bc48a",
+            text_success_muted="#86efac",
             text_warning="#fbbf24",
-            text_danger="#f87171",
-            border="#334155",
-            border_strong="#475569",
+            text_danger="#fca5a5",
+            border="#3d4f66",
+            border_strong="#4b5f78",
             border_info="#3b82f6",
         )
 
+    @property
+    def is_dark(self) -> bool:
+        return QColor(self.bg_app).lightness() < 128
+
     def apply(self, app: QApplication) -> None:
+        app.setStyle("Fusion")
         app.setStyleSheet(self.stylesheet())
+        pal = app.palette()
+        pal.setColor(QPalette.ColorRole.Window, QColor(self.bg_app))
+        pal.setColor(QPalette.ColorRole.WindowText, QColor(self.text_primary))
+        pal.setColor(QPalette.ColorRole.Base, QColor(self.bg_surface))
+        pal.setColor(QPalette.ColorRole.AlternateBase, QColor(self.bg_muted))
+        pal.setColor(QPalette.ColorRole.Text, QColor(self.text_primary))
+        pal.setColor(QPalette.ColorRole.Button, QColor(self.bg_surface))
+        pal.setColor(QPalette.ColorRole.ButtonText, QColor(self.text_primary))
+        pal.setColor(QPalette.ColorRole.Highlight, QColor(self.bg_info))
+        pal.setColor(QPalette.ColorRole.HighlightedText, QColor(self.text_primary))
+        pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(self.text_muted))
+        app.setPalette(pal)
 
-    def _check_icon_data_uri(self) -> str:
-        return (
-            "data:image/svg+xml;charset=utf-8,"
-            "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E"
-            "%3Cpath fill='%23ffffff' d='M6.5 11.5L3 8l1-1 2.5 2.5L12 4l1 1z'/%3E"
-            "%3C/svg%3E"
-        )
+    def _check_icon_path(self) -> str:
+        # Qt Style Sheets' url() does not load data: URIs reliably (silently
+        # drops the image, leaving just the indicator's solid background) —
+        # a real file on disk is the only combination that's actually
+        # rendered by Qt's Fusion style for ::indicator.
+        return (_ASSETS_DIR / "checkbox_check.svg").as_posix()
 
-    def _radio_icon_data_uri(self) -> str:
-        color = self.border_info.replace("#", "%23")
-        return (
-            "data:image/svg+xml;charset=utf-8,"
-            "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E"
-            f"%3Ccircle cx='8' cy='8' r='4.5' fill='{color}'/%3E"
-            "%3C/svg%3E"
-        )
+    def _radio_icon_path(self) -> str:
+        # border_info is identical across both themes today, so a single
+        # static asset works; if that ever diverges, generate a per-theme
+        # file instead of trying url(data:...) again.
+        return (_ASSETS_DIR / "radio_dot.svg").as_posix()
 
     def stylesheet(self) -> str:
         t = self
@@ -331,7 +347,7 @@ QCheckBox::indicator:checked {{
     border: 1.5px solid {t.border_info};
     border-radius: 4px;
     background: {t.border_info};
-    image: url({t._check_icon_data_uri()});
+    image: url("{t._check_icon_path()}");
 }}
 QCheckBox::indicator:checked:hover {{
     background: {t.text_info};
@@ -359,7 +375,7 @@ QRadioButton::indicator:checked {{
     border: 1.5px solid {t.border_info};
     border-radius: 9px;
     background: {t.bg_surface};
-    image: url({t._radio_icon_data_uri()});
+    image: url("{t._radio_icon_path()}");
 }}
 QRadioButton::indicator:checked:hover {{
     border-color: {t.text_info};
@@ -368,13 +384,49 @@ QRadioButton::indicator:disabled {{
     border-color: {t.border};
     background: {t.bg_muted};
 }}
+
+QTableWidget, QTableView {{
+    background: {t.bg_surface};
+    color: {t.text_primary};
+    gridline-color: {t.border};
+    border: 1px solid {t.border};
+    border-radius: {t.radius_sm}px;
+    selection-background-color: {t.bg_info};
+    selection-color: {t.text_primary};
+    alternate-background-color: {t.bg_muted};
+}}
+QTableWidget::item, QTableView::item {{
+    padding: 4px 6px;
+}}
+QHeaderView::section {{
+    background: {t.bg_muted};
+    color: {t.text_secondary};
+    border: none;
+    border-bottom: 1px solid {t.border};
+    border-right: 1px solid {t.border};
+    padding: 6px 8px;
+    font-weight: 500;
+}}
+
+QDialog {{
+    background: {t.bg_surface};
+    color: {t.text_primary};
+}}
+
+QPlainTextEdit#logView {{
+    background: {t.bg_muted};
+    color: {t.text_primary};
+    border: 1px solid {t.border};
+    border-radius: {t.radius_sm}px;
+}}
 """
 
     def stat_card_stylesheet(self) -> str:
         t = self
+        bg = t.bg_muted if not t.is_dark else t.bg_surface
         return f"""
             QFrame#statCard {{
-                background: {t.bg_muted};
+                background: {bg};
                 border: 1px solid {t.border};
                 border-radius: {t.radius_sm}px;
             }}
@@ -455,16 +507,35 @@ QRadioButton::indicator:disabled {{
         color = self.text_info if selected else self.text_primary
         return f"color: {color}; font-size: 13px;"
 
-    def badge_stylesheet(self, status: ModuleStatus) -> str:
-        mapping: dict[ModuleStatus, tuple[str, str]] = {
-            "ready": (self.bg_success, self.text_success),
-            "ready_drift": (self.bg_success_muted, self.text_success_muted),
-            "placeholders": (self.bg_warning, self.text_warning),
-            "conflicts": (self.bg_danger, self.text_danger),
-            "unprocessed": (self.bg_muted, self.text_muted),
-            "apk_only": (self.bg_warning, self.text_warning),
-        }
-        bg, fg = mapping.get(status, (self.bg_muted, self.text_muted))
+    def _badge_colors(self, status: ModuleStatus) -> tuple[str, str]:
+        if self.is_dark:
+            mapping: dict[ModuleStatus, tuple[str, str]] = {
+                "ready": ("#14532d", self.text_success),
+                "ready_drift": (self.bg_success_muted, self.text_success_muted),
+                "placeholders": ("#422006", self.text_warning),
+                "conflicts": ("#450a0a", self.text_danger),
+                "unprocessed": (self.bg_muted, "#cbd5e1"),
+                "apk_only": ("#3b2f05", "#facc15"),
+            }
+        else:
+            mapping = {
+                "ready": (self.bg_success, self.text_success),
+                "ready_drift": (self.bg_success_muted, self.text_success_muted),
+                "placeholders": (self.bg_warning, self.text_warning),
+                "conflicts": (self.bg_danger, self.text_danger),
+                "unprocessed": (self.bg_muted, self.text_secondary),
+                "apk_only": (self.bg_warning, self.text_warning),
+            }
+        return mapping.get(status, (self.bg_muted, self.text_muted))
+
+    def badge_stylesheet(self, status: ModuleStatus, *, selected: bool = False) -> str:
+        bg, fg = self._badge_colors(status)
+        if selected:
+            return (
+                f"background: {self.bg_surface}; color: {fg}; "
+                f"border: 1px solid {fg}; font-size: 11px; "
+                "padding: 2px 7px; border-radius: 99px;"
+            )
         return (
             f"background: {bg}; color: {fg}; font-size: 11px; "
             "padding: 2px 7px; border-radius: 99px;"

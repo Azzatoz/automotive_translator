@@ -34,7 +34,8 @@ _SNAKE_IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]+$")
 _COMMA_IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*(?:,[a-z][a-z0-9_]*)+$")
 _FONT_FAMILY_RE = re.compile(r"^google-sans", re.I)
 _HYPHENATED_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$")
-_ANDROID_FORMAT_PREFIX_RE = re.compile(r"^%[\d$]*[dfs@]")
+# Один %-плейсхолдер: %[индекс$][флаги][ширина][.точность]тип, тип — буква или %.
+_FORMAT_SPEC_RE = re.compile(r"%(?:\d+\$)?[-+ 0#,(]*\d*(?:\.\d+)?[a-zA-Z%]")
 # 2–3 буквы: коды локали (de, deu), не короткие англ. слова
 _SHORT_ASCII_WORDS = frozenset(
     "a an am as at be by do go he if in is it me my no of ok on or so to up us we".split()
@@ -69,6 +70,36 @@ def is_placeholder_ru(ru: str | None) -> bool:
     return s == "" or ru == PLACEHOLDER_RU
 
 
+def is_apk_ru_done(
+    source: str,
+    ru: str | None,
+    *,
+    track: Track | None = None,
+) -> bool:
+    """
+    Строка в values-ru считается готовой: реальный перевод или намеренный copy-as-is.
+    Простая копия исходника (zh/en UI без перевода) — ещё не готова.
+    """
+    if ru is None or is_placeholder_ru(ru):
+        return False
+    ru_s = ru.strip()
+    if not ru_s:
+        return False
+    src = (source or "").strip()
+    if is_real_translation(src, ru):
+        return True
+    if src and ru_s == src:
+        if looks_technical(src):
+            return True
+        if track is not None:
+            return _copy_source_as_ru_for_track(src, track=track)
+        return _copy_source_as_ru_for_track(src, track="en") or _copy_source_as_ru_for_track(
+            src, track="zh"
+        )
+    # Есть отличный от source непустой текст (пусть даже неидеальный) — заполнена.
+    return True
+
+
 def is_real_translation(source: str, ru: str | None) -> bool:
     src = (source or "").strip()
     ru_s = (ru or "").strip()
@@ -87,13 +118,26 @@ def is_real_translation(source: str, ru: str | None) -> bool:
     return True
 
 
-def is_preserved_dictionary_ru(source: str, ru: str | None) -> bool:
-    """Готовое значение в словаре: реальный перевод или copy-as-is (ru = source)."""
+def is_preserved_dictionary_ru(
+    source: str,
+    ru: str | None,
+    *,
+    track: Track | None = None,
+) -> bool:
+    """Готовое значение в словаре: реальный перевод или намеренный copy-as-is (не zh→zh)."""
     if is_real_translation(source, ru):
         return True
     src = (source or "").strip()
     ru_s = (ru or "").strip()
-    return bool(src) and src == ru_s
+    if not src or not ru_s or is_placeholder_ru(ru) or ru_s != src:
+        return False
+    if looks_technical(src):
+        return True
+    if track is not None:
+        return _copy_source_as_ru_for_track(src, track=track)
+    return _copy_source_as_ru_for_track(src, track="en") or _copy_source_as_ru_for_track(
+        src, track="zh"
+    )
 
 
 def _copy_source_as_ru_for_track(source: str, *, track: Track) -> bool:
@@ -102,17 +146,29 @@ def _copy_source_as_ru_for_track(source: str, *, track: Track) -> bool:
     return should_copy_source_as_ru(source, track=track)
 
 
-def is_usable_library_ru(source: str, ru: str | None) -> bool:
-    """Значение из словаря можно записать в values-ru (перевод или copy-as-is)."""
+def is_usable_library_ru(
+    source: str,
+    ru: str | None,
+    *,
+    track: Track | None = None,
+) -> bool:
+    """Значение из словаря можно записать в values-ru (перевод или намеренный copy-as-is)."""
+    if is_real_translation(source, ru):
+        return True
     src = (source or "").strip()
     ru_s = (ru or "").strip()
-    if not src or not ru_s:
+    if not src or not ru_s or is_placeholder_ru(ru):
         return False
-    if is_placeholder_ru(ru):
+    # zh→zh / en→en без should_copy — не подставлять как «перевод»
+    if ru_s != src:
         return False
-    if has_cjk(ru_s) and not has_cjk(src):
-        return False
-    return True
+    if looks_technical(src):
+        return True
+    if track is not None:
+        return _copy_source_as_ru_for_track(src, track=track)
+    return _copy_source_as_ru_for_track(src, track="en") or _copy_source_as_ru_for_track(
+        src, track="zh"
+    )
 
 
 def has_cjk(text: str) -> bool:
@@ -255,6 +311,12 @@ def _looks_like_svg_path(text: str) -> bool:
     return False
 
 
+def _is_format_only(s: str) -> bool:
+    """True — строка целиком из %-плейсхолдеров и разделителей, переводить нечего."""
+    remainder = _FORMAT_SPEC_RE.sub("", s)
+    return not any(ch.isalpha() for ch in remainder)
+
+
 def looks_technical(text: str) -> bool:
     s = text.strip()
     if not s:
@@ -283,7 +345,7 @@ def looks_technical(text: str) -> bool:
         return True
     if _FONT_FAMILY_RE.match(s) or _HYPHENATED_ID_RE.match(s):
         return True
-    if _ANDROID_FORMAT_PREFIX_RE.match(s):
+    if s.count("%") and _is_format_only(s):
         return True
     if _LOCALE_CODE_RE.match(s) and s.lower() not in _SHORT_ASCII_WORDS:
         return True
@@ -540,6 +602,46 @@ def parse_xml(path: Path) -> ET.Element | None:
         return None
 
 
+def assert_resources_xml_readable(path: Path) -> ET.Element:
+    """Прочитать values-*.xml или поднять ValueError с причиной."""
+    if not path.is_file():
+        raise ValueError(f"файл не найден: {path}")
+    try:
+        return ET.parse(path).getroot()
+    except ET.ParseError as e:
+        raise ValueError(f"values XML не парсится после записи: {path}: {e}") from e
+
+
+def write_resources_xml(
+    path: Path,
+    root: ET.Element,
+    *,
+    validate: bool = True,
+) -> None:
+    """Атомарная запись <resources>; при validate — перечитать файл после replace."""
+    import os
+
+    ET.indent(root, space="    ")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "wb") as f:
+        f.write(b'<?xml version="1.0" encoding="utf-8"?>\n')
+        ET.ElementTree(root).write(f, encoding="utf-8", xml_declaration=False)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+    tmp.replace(path)
+    try:
+        with open(path, "rb") as f:
+            os.fsync(f.fileno())
+    except OSError:
+        pass
+    if validate:
+        assert_resources_xml_readable(path)
+
+
 def load_locale_roots(module_dir: Path, xml_name: str) -> dict[str, ET.Element | None]:
     res = module_dir / "res"
     return {
@@ -691,7 +793,14 @@ def sort_variants_for_lookup(
             ),
         )
     if any(v.track == "zh" for v in variants) and any(v.track == "en" for v in variants):
-        return sorted(variants, key=lambda v: (0 if v.track == "zh" else 1, v.locale, v.text))
+        return sorted(
+            variants,
+            key=lambda v: (
+                0 if v.locale == "values-en" else (1 if v.track == "zh" else 2),
+                v.locale,
+                v.text,
+            ),
+        )
     return variants
 
 
@@ -750,7 +859,7 @@ def lookup_library_ru_for_apply(
     """Поиск в словарях для записи в APK: перевод или copy-as-is (map13 → map13)."""
     for v in sort_variants_for_lookup(variants, values_en_first=values_en_first):
         ru = track_maps.get(v.track, {}).get(v.text)
-        if is_usable_library_ru(v.text, ru):
+        if is_usable_library_ru(v.text, ru, track=v.track):
             return ru, v
     return None, None
 
@@ -763,7 +872,7 @@ def lookup_ru_in_merged_map(
 ) -> tuple[str | None, str | None]:
     for v in sort_variants_for_lookup(variants, values_en_first=values_en_first):
         ru = merged_map.get(v.text)
-        if is_real_translation(v.text, ru):
+        if is_usable_library_ru(v.text, ru, track=v.track):
             return ru, v.text
     return None, None
 
@@ -795,7 +904,7 @@ def register_placeholders_in_track_maps(
             continue
         m = track_maps.setdefault(v.track, {})
         cur = m.get(v.text)
-        if cur is not None and is_preserved_dictionary_ru(v.text, cur):
+        if cur is not None and is_preserved_dictionary_ru(v.text, cur, track=v.track):
             continue
         if _copy_source_as_ru_for_track(v.text, track=v.track):
             if m.get(v.text) != v.text:
@@ -822,7 +931,7 @@ def ensure_placeholders_in_map(
         if not src or skip_for_translation_library(src) or looks_technical(src):
             continue
         cur = string_map.get(src)
-        if cur is not None and is_preserved_dictionary_ru(src, cur):
+        if cur is not None and is_preserved_dictionary_ru(src, cur, track=track):
             continue
         if _copy_source_as_ru_for_track(src, track=track):
             if string_map.get(src) != src:
@@ -857,15 +966,21 @@ def apply_ru_to_track_maps(
         if skip_for_translation_library(vtext):
             continue
         if ru_s == vtext.strip():
-            if not is_usable_library_ru(vtext, ru_s):
+            if not is_usable_library_ru(vtext, ru_s, track=v.track):
                 continue
             new_val = vtext
-        elif not is_usable_library_ru(vtext, ru_s):
+        elif not is_usable_library_ru(vtext, ru_s, track=v.track):
             continue
         else:
             new_val = ru_s
         m = track_maps.setdefault(v.track, {})
-        if m.get(vtext) != new_val:
+        cur = m.get(vtext)
+        # не затирать уже сохранённый хороший перевод значением из текущего APK —
+        # иначе устаревший/неверный текст одного модуля отравляет общий словарь
+        # для всех остальных модулей, обрабатываемых после него.
+        if cur is not None and is_preserved_dictionary_ru(vtext, cur, track=v.track):
+            continue
+        if cur != new_val:
             m[vtext] = new_val
             dirty.add(v.track)
     return dirty
@@ -893,7 +1008,7 @@ def ensure_ru_from_track_maps(
     """
     if variants and all(skip_for_translation_library(v.text) for v in variants):
         return variants[0].text, set(), False
-    ru, _ = lookup_ru_in_track_maps(
+    ru, _ = lookup_library_ru_for_apply(
         track_maps, variants, values_en_first=values_en_first
     )
     if ru is not None:

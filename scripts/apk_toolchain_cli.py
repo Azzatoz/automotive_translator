@@ -15,6 +15,8 @@ from apk_toolchain import (  # noqa: E402
     ApkToolchainError,
     build_signed_apk,
     decompile_apk,
+    pull_framework_res,
+    pull_installed_apk,
     push_module,
     push_signed_apk,
     read_package_name,
@@ -22,6 +24,7 @@ from apk_toolchain import (  # noqa: E402
     setup_vendor_tools,
     toolchain_status,
 )
+from paths import BACKUP_DIR, FRAMEWORK_RES_DIR  # noqa: E402
 
 
 def _cmd_status(_args: argparse.Namespace) -> int:
@@ -49,6 +52,8 @@ def _cmd_build(args: argparse.Namespace) -> int:
         custom_pk8=args.pk8.resolve() if args.pk8 else None,
         custom_x509=args.x509.resolve() if args.x509 else None,
         keep_src=not args.remove_src,
+        framework_dir=args.framework_dir.resolve() if args.framework_dir else None,
+        use_framework=not args.no_framework,
     )
     return 0
 
@@ -60,6 +65,30 @@ def _cmd_push(args: argparse.Namespace) -> int:
         if not args.apk or not args.package:
             raise ApkToolchainError("Укажите --apk и --package или --module")
         push_signed_apk(args.apk.resolve(), args.package)
+    return 0
+
+
+def _cmd_pull(args: argparse.Namespace) -> int:
+    pkg = args.package
+    dest = args.dest
+    if args.module:
+        module_dir = args.module.resolve()
+        pkg = pkg or read_package_name(module_dir)
+        # бэкапы живут в самой программе (BACKUP_DIR), не в папке проекта
+        dest = dest or (BACKUP_DIR / "original_apk" / module_dir.name)
+    if not pkg:
+        raise ApkToolchainError("Укажите --package или --module")
+    if not dest:
+        raise ApkToolchainError("Укажите --dest (папка для бэкапа) или --module")
+    out = pull_installed_apk(pkg, dest.resolve())
+    print(out)
+    return 0
+
+
+def _cmd_pull_framework(args: argparse.Namespace) -> int:
+    dest_dir = args.dest.resolve() if args.dest else FRAMEWORK_RES_DIR
+    out = pull_framework_res(dest_dir, remote_path=args.remote)
+    print(out)
     return 0
 
 
@@ -98,6 +127,17 @@ def main() -> int:
         action="store_true",
         help="Удалить папку исходников после сборки (как build-apk.sh)",
     )
+    p_build.add_argument(
+        "--framework-dir",
+        type=Path,
+        default=None,
+        help="Папка с 1.apk для apktool -p (по умолчанию: framework-res/ или APKTOOL_FRAME_PATH)",
+    )
+    p_build.add_argument(
+        "--no-framework",
+        action="store_true",
+        help="Собрать без apktool -p",
+    )
     p_build.set_defaults(func=_cmd_build)
 
     p_push = sub.add_parser("push", help="adb push signed APK на устройство")
@@ -105,6 +145,23 @@ def main() -> int:
     p_push.add_argument("--apk", type=Path, default=None)
     p_push.add_argument("--package", default=None)
     p_push.set_defaults(func=_cmd_push)
+
+    p_pull = sub.add_parser("pull", help="adb pull установленного APK (бэкап перед push)")
+    p_pull.add_argument("--module", type=Path, default=None, help="Папка *_src модуля")
+    p_pull.add_argument("--package", default=None)
+    p_pull.add_argument(
+        "--dest", type=Path, default=None, help="Папка для сохранения (по умолчанию backup/original_apk/<модуль>/ в самой программе)"
+    )
+    p_pull.set_defaults(func=_cmd_pull)
+
+    p_pull_fw = sub.add_parser("pull-framework", help="adb pull framework-res.apk с устройства")
+    p_pull_fw.add_argument(
+        "--dest", type=Path, default=None, help="Папка назначения (по умолчанию framework-res/)"
+    )
+    p_pull_fw.add_argument(
+        "--remote", default="/system/framework/framework-res.apk", help="Путь на устройстве"
+    )
+    p_pull_fw.set_defaults(func=_cmd_pull_framework)
 
     p_pkg = sub.add_parser("package", help="Прочитать package из AndroidManifest.xml")
     p_pkg.add_argument("src", type=Path)

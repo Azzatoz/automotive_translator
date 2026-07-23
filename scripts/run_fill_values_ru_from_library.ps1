@@ -1,9 +1,8 @@
-﻿# fill_values_ru_from_library.py — библиотека, затем Google; отчёт в reports/
+﻿# fill_values_ru_from_library.py — библиотека → values-ru; отчёт в reports/
 $ErrorActionPreference = 'Stop'
 
 $ScriptsDir = $PSScriptRoot
 $RepoRoot = (Resolve-Path (Join-Path $ScriptsDir '..')).Path
-$Req = Join-Path $RepoRoot 'requirements\fill-values-ru.txt'
 $ProjectRoot = (Resolve-Path (Join-Path $RepoRoot '..')).Path
 
 function Get-PythonCommand {
@@ -51,12 +50,8 @@ $RootPresetPaths = New-Object System.Collections.Generic.List[string]
 
 function Add-RootPreset([string]$Label, [string]$Path) {
     $resolved = Resolve-ExistingDirectory $Path
-    if (-not $resolved) {
-        return
-    }
-    if ($RootPresetPaths -contains $resolved) {
-        return
-    }
+    if ($null -eq $resolved) { return }
+    if ($RootPresetPaths -contains $resolved) { return }
     [void]$RootPresetLabels.Add($Label)
     [void]$RootPresetPaths.Add($resolved)
 }
@@ -64,119 +59,93 @@ function Add-RootPreset([string]$Label, [string]$Path) {
 Add-RootPreset 'Текущий проект (On translate)' $ProjectRoot
 Add-RootPreset 'Dorest translate/Translated' (Join-Path $ProjectRoot '..\Translated')
 
-$candidatePaths = @(
-    (Join-Path $ProjectRoot '..\..\Rest 4.1.1\Translated'),
-    (Join-Path $ProjectRoot '..\..\Dorest 3.2.0\dorest 320'),
-    'D:\Voyah\Dorest translate\Translated'
-)
-
-foreach ($candidate in $candidatePaths) {
+foreach ($candidate in @(
+        (Join-Path $ProjectRoot '..\..\Rest 4.1.1\Translated'),
+        (Join-Path $ProjectRoot '..\..\Dorest 3.2.0\dorest 320')
+    )) {
     $resolved = Resolve-ExistingDirectory $candidate
-    if (-not $resolved) {
-        continue
+    if ($null -eq $resolved) { continue }
+    if ($candidate -like '*Rest 4.1.1*') {
+        Add-RootPreset 'Rest 4.1.1/Translated' $candidate
     }
-    if ($RootPresetPaths -contains $resolved) {
-        continue
+    elseif ($candidate -like '*dorest 320*') {
+        Add-RootPreset 'Dorest 3.2.0/dorest 320' $candidate
     }
-
-    switch -Regex ($candidate) {
-        'Rest 4\.1\.1' { Add-RootPreset 'Rest 4.1.1/Translated' $resolved; continue }
-        'dorest 320' { Add-RootPreset 'Dorest 3.2.0/dorest 320' $resolved; continue }
-        default {
-            $parent = Split-Path (Split-Path $resolved -Parent) -Leaf
-            $leaf = Split-Path $resolved -Leaf
-            Add-RootPreset "$parent/$leaf" $resolved
-        }
-    }
-}
-
-function Read-MenuChoice {
-    param(
-        [string]$Prompt,
-        [int]$Min,
-        [int]$Max
-    )
-
-    while ($true) {
-        $input = Read-Host $Prompt
-        $choice = 0
-        if ([int]::TryParse($input, [ref]$choice)) {
-            if ($choice -ge $Min -and $choice -le $Max) {
-                return $choice
-            }
-        }
-        Write-Host "Введите число от $Min до $Max."
+    else {
+        Add-RootPreset ((Split-Path (Split-Path $candidate -Parent) -Leaf) + '/' + (Split-Path $candidate -Leaf)) $candidate
     }
 }
 
 function Invoke-InteractiveFill {
     Write-Host ''
-    Write-Host '=== Перевод APK -> values-ru ==='
+    Write-Host '=== Перевод APK → values-ru ==='
     Write-Host ''
     Write-Host 'С какого языка переводить (оригинал в res/values)?'
     Write-Host '  1) Китайский (zh-CN)'
     Write-Host '  2) Английский (en)'
-
-    $langChoice = Read-MenuChoice -Prompt 'Выберите язык [1-2]' -Min 1 -Max 2
-    $sourceLang = if ($langChoice -eq 1) { 'zh-CN' } else { 'en' }
-    Write-Host "--source-lang $sourceLang"
+    do {
+        $langChoice = Read-Host 'Выберите язык [1-2]'
+        switch ($langChoice) {
+            '1' { $script:SourceLang = 'zh-CN'; break }
+            '2' { $script:SourceLang = 'en'; break }
+            default { Write-Host 'Введите 1 или 2.'; $script:SourceLang = $null }
+        }
+    } while (-not $script:SourceLang)
+    Write-Host ("→ --source-lang {0}" -f $script:SourceLang)
     Write-Host ''
 
     $defaultRoot = if ($RootPresetPaths.Count -gt 0) { $RootPresetPaths[0] } else { $ProjectRoot }
-    Write-Host 'Путь: один модуль (com.qinggan.app.setting_src) или папка со всеми *_src.'
-    Write-Host '  setting_src - только этот APK; On translate - все модули.'
+    Write-Host 'Папка --root: внутри лежат модули *_src с res/values и res/values-ru.'
     Write-Host ''
-
     for ($i = 0; $i -lt $RootPresetLabels.Count; $i++) {
         Write-Host ("  {0}) {1}" -f ($i + 1), $RootPresetLabels[$i])
     }
-    $manualIndex = $RootPresetLabels.Count + 1
-    Write-Host "  $manualIndex) Ввести путь вручную"
+    $manualIdx = $RootPresetLabels.Count + 1
+    Write-Host ("  {0}) Ввести путь вручную" -f $manualIdx)
 
-    $rootChoice = Read-MenuChoice -Prompt "Выберите каталог [1-$manualIndex]" -Min 1 -Max $manualIndex
-    $rootIndex = $rootChoice - 1
-
-    if ($rootIndex -lt $RootPresetPaths.Count) {
-        $rootPath = $RootPresetPaths[$rootIndex]
-    }
-    else {
-        $input = Read-Host "Путь к модулю или папке проекта [$defaultRoot]"
-        if ([string]::IsNullOrWhiteSpace($input)) {
-            $rootPath = $defaultRoot
+    do {
+        $rootChoice = Read-Host ("Выберите каталог [1-{0}]" -f $manualIdx)
+        $idx = 0
+        if (-not [int]::TryParse($rootChoice, [ref]$idx)) {
+            Write-Host 'Введите номер из списка.'
+            continue
         }
-        else {
-            $rootPath = Expand-UserPath $input.Trim()
+        if ($idx -ge 1 -and $idx -le $RootPresetPaths.Count) {
+            $script:RootPath = $RootPresetPaths[$idx - 1]
+            break
         }
-    }
+        if ($idx -eq $manualIdx) {
+            $inputPath = Read-Host ("Путь к каталогу [{0}]" -f $defaultRoot)
+            if ([string]::IsNullOrWhiteSpace($inputPath)) { $inputPath = $defaultRoot }
+            $script:RootPath = Expand-UserPath $inputPath
+            break
+        }
+        Write-Host 'Введите номер из списка.'
+    } while ($true)
 
-    if (-not (Test-Path -LiteralPath $rootPath -PathType Container)) {
-        Write-Error "Ошибка: каталог не найден: $rootPath"
+    if (-not (Test-Path -LiteralPath $script:RootPath -PathType Container)) {
+        throw ("Ошибка: каталог не найден: {0}" -f $script:RootPath)
     }
-
-    $rootPath = (Resolve-Path -LiteralPath $rootPath).Path
-    Write-Host "--root $rootPath"
+    $script:RootPath = (Resolve-Path -LiteralPath $script:RootPath).Path
+    Write-Host ("→ --root {0}" -f $script:RootPath)
     Write-Host ''
 
     return @{
-        RootPath = $rootPath
-        SourceLang = $sourceLang
+        RootPath   = $script:RootPath
+        SourceLang = $script:SourceLang
     }
 }
 
 function Invoke-Python {
     param(
-        [hashtable]$Python,
+        [Parameter(Mandatory = $true)]$Python,
         [switch]$AllowFailure,
-        [Parameter(ValueFromRemainingArguments = $true)]
-        [string[]]$Arguments
+        [Parameter(ValueFromRemainingArguments = $true)][object[]]$PyArgs
     )
-
-    $params = @()
-    if ($Python.Prefix.Count -gt 0) {
-        $params += $Python.Prefix
-    }
-    $params += $Arguments
-    & $Python.Executable @params
+    $allArgs = @()
+    if ($Python.Prefix) { $allArgs += $Python.Prefix }
+    $allArgs += $PyArgs
+    & $Python.Executable @allArgs
     if (-not $AllowFailure -and $LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
@@ -190,19 +159,6 @@ if ($scriptArgs.Count -eq 0) {
 }
 
 $python = Get-PythonCommand
-$hasDeepTranslator = Invoke-Python $python -AllowFailure -c 'from deep_translator import GoogleTranslator'
-if ($hasDeepTranslator -ne 0) {
-    $exeInfo = Invoke-Python $python -c 'import sys; print(sys.executable)'
-    Write-Host ('[run_fill_values_ru_from_library] pip install deep-translator: ' + $exeInfo)
-
-    if (Test-Path -LiteralPath $Req) {
-        Invoke-Python $python -m pip install --user -r $Req
-    }
-    else {
-        Invoke-Python $python -m pip install --user deep-translator
-    }
-}
-
 $env:PYTHONUNBUFFERED = '1'
 $pyScript = Join-Path $ScriptsDir 'fill_values_ru_from_library.py'
 Invoke-Python $python $pyScript @scriptArgs

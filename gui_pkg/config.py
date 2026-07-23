@@ -9,6 +9,7 @@ if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
 from paths import (  # noqa: E402
+    BACKUP_DIR,
     CONFLICTS_EN,
     CONFLICTS_ZH,
     DICT_EN,
@@ -25,6 +26,9 @@ from paths import (  # noqa: E402
 SETTINGS_ORG = "AutomotiveTranslator"
 SETTINGS_APP = "GUI"
 TRANSLATABLE_XML = ("strings.xml", "plurals.xml", "arrays.xml")
+
+MAX_RECENT_ROOTS = 10
+RECENT_ROOTS_KEY = "recent_roots"
 
 TRACKS: list[tuple[str, Path, Path, Path]] = [
     ("en", CONFLICTS_EN, DICT_EN, RESOLUTIONS_EN),
@@ -55,6 +59,7 @@ ROOT_PRESETS: list[tuple[str, Path]] = [
 ]
 
 __all__ = [
+    "BACKUP_DIR",
     "LAYOUT_DIR",
     "LIBRARY_DIR",
     "REPO_ROOT",
@@ -65,6 +70,8 @@ __all__ = [
     "SCRIPTS_DIR",
     "SETTINGS_APP",
     "SETTINGS_ORG",
+    "MAX_RECENT_ROOTS",
+    "RECENT_ROOTS_KEY",
     "TAB_ACTIONS",
     "TAB_CONFLICTS",
     "TAB_LOG",

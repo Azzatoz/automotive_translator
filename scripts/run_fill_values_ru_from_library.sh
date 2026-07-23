@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# fill_values_ru_from_library.py — библиотека, затем Google; отчёт в reports/
+# fill_values_ru_from_library.py — перевод по словарю; отчёт в reports/
 set -euo pipefail
 SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPTS_DIR/.." && pwd)"
-REQ="$REPO_ROOT/requirements/fill-values-ru.txt"
 PY="${PYTHON:-python3}"
 PROJECT_ROOT="$(cd "$REPO_ROOT/.." && pwd)"
 
@@ -94,15 +93,6 @@ _interactive_fill() {
 if [[ $# -eq 0 ]]; then
   _interactive_fill
   set -- --root "$ROOT_PATH" --source-lang "$SOURCE_LANG"
-fi
-
-if ! "$PY" -c "from deep_translator import GoogleTranslator" 2>/dev/null; then
-  echo "[run_fill_values_ru_from_library] ставлю deep-translator для $("$PY" -c 'import sys; print(sys.executable)')..."
-  if [[ -f "$REQ" ]]; then
-    "$PY" -m pip install --user --break-system-packages -r "$REQ"
-  else
-    "$PY" -m pip install --user --break-system-packages deep-translator
-  fi
 fi
 
 export PYTHONUNBUFFERED=1

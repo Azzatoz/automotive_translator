@@ -1,6 +1,6 @@
 # Карта проекта automotive_translator
 
-Документ описывает, **где что лежит**, **что делает каждый компонент** и **как связаны типичные сценарии** перевода прошивки.
+Документ описывает, **где что лежит** и **что делает каждый компонент**. Инструкции и команды — в **[README_2.md](README_2.md)**.
 
 ## Корень репозитория
 
@@ -8,7 +8,7 @@
 | Файл         | Назначение                                 |
 | ------------ | ------------------------------------------ |
 | `gui.py`     | Единственная точка входа: запуск PyQt6 GUI |
-| `README`     | Краткая инструкция и примеры команд        |
+| `README_2.md` | Инструкция, команды, типичные сценарии       |
 | `roadmap.md` | Навигация по проекту                       |
 
 
@@ -20,25 +20,41 @@
 
 Десктопное приложение поверх существующих скриптов. **Не импортирует** логику fill/collect — только запускает процессы.
 
+```
+gui_pkg/
+├── panels/   — вкладки и сайдбар
+├── dialogs/  — модальные окна
+├── logic/    — логика без Qt (словари, заглушки, поиск, align)
+├── core/     — сессия проекта, реестр модулей, post-command координатор
+└── …         — app, main_window, config, scanner, process, theme
+```
 
-| Файл                                         | Функция                                                    |
-| -------------------------------------------- | ---------------------------------------------------------- |
-| `app.py`                                     | `main()`, инициализация `ThemeManager`, `QApplication`     |
-| `main_window.py`                             | Окно: сайдбар модулей, вкладки, оркестрация панелей        |
-| `config.py`                                  | Пути к скриптам, словарям, пресеты папок, индексы вкладок  |
-| `module_sidebar.py`                          | Список модулей: фильтр, сортировка, PKM-меню               |
-| `translate_panel.py`                         | Вкладка **Обзор**: fill APK / словарь, область модулей     |
-| `layout_panel.py`                            | Вкладка **Действия**: хардкод в layout → strings           |
-| `dictionary_panel.py`                        | Вкладка **Словарь**: заглушки, pending, отчёт Google       |
-| `conflicts_panel.py`                         | Вкладка **Конфликты**: выбор варианта, запись в APK        |
-| `placeholders_dialog.py`                     | Редактор заглушек модуля: APK, словарь, undo, похожие      |
-| `dictionary_data.py`                         | Загрузка словарей, pending, Google-отчёта; открытие файлов |
-| `module_align.py` / `module_align_dialog.py` | Сверка APK ↔ словарь                                       |
-| `scanner.py`                                 | Сканирование `*_src`, статистика, бейджи                   |
-| `process.py`                                 | Очередь `QProcess`, лог stdout/stderr                      |
-| `workers.py`                                 | Фоновое сканирование (`QThread`)                           |
-| `backup.py`, `confirm.py`, `faq.py`          | Бэкап values-ru, опасные действия, справка                 |
-| `theme.py`, `responsive.py`, `widgets.py`    | Тема, адаптивная вёрстка, виджеты                          |
+
+| Файл / папка | Функция |
+| ------------ | ------- |
+| `app.py` | `main()`, инициализация `ThemeManager`, `QApplication` |
+| `main_window.py` | Окно: сайдбар, вкладки, связка сигналов панелей и скриптов |
+| `config.py` | Пути к скриптам, словарям, пресеты папок, индексы вкладок |
+| `core/project_session.py` | Корень проекта, текущий модуль, агрегированная статистика |
+| `core/module_registry.py` | Список модулей, сканирование, обновление stats |
+| `core/command_coordinator.py` | Действия после завершения команд (reload, conflicts, apply APK) |
+| `panels/overview_panel.py` | Вкладка **Обзор**: сводка проекта, быстрые действия |
+| `panels/translate_panel.py` | Fill APK / словарь, 4 режима, область модулей |
+| `panels/layout_panel.py` | Хардкод в layout → strings |
+| `panels/apk_panel.py` | Распаковка, сборка, подпись, push APK |
+| `panels/dictionary_panel.py` | Заглушки, pending |
+| `panels/conflicts_panel.py` | Выбор варианта перевода, запись в APK |
+| `panels/module_sidebar.py` | Список `*_src` и `.apk`, фильтр, сортировка, PKM |
+| `dialogs/placeholders_dialog.py` | Редактор заглушек модуля |
+| `dialogs/values_ru_editor_dialog.py` | Редактор `values-ru` с исходником из `values-en` |
+| `dialogs/*_search_dialog.py` | Поиск в APK-строках и в словарях |
+| `logic/dictionary_data.py` | Загрузка словарей, pending |
+| `logic/module_align.py` | Сверка APK ↔ словарь |
+| `scanner.py` | `discover_project_entries`: `*_src` + `.apk`, статистика |
+| `process.py` | Очередь `QProcess`, лог stdout/stderr, парсинг `[prog]` |
+| `workers.py` | Фоновое сканирование (`QThread`) |
+| `backup.py`, `confirm.py`, `faq.py` | Бэкап values-ru, опасные действия, справка |
+| `theme.py`, `responsive.py`, `widgets.py` | Тема, адаптивная вёрстка, виджеты |
 
 
 **Вкладки:** Обзор · Действия · Конфликты · Словарь · Лог.
@@ -54,9 +70,11 @@
 
 | Файл                                  | Функция                                                                                                           |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `fill_values_ru_from_library.py`      | **Главный пайплайн:** словарь → `res/values-ru`, режимы `--ensure-dictionary`, `--library-only`, Google Translate |
-| `sort_translation_libraries.py`       | Сортировка JSON-словарей: переводы A–Z, заглушки `" "` в конце                                                    |
-| `run_fill_values_ru_from_library.sh`  | Интерактивный fill на Linux (+ установка `deep-translator`)                                                       |
+| `fill_values_ru_from_library.py`      | **Главный пайплайн:** словарь → `res/values-ru`; режимы `--library-only`, `--ensure-dictionary`, `--fill-placeholders` |
+| `apk_toolchain_cli.py`                | Распаковка / сборка / подпись / push APK (`decompile`, `build`, `push`, `status`)                                                                |
+| `setup_apk_tools.py`                  | Копирование apktool/apksigner/zipalign/ключей в `vendor/apktools`                                                                              |
+| `sort_translation_libraries.py`       | Сортировка JSON-словарей: переводы A–Z, заглушки `" "` в конце                                                                                 |
+| `run_fill_values_ru_from_library.sh`  | Интерактивный fill на Linux                                                        |
 | `run_fill_values_ru_from_library.ps1` | То же для Windows                                                                                                 |
 | `run_fill_values_ru_from_library.cmd` | Обёртка для `.ps1`                                                                                                |
 
@@ -72,9 +90,10 @@
 
 | Файл                                           | Функция                                                                                    |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `paths.py`                                     | **Канонические пути:** словари, pending, resolutions, reports, scripts                     |
-| `source_resolve.py`                            | Чтение locale-папок, приоритет `values-en`, поиск в словарях, заглушки, ссылки `@android:` |
-| `library_persist.py`                           | Загрузка/сохранение JSON-словарей, сортировка ключей, pending                              |
+| `paths.py`                                     | **Канонические пути:** словари, pending, resolutions, reports, `vendor/apktools`           |
+| `source_resolve.py`                            | Locale-папки, поиск в словарях, заглушки; `apply_ru_to_track_maps` — единая запись в JSON |
+| `apk_toolchain.py`                             | Распаковка apktool, сборка, zipalign, apksigner, adb push (без `/usr/local/bin`)          |
+| `library_persist.py`                           | Загрузка/сохранение JSON-словарей, `save_track_map`, сортировка ключей, pending            |
 | `collect_translation_library_ru.py`            | Сбор пар исходник→русский из готовых APK в словари + отчёты missing/conflicts              |
 | `merge_pending_library_ru.py`                  | Перенос заполненных строк из `data/pending/` в основной словарь                            |
 | `apply_translation_conflict_resolutions_ru.py` | `--init` / `--apply` для ручного выбора варианта при конфликтах                            |
@@ -99,6 +118,22 @@
 
 ---
 
+## `vendor/apktools/` — инструменты APK (автономный режим)
+
+Бинарники и JAR **внутри репозитория** — GUI и CLI не зависят от `/usr/local/bin` и домашних путей.
+
+| Файл / папка        | Назначение                                      |
+| ------------------- | ----------------------------------------------- |
+| `apktool.jar`       | Распаковка и сборка `*_src`                     |
+| `apksigner.jar`     | Подпись собранного APK                          |
+| `zipalign` + `lib64/libc++.so` | Выравнивание APK (Linux x86_64, автономный бандл) |
+| `keys/deepal/`      | Ключи подписи Deepal (не коммитить приватные)  |
+| `README.md`         | Первый запуск: `python3 scripts/setup_apk_tools.py` |
+
+Артефакты сборки: `{Модуль}_src-signed.apk` рядом с папкой модуля. Push — `adb root` + `remount` + `pm path` (как `push_common.sh`).
+
+---
+
 ## `layout/` — хардкод в XML-разметке
 
 
@@ -106,8 +141,6 @@
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `extract_layout_hardcode.py` | Поиск текста в `res/layout/**/*.xml`; режимы: отчёт, `--inject-values` (в `strings.xml`), `--translate-inplace` |
 
-
-После inject обычно запускают `fill --library-only`, чтобы подставить переводы в новые `@string/…`.
 
 ---
 
@@ -146,7 +179,6 @@
 | `translation_library_ru_*_missing.json`   | `collect`     |
 | `translation_library_ru_*_conflicts.json` | `collect`     |
 | `translation_library_audit.json`          | `audit`       |
-| `fill_values_ru_google_report.json`       | fill с Google |
 
 
 ---
@@ -167,7 +199,8 @@
 | Файл                 | Пакеты                                        |
 | -------------------- | --------------------------------------------- |
 | `gui.txt`            | PyQt6 — только для GUI                        |
-| `fill-values-ru.txt` | deep-translator — для fill с Google Translate |
+
+**Вне Python (для APK):** `java` (OpenJDK 11+) в PATH; `adb` — только для push на устройство. Инструменты apktool/apksigner — в `vendor/apktools/` (см. `scripts/setup_apk_tools.py`).
 
 
 ---
@@ -176,10 +209,16 @@
 
 ```mermaid
 flowchart LR
-  subgraph apk [Модули APK *_src]
+  subgraph apk [Папка проекта]
+    APKf[".apk файлы"]
+    SRC["*_src / res/values-ru"]
     V[values / values-en]
     RU[values-ru]
     L[layout XML]
+  end
+
+  subgraph vendor [vendor/apktools]
+    APKTOOL[apktool + apksigner]
   end
 
   subgraph data [data/]
@@ -191,10 +230,16 @@ flowchart LR
 
   subgraph tools [Скрипты]
     FILL[scripts/fill_values_ru_from_library.py]
+    APKCLI[scripts/apk_toolchain_cli.py]
     COLL[library/collect_translation_library_ru.py]
     LAY[layout/extract_layout_hardcode.py]
     GUI[gui.py → gui_pkg]
   end
+
+  APKf --> APKTOOL
+  APKTOOL --> SRC
+  SRC --> APKTOOL
+  APKTOOL --> APKf
 
   V --> FILL
   EN --> FILL
@@ -217,62 +262,11 @@ flowchart LR
   GUI --> FILL
   GUI --> COLL
   GUI --> LAY
+  GUI --> APKCLI
+  APKCLI --> APKTOOL
 
   RES --> apply[apply_conflict_resolutions]
-  apply --> EN
   apply --> ZH
 ```
 
-
-
----
-
-## Типичные сценарии
-
-### 1. Новый модуль / прошивка
-
-1. `python3 scripts/fill_values_ru_from_library.py --ensure-dictionary --root /path/Translated`
-2. Правка `data/dictionaries/*.json` (убрать заглушки `" "`)
-3. `python3 library/collect_translation_library_ru.py --root /path/Translated --track both`
-4. `python3 scripts/fill_values_ru_from_library.py --library-only --root /path/Translated`
-
-### 2. Только словарь, без Google
-
-`--library-only` (+ при необходимости `--library-overwrite`).
-
-### 3. Хардкод в layout
-
-1. `python3 layout/extract_layout_hardcode.py --root … --inject-values`
-2. `python3 scripts/fill_values_ru_from_library.py --library-only -m …`
-
-### 4. Конфликты перевода
-
-1. Смотреть `reports/translation_library_ru_*_conflicts.json`
-2. `python3 library/apply_translation_conflict_resolutions_ru.py --init --majority`
-3. Править `data/resolutions/translation_library_ru_resolutions.json`
-4. `--apply`, затем `collect`
-
-### 5. Работа через GUI
-
-`python3 gui.py` → папка `Translated` → модуль слева:
-
-
-| Вкладка       | Содержимое                                                                             |
-| ------------- | -------------------------------------------------------------------------------------- |
-| **Обзор**     | Прогресс проекта/модуля, `translate_panel`, быстрые кнопки (заглушки, collect, layout) |
-| **Действия**  | `layout_panel`, сортировка/аудит/даты словаря                                          |
-| **Конфликты** | Выбор варианта перевода, запись в словарь и APK                                        |
-| **Словарь**   | Заглушки в JSON, pending, строки из отчёта Google fill                                 |
-| **Лог**       | Вывод скриптов                                                                         |
-
-
-PKM по модулю: заглушки, fill одного модуля, APK↔словарь, проводник.
-
----
-
-## Где искать настройки путей в коде
-
-- Все константы путей: `library/paths.py`
-- GUI (пресеты прошивок, треки конфликтов): `gui_pkg/config.py`
-- При добавлении нового скрипта: положить CLI в `scripts/` или тематическую папку (`layout/`, `functions/`), общую логику — в `library/`, данные — в `data/`.
 

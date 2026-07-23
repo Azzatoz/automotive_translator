@@ -6,9 +6,9 @@
 Для res/values-ru/strings.xml используйте главный скрипт в корне tools:
   fill_values_ru_from_library.py
 
-Дополнительно: перевод assets/total_functions.json через tools/functions/translate_functions.json
+Дополнительно: сборка assets/total_functions.json через tools/functions/translate_functions.json
   (--total-functions / --only-total-functions): собирает уникальные строки с CJK из JSON,
-  переводит тем же GoogleTranslator, дополняет string_map, затем merge в оба APK (Hive + SceneBlock).
+  копирует исходный текст в string_map, затем merge в оба APK (Hive + SceneBlock).
 
 Особенности:
   — периодически сохраняет values-ru и checkpoint (по умолчанию каждые 25 строк);
@@ -17,24 +17,23 @@
   — плейсхолдеры %s, %1$d, \\n и т.п. перед переводом заменяются маркерами и восстанавливаются;
   — при обрыве можно снова запустить с теми же аргументами — продолжит с checkpoint.
 
-Зависимость перевода (опционально):
-  pip install deep-translator
-
-Без deep-translator: используйте --copy-source (копия исходного текста) или установите пакет.
+Перевод не выполняется автоматически: скрипт копирует исходный текст (--copy-source
+подразумевается всегда). Заполните перевод в values-ru/strings.xml или через словарь
+(scripts/fill_values_ru_from_library.py) отдельно.
 
 Пример:
   python3 tools/fill_values_ru.py \\
     --module "/path/to/com_android_launcher3__AndesLauncher" \\
-    --source-lang zh-CN --target-lang ru --save-every 25
+    --save-every 25
 
 Только один модуль (медиа):
-  bash AndesMedia_src/scripts/run_fill_values_ru.sh --source-lang zh-CN --delay 0.2
+  bash AndesMedia_src/scripts/run_fill_values_ru.sh
 
 Несколько модулей:
   python3 tools/fill_values_ru.py -m App1 -m App2 --save-every 15
 
 Только словарь для total_functions + запись в assets:
-  python3 tools/fill_values_ru.py --only-total-functions --source-lang zh-CN --sync-functions-assets --report-functions
+  python3 tools/fill_values_ru.py --only-total-functions --sync-functions-assets --report-functions
 """
 
 from __future__ import annotations
@@ -49,11 +48,6 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
-
-try:
-    from deep_translator import GoogleTranslator
-except ImportError:
-    GoogleTranslator = None  # type: ignore[misc, assignment]
 
 # Rest 4.1.1/Translated — модули APK
 REST_ROOT = Path(__file__).resolve().parents[2]
@@ -73,46 +67,6 @@ FUNCTIONS_SCENEBLOCK_OUT = TRANSLATED_ROOT / "AndesSceneBlock_src" / "assets" / 
 
 # Строки с хотя бы одним символом CJK — кандидаты на перевод в total_functions.json
 _CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufadf]")
-
-# Маркеры для подстановок вида %s, %1$d, %d — не переводим
-_PLACEHOLDER_PATTERN = re.compile(
-    r"(%(?:\d+\$)?(?:s|d|u|f|x|X|o|c|e|E|g|G|h|H))"
-)
-_EXTRA_ESCAPES = re.compile(r"(\\n|\\'|\\\"|\\\\)")
-
-
-def _protect_specials(text: str) -> tuple[str, dict[str, str]]:
-    """Заменяет плейсхолдеры и простые escape-последовательности на токены."""
-    mapping: dict[str, str] = {}
-    out = text
-    idx = 0
-
-    def repl_token(m: re.Match[str]) -> str:
-        nonlocal idx
-        key = f"⟦PT{idx}⟧"
-        mapping[key] = m.group(1)
-        idx += 1
-        return key
-
-    out = _PLACEHOLDER_PATTERN.sub(repl_token, out)
-    out = _EXTRA_ESCAPES.sub(repl_token, out)
-    return out, mapping
-
-
-def _restore_specials(text: str, mapping: dict[str, str]) -> str:
-    for k, v in mapping.items():
-        text = text.replace(k, v)
-    return text
-
-
-def _translate_with_google(text: str, source: str, target: str) -> str:
-    if GoogleTranslator is None:
-        raise RuntimeError("Установите: pip install deep-translator")
-    prot, mp = _protect_specials(text)
-    tr = GoogleTranslator(source=source, target=target).translate(prot)
-    if not tr:
-        return text
-    return _restore_specials(tr.strip(), mp)
 
 
 def _hash_utf8(s: str) -> str:
@@ -282,13 +236,9 @@ def _save_translate_functions_json(
 def fill_total_functions_string_map(
     *,
     tools_dir: Path,
-    source_lang: str,
-    target_lang: str,
     save_every: int,
-    copy_source: bool,
     skip_existing: bool,
     resume: bool,
-    translate_delay: float,
     sync_assets: bool,
     report: bool,
     json_indent: int,
@@ -297,8 +247,8 @@ def fill_total_functions_string_map(
     functions_max: int | None,
 ) -> int:
     """
-    Переводит уникальные строки с CJK из total_functions.json → string_map в translate_functions.json,
-    затем merge и опционально запись в assets обоих приложений.
+    Копирует уникальные строки с CJK из total_functions.json в string_map
+    (translate_functions.json), затем merge и опционально запись в assets обоих приложений.
     """
     if not functions_base.is_file():
         print(f"[functions] нет базового файла: {functions_base}", file=sys.stderr)
@@ -319,9 +269,7 @@ def fill_total_functions_string_map(
     done_hashes = _load_functions_string_checkpoint(cp_path) if resume else set()
 
     def translate_fn(text: str) -> str:
-        if copy_source:
-            return text
-        return _translate_with_google(text, source_lang, target_lang)
+        return text
 
     all_cjk = _unique_cjk_strings_from_base(base_data)
     candidates = all_cjk
@@ -372,8 +320,6 @@ def fill_total_functions_string_map(
 
         changed_since_save += 1
         print(f"[functions {idx}/{total}] OK hash={_hash_utf8(s)[:12]}…")
-        if not copy_source and translate_delay > 0:
-            time.sleep(translate_delay)
         if changed_since_save >= save_every:
             flush_maps()
 
@@ -569,11 +515,10 @@ def _merge_translation(
     *,
     done_keys: set[str],
     key_name: str,
-    translate_fn,
-    copy_source: bool,
     skip_existing_ru: bool,
 ) -> tuple[bool, str | None]:
     """
+    Копирует исходный текст в ru (перевод не выполняется автоматически).
     Возвращает (changed, error_message).
     key_name = name для string; для plurals используем name с суффиксом /quantity= и т.д. в caller.
     """
@@ -584,13 +529,7 @@ def _merge_translation(
     if not src_text.strip():
         return False, None
 
-    if copy_source:
-        new_text = src_text
-    else:
-        try:
-            new_text = translate_fn(src_text)
-        except Exception as e:  # noqa: BLE001
-            return False, str(e)
+    new_text = src_text
 
     if ru_el is None:
         return False, "internal: ru_el required for update"
@@ -602,14 +541,10 @@ def _merge_translation(
 def fill_module(
     module_dir: Path,
     *,
-    source_lang: str,
-    target_lang: str,
     save_every: int,
-    copy_source: bool,
     skip_existing: bool,
     tools_dir: Path,
     resume: bool,
-    translate_delay: float,
 ) -> int:
     values_default = module_dir / "res" / "values" / "strings.xml"
     values_ru_path = module_dir / "res" / "values-ru" / "strings.xml"
@@ -619,11 +554,6 @@ def fill_module(
 
     cp_path = _checkpoint_path(module_dir, tools_dir)
     done_keys: set[str] = _load_checkpoint(cp_path) if resume else set()
-
-    def translate_fn(text: str) -> str:
-        if copy_source:
-            return text
-        return _translate_with_google(text, source_lang, target_lang)
 
     tree_def = ET.parse(values_default)
     root_def = tree_def.getroot()
@@ -752,8 +682,6 @@ def fill_module(
             tgt_el,
             done_keys=done_keys,
             key_name=sk,
-            translate_fn=translate_fn,
-            copy_source=copy_source,
             skip_existing_ru=False,
         )
         if err:
@@ -763,8 +691,6 @@ def fill_module(
         if ch:
             changed_since_save += 1
             print(f"[{idx}/{total}] OK {sk}")
-            if not copy_source and translate_delay > 0:
-                time.sleep(translate_delay)
         if changed_since_save >= save_every:
             flush_tree()
 
@@ -787,21 +713,10 @@ def main() -> int:
         help="Каталог приложения (родитель res/). Можно указать несколько раз.",
     )
     ap.add_argument(
-        "--source-lang",
-        default="auto",
-        help="Язык исходника для Google (например en, zh-CN). По умолчанию auto.",
-    )
-    ap.add_argument("--target-lang", default="ru")
-    ap.add_argument(
         "--save-every",
         type=int,
         default=25,
         help="Сохранять strings.xml и checkpoint каждые N успешных переводов.",
-    )
-    ap.add_argument(
-        "--copy-source",
-        action="store_true",
-        help="Не вызывать переводчик — копировать исходный текст (проверка пайплайна).",
     )
     ap.add_argument(
         "--no-skip-existing",
@@ -813,12 +728,6 @@ def main() -> int:
         "--no-resume",
         action="store_true",
         help="Не использовать checkpoint (начать список done_keys заново).",
-    )
-    ap.add_argument(
-        "--delay",
-        type=float,
-        default=0.2,
-        help="Пауза (сек) между запросами к переводчику (не используется с --copy-source).",
     )
     ap.add_argument(
         "--tools-dir",
@@ -878,18 +787,6 @@ def main() -> int:
     )
 
     args = ap.parse_args()
-    if not args.copy_source and GoogleTranslator is None:
-        print(
-            "Ошибка: для этого интерпретатора не установлен deep-translator.\n"
-            f"  Python: {sys.executable}\n"
-            "Установите в то же окружение:\n"
-            "  python3 -m pip install --user --break-system-packages deep-translator\n"
-            "Или используйте обёртку (ставит пакет через pip для этого же Python):\n"
-            "  bash tools/functions/run_fill_values_ru.sh ...\n"
-            "Либо запустите с --copy-source для проверки без перевода.",
-            file=sys.stderr,
-        )
-        return 1
 
     tools_dir = args.tools_dir or Path(__file__).resolve().parent.parent
 
@@ -911,14 +808,10 @@ def main() -> int:
     for module_dir in modules:
         r = fill_module(
             module_dir,
-            source_lang=args.source_lang,
-            target_lang=args.target_lang,
             save_every=max(1, args.save_every),
-            copy_source=args.copy_source,
             skip_existing=not args.no_skip_existing,
             tools_dir=tools_dir,
             resume=not args.no_resume,
-            translate_delay=max(0.0, args.delay),
         )
         rc = max(rc, r)
 
@@ -926,13 +819,9 @@ def main() -> int:
         fevery = args.functions_save_every if args.functions_save_every is not None else args.save_every
         r = fill_total_functions_string_map(
             tools_dir=tools_dir,
-            source_lang=args.source_lang,
-            target_lang=args.target_lang,
             save_every=max(1, fevery),
-            copy_source=args.copy_source,
             skip_existing=not args.no_skip_existing,
             resume=not args.no_resume,
-            translate_delay=max(0.0, args.delay),
             sync_assets=args.sync_functions_assets,
             report=args.report_functions,
             json_indent=max(0, args.functions_json_indent),

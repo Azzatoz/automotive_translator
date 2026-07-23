@@ -1,49 +1,776 @@
 {
   "schema_version": 1,
   "resolutions": {
-    "关闭": {
+    "%d 条新通知": {
+      "chosen": "%d новое уведомление",
       "variants": {
+        "%d новое уведомление": [
+          "vehiclecenter_src"
+        ],
+        "%d нового уведомления": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "《隐私政策》": {
+      "chosen": "Политика конфиденциальности",
+      "variants": {
+        "《Политика конфиденциальности》": [
+          "vehiclecenter_src"
+        ],
+        "Политика конфиденциальности": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "下一步": {
+      "chosen": "Далее",
+      "variants": {
+        "Следующий": [
+          "vehiclecenter_src"
+        ],
+        "Далее": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "优雅": {
+      "chosen": "Элегантный",
+      "variants": {
+        "Элегантность": [
+          "vehiclecenter_src"
+        ],
+        "Элегантный": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "你好，我是小安，很高兴认识你": {
+      "chosen": "Привет, я Сяо Ань, рад знакомству",
+      "variants": {
+        "Здравствуйте, я DEEPAL. Приятно познакомиться.": [
+          "vehiclecenter_src"
+        ],
+        "Привет, я Сяо Ань, рад знакомству": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "使用系统语言": {
+      "chosen": "Язык системы",
+      "variants": {
+        "Язык системы": [
+          "vehiclecenter_src"
+        ],
+        "Языки системы": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "关于%1$s": {
+      "chosen": "О функции \\\"%1$s\\\"",
+      "variants": {
+        "О %s": [
+          "vehiclecenter_src"
+        ],
+        "О функции \\\"%1$s\\\"": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "关闭": {
+      "chosen": "Выкл.",
+      "variants": {
+        "Отключено": [
+          "vehiclecenter_src"
+        ],
+        "Выкл.": [
+          "vehiclecenter_src"
+        ],
         "ВЫКЛ": [
-          "vradio-2.7.3_src"
+          "vehiclecenter_src"
+        ],
+        "Выключить": [
+          "vehiclecenter_src"
         ],
         "Закрыть": [
-          "vradio-2.7.3_src"
-        ],
-        "ВЫКЛ.": [
-          "vradio-2.7.3_src"
+          "vehiclecenter_src"
         ]
-      },
-      "chosen": "ВЫКЛ",
-      "note": "auto: большинство модулей (1)"
+      }
+    },
+    "关闭头枕": {
+      "chosen": "Выкл. подголовник",
+      "variants": {
+        "Выкл. режим подголовника": [
+          "vehiclecenter_src"
+        ],
+        "Выкл. подголовник": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "取消保存": {
+      "chosen": "Удалить",
+      "variants": {
+        "Удалить": [
+          "vehiclecenter_src"
+        ],
+        "Отмена сохранения": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "取消（%1$sS）": {
+      "chosen": "Отмена（%1$sS）",
+      "variants": {
+        "Отмена(%4$sS)": [
+          "vehiclecenter_src"
+        ],
+        "Отмена（%1$sS）": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "可用设备": {
+      "chosen": "Доступные устройства",
+      "variants": {
+        "Доступное оборудование": [
+          "vehiclecenter_src"
+        ],
+        "Доступные устройства": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "哨兵模式": {
+      "chosen": "Режим охраны",
+      "variants": {
+        "Караул": [
+          "vehiclecenter_src"
+        ],
+        "Режим охраны": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "复位": {
+      "chosen": "Сбросить",
+      "variants": {
+        "Сбр.": [
+          "vehiclecenter_src"
+        ],
+        "Сбросить": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "外后视镜调节": {
+      "chosen": "Регулировка зеркала заднего вида",
+      "variants": {
+        "Регулировка наружного зеркала": [
+          "vehiclecenter_src"
+        ],
+        "Регулировка зеркала заднего вида": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "头枕模式": {
+      "chosen": "Режим подголовника",
+      "variants": {
+        "Режим подголовника водителя": [
+          "vehiclecenter_src"
+        ],
+        "только подголовник": [
+          "vehiclecenter_src"
+        ],
+        "Режим подголовника": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "头枕辅助": {
+      "chosen": "Помощь подголовника",
+      "variants": {
+        "Режим помощи подголовника": [
+          "vehiclecenter_src"
+        ],
+        "все динамики": [
+          "vehiclecenter_src"
+        ],
+        "Помощь подголовника": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "宇宙": {
+      "chosen": "Космос",
+      "variants": {
+        "Космос": [
+          "vehiclecenter_src"
+        ],
+        "Вселенная": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "已停用": {
+      "chosen": "Отключено",
+      "variants": {
+        "Отключено": [
+          "vehiclecenter_src"
+        ],
+        "Заблокировано": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "已连接 %1$d 个设备": {
+      "chosen": "Подключено %1$d устройства",
+      "variants": {
+        "Подключено %1$d устройство": [
+          "vehiclecenter_src"
+        ],
+        "Подключено %1$d устройства": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "已配对的设备": {
+      "chosen": "Сопряжённые устройства",
+      "variants": {
+        "Подключенные устройства": [
+          "vehiclecenter_src"
+        ],
+        "Сопряжённые устройства": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "应用": {
+      "chosen": "Приложения",
+      "variants": {
+        "Применить": [
+          "vehiclecenter_src"
+        ],
+        "Приложения": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "应用流量统计": {
+      "chosen": "Управление трафиком",
+      "variants": {
+        "Статистика трафика приложений": [
+          "vehiclecenter_src"
+        ],
+        "Управление трафиком": [
+          "vehiclecenter_src"
+        ]
+      }
     },
     "开启": {
+      "chosen": "ВКЛ",
       "variants": {
         "ВКЛ": [
-          "vradio-2.7.3_src"
+          "vehiclecenter_src"
         ],
-        "ВКЛ.": [
-          "vradio-2.7.3_src"
+        "Включить": [
+          "vehiclecenter_src"
+        ],
+        "Открыть": [
+          "vehiclecenter_src"
         ]
-      },
-      "chosen": "ВКЛ",
-      "note": "auto: большинство модулей (1)"
+      }
     },
-    "收起": {
+    "当前无需停止": {
+      "chosen": "Остановка не требуется",
       "variants": {
-        "Свернуть": [
-          "vradio-2.7.3_src"
+        "Остановка не требуется": [
+          "vehiclecenter_src"
         ],
-        "Скрыть": [
-          "vradio-2.7.3_src"
+        "Останавливать не нужно": [
+          "vehiclecenter_src"
         ]
-      },
-      "chosen": "Свернуть",
-      "note": "auto: большинство модулей (1)"
+      }
+    },
+    "打开音乐律动后，亮度不可调": {
+      "chosen": "При ритме музыки яркость не настраивается",
+      "variants": {
+        "При ритме музыки яркость подсветки не регулируется": [
+          "vehiclecenter_src"
+        ],
+        "При ритме музыки яркость не настраивается": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "挂断": {
+      "chosen": "Завершить",
+      "variants": {
+        "Завершить": [
+          "vehiclecenter_src"
+        ],
+        "Завершить звонок": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "操作过于频繁，请稍后再试": {
+      "chosen": "Слишком часто, повторите позже",
+      "variants": {
+        "Слишком частая операция, повторите попытку позже": [
+          "vehiclecenter_src"
+        ],
+        "Слишком часто, повторите позже": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "无法访问互联网": {
+      "chosen": "Нет подключения к Интернету",
+      "variants": {
+        "Нет подключения к Интернету": [
+          "vehiclecenter_src"
+        ],
+        "Без доступа к Интернету": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "无法连接": {
+      "chosen": "Ошибка подключения",
+      "variants": {
+        "Ошибка подключения": [
+          "vehiclecenter_src"
+        ],
+        "Не удалось подключиться.": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "显示": {
+      "chosen": "Показать",
+      "variants": {
+        "Экран": [
+          "vehiclecenter_src"
+        ],
+        "Показать": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "普通话": {
+      "chosen": "Мандарин",
+      "variants": {
+        "Мандаринский": [
+          "vehiclecenter_src"
+        ],
+        "Мандарин": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "更多设置": {
+      "chosen": "Дополнительные настройки",
+      "variants": {
+        "Дополнительные настройки": [
+          "vehiclecenter_src"
+        ],
+        "Показать еще": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "未设置": {
+      "chosen": "Не настроено",
+      "variants": {
+        "Название": [
+          "vehiclecenter_src"
+        ],
+        "Не указано": [
+          "vehiclecenter_src"
+        ],
+        "Не настроено": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "标准": {
+      "chosen": "Стандарт",
+      "variants": {
+        "Стандарт": [
+          "vehiclecenter_src"
+        ],
+        "Обычная": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "根据道路限速对车辆进行智能调速": {
+      "chosen": "Умная скорость по лимитам дороги",
+      "variants": {
+        "Ограничение скорости автомобиля при превышении скоростного режима": [
+          "vehiclecenter_src"
+        ],
+        "Умная скорость по лимитам дороги": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "氛围灯": {
+      "chosen": "Атмосферная подсветка",
+      "variants": {
+        "Окружающее освещение": [
+          "vehiclecenter_src"
+        ],
+        "Атмосферная подсветка": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "泊车辅助": {
+      "chosen": "Интеллектуальная парковка",
+      "variants": {
+        "Система помощи при парковке": [
+          "vehiclecenter_src"
+        ],
+        "Интеллектуальная парковка": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "温馨提示：应用数据为本地统计，可能存在误差，请以运营商数据为准": {
+      "chosen": "Полезный совет: данные приложения является местной статистики, могут быть ошибки, пожалуйста, обратитесь к данным оператора должны преобладать!",
+      "variants": {
+        "\"Советы: Данные приложений являются локальной статистикой, возможны ошибки, \nпожалуйста, обращайтесь к данным оператора\"": [
+          "vehiclecenter_src"
+        ],
+        "Полезный совет: данные приложения является местной статистики, могут быть ошибки, пожалуйста, обратитесь к данным оператора должны преобладать!": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "燃油续航里程": {
+      "chosen": "Запас на топливе",
+      "variants": {
+        "Запас хода на топливе": [
+          "vehiclecenter_src"
+        ],
+        "Запас на топливе": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "知道了": {
+      "chosen": "ОК",
+      "variants": {
+        "ОК": [
+          "vehiclecenter_src"
+        ],
+        "Получено": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "确定": {
+      "chosen": "Уверен",
+      "variants": {
+        "Уверен": [
+          "vehiclecenter_src"
+        ],
+        "Нормально": [
+          "vehiclecenter_src"
+        ],
+        "Хорошо": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "确认": {
+      "chosen": "Уверен",
+      "variants": {
+        "Уверен": [
+          "vehiclecenter_src"
+        ],
+        "ОК": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "空灵": {
+      "chosen": "Воздух",
+      "variants": {
+        "неуловимый": [
+          "vehiclecenter_src"
+        ],
+        "Воздух": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "经济": {
+      "chosen": "Экономичность",
+      "variants": {
+        "Экономичность": [
+          "vehiclecenter_src"
+        ],
+        "ЭКО": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "网络": {
+      "chosen": "Сеть",
+      "variants": {
+        "Сети": [
+          "vehiclecenter_src"
+        ],
+        "Сеть": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "自动": {
+      "chosen": "Авто",
+      "variants": {
+        "Автоматически": [
+          "vehiclecenter_src"
+        ],
+        "Авто": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "自定义": {
+      "chosen": "Настраивать",
+      "variants": {
+        "Настроить": [
+          "vehiclecenter_src"
+        ],
+        "Настраивать": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "行驶里程": {
+      "chosen": "Пробег",
+      "variants": {
+        "Средний расход топлива": [
+          "vehiclecenter_src"
+        ],
+        "Пробег": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "裁剪": {
+      "chosen": "Обрезка",
+      "variants": {
+        "Обрезать": [
+          "vehiclecenter_src"
+        ],
+        "Редактировать фото": [
+          "vehiclecenter_src"
+        ],
+        "Обрезка": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "设置预约充电时间": {
+      "chosen": "Установите запланированное время зарядки",
+      "variants": {
+        "Установка времени зарядки": [
+          "vehiclecenter_src"
+        ],
+        "Установите запланированное время зарядки": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "语音": {
+      "chosen": "Голос",
+      "variants": {
+        "Голоса": [
+          "vehiclecenter_src"
+        ],
+        "Голос": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "语音提示": {
+      "chosen": "Голосовые подсказки",
+      "variants": {
+        "Голосовые подсказки": [
+          "vehiclecenter_src"
+        ],
+        "Голосовое уведомление": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "请关闭拖车模式后操作": {
+      "chosen": "Сначала выключите режим эвакуатора",
+      "variants": {
+        "Пожалуйста, выключите режим прицепа": [
+          "vehiclecenter_src"
+        ],
+        "Сначала выключите режим эвакуатора": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "请切换至P挡后操作": {
+      "chosen": "Переключите на P",
+      "variants": {
+        "Переключитесь на P": [
+          "vehiclecenter_src"
+        ],
+        "Переключите на P": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "车内摄像头": {
+      "chosen": "Камера в салоне",
+      "variants": {
+        "Внутренняя камера": [
+          "vehiclecenter_src"
+        ],
+        "Камера в салоне": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "车外低速提示音已关闭": {
+      "chosen": "Нет файлов, соответствующих требуемому формату",
+      "variants": {
+        "Звуковой сигнал для пешеходов отключен": [
+          "vehiclecenter_src"
+        ],
+        "Нет файлов, соответствующих требуемому формату": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "转向风格": {
+      "chosen": "Усилитель руля",
+      "variants": {
+        "Стиль руления": [
+          "vehiclecenter_src"
+        ],
+        "Усилитель руля": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "较快": {
+      "chosen": "Быстрая",
+      "variants": {
+        "Ускоренная": [
+          "vehiclecenter_src"
+        ],
+        "Быстрая": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "辅助实现加减速行驶，有车跟车，无车定速": {
+      "chosen": "Помогает разгоняться/тормозить: с машиной — следование, без — круиз",
+      "variants": {
+        "Ускорение и замедление с помощью вспомогательных средств, с последующим следованием за автомобилем, без фиксированной скорости автомобиля": [
+          "vehiclecenter_src"
+        ],
+        "Помогает разгоняться/тормозить: с машиной — следование, без — круиз": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "辅助驾驶": {
+      "chosen": "Интеллектуальное вождение",
+      "variants": {
+        "Вождение": [
+          "vehiclecenter_src"
+        ],
+        "Помощь при вождении": [
+          "vehiclecenter_src"
+        ],
+        "Интеллектуальное вождение": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "连接失败": {
+      "chosen": "Ошибка подключения.",
+      "variants": {
+        "Не удалось установить подключение": [
+          "vehiclecenter_src"
+        ],
+        "Ошибка подключения.": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "适中": {
+      "chosen": "Средняя",
+      "variants": {
+        "Пока хватает": [
+          "vehiclecenter_src"
+        ],
+        "Средняя": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "选择应用": {
+      "chosen": "Выбор приложения",
+      "variants": {
+        "Выберите приложение": [
+          "vehiclecenter_src"
+        ],
+        "Выбор приложения": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "配对": {
+      "chosen": "ДОБАВИТЬ",
+      "variants": {
+        "Добавить": [
+          "vehiclecenter_src"
+        ],
+        "ДОБАВИТЬ": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "预警+制动": {
+      "chosen": "Раннее предупреждение + торможение",
+      "variants": {
+        "Предвар. предупр. + тормоз": [
+          "vehiclecenter_src"
+        ],
+        "Раннее предупреждение + торможение": [
+          "vehiclecenter_src"
+        ]
+      }
+    },
+    "驻车发电": {
+      "chosen": "Парковочный заряд",
+      "variants": {
+        "Зарядка на стоянке": [
+          "vehiclecenter_src"
+        ],
+        "Парковочный заряд": [
+          "vehiclecenter_src"
+        ]
+      }
     }
   },
   "meta": {
-    "created_at": "2026-06-17T06:16:12Z",
-    "from_conflicts": "/media/devv/10949c9f-ce94-43f9-9784-be7b8cc34bc92/tools Linux/reports/translation_library_ru_zh-rCN_conflicts.json",
-    "count": 3
+    "from_gui": true,
+    "track": "zh-CN"
   }
 }
