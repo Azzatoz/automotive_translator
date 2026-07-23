@@ -349,8 +349,13 @@ class SmaliHardcodeDialog(QDialog):
             module_paths = {h.module_path.parent for h in self._hits}
             root = next(iter(module_paths)) if len(module_paths) == 1 else self._hits[0].module_path.parent
         try:
-            report_path = write_report(self._hits, root)
+            report_dir = write_report(self._hits, root)
         except OSError as exc:
             QMessageBox.critical(self, "Отчёт", f"Не удалось сохранить отчёт:\n{exc}")
             return
-        QMessageBox.information(self, "Отчёт", f"Отчёт сохранён:\n{report_path}")
+        n_mods = len({h.module_name for h in self._hits})
+        QMessageBox.information(
+            self,
+            "Отчёт",
+            f"Сохранено {n_mods} файлов (по одному на модуль) в:\n{report_dir}",
+        )

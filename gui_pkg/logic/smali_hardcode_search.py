@@ -164,47 +164,77 @@ def scan_all_modules(
 
 
 REPORT_DIR_NAME = "Smali hardcode"
+_UNSAFE_FILENAME_RE = re.compile(r'[\\/:*?"<>|]+')
+
+
+def _sanitize_filename(name: str) -> str:
+    cleaned = _UNSAFE_FILENAME_RE.sub("_", name).strip()
+    return cleaned or "module"
+
+
+def _type_label(h: SmaliHardcodeHit) -> str:
+    types = []
+    if h.has_cjk:
+        types.append("CJK")
+    if h.has_unicode:
+        types.append("unicode")
+    if h.has_escape:
+        types.append("\\u-escape")
+    return ", ".join(types)
+
+
+def _module_report_lines(module_display: str, module_hits: list[SmaliHardcodeHit]) -> list[str]:
+    lines = [
+        f"Модуль: {module_display}",
+        f"Дата: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Найдено строк: {len(module_hits)}",
+        "=" * 70,
+    ]
+    by_file: dict[str, list[SmaliHardcodeHit]] = {}
+    for h in module_hits:
+        by_file.setdefault(h.smali_file, []).append(h)
+    for smali_file in sorted(by_file):
+        file_hits = sorted(by_file[smali_file], key=lambda h: h.line)
+        lines.append("")
+        lines.append(smali_file)
+        for h in file_hits:
+            text_one_line = h.text.replace("\n", "\\n")
+            lines.append(f"  строка {h.line}: [{_type_label(h)}] {text_one_line!r}")
+    return lines
 
 
 def write_report(hits: list[SmaliHardcodeHit], root: Path) -> Path:
-    """Пишет читаемый отчёт в {root}/Smali hardcode/, возвращает путь к файлу."""
-    report_dir = root / REPORT_DIR_NAME
-    report_dir.mkdir(parents=True, exist_ok=True)
+    """Пишет по одному файлу-отчёту на модуль в {root}/Smali hardcode/{timestamp}/,
+    возвращает путь к папке этого запуска."""
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    report_path = report_dir / f"smali_hardcode_{stamp}.txt"
+    run_dir = root / REPORT_DIR_NAME / stamp
+    run_dir.mkdir(parents=True, exist_ok=True)
 
     by_module: dict[str, list[SmaliHardcodeHit]] = {}
     for h in hits:
         by_module.setdefault(h.module_display, []).append(h)
 
-    lines: list[str] = []
-    lines.append("Отчёт: хардкод/unicode-строки в smali")
-    lines.append(f"Дата: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    lines.append(f"Модулей с находками: {len(by_module)}")
-    lines.append(f"Всего строк: {len(hits)}")
-    lines.append("=" * 70)
-
+    used_names: set[str] = set()
     for module_display in sorted(by_module):
-        module_hits = by_module[module_display]
-        lines.append("")
-        lines.append(f"[{module_display}] — {len(module_hits)} шт.")
-        by_file: dict[str, list[SmaliHardcodeHit]] = {}
-        for h in module_hits:
-            by_file.setdefault(h.smali_file, []).append(h)
-        for smali_file in sorted(by_file):
-            file_hits = sorted(by_file[smali_file], key=lambda h: h.line)
-            lines.append(f"  {smali_file}")
-            for h in file_hits:
-                types = []
-                if h.has_cjk:
-                    types.append("CJK")
-                if h.has_unicode:
-                    types.append("unicode")
-                if h.has_escape:
-                    types.append("\\u-escape")
-                type_label = ", ".join(types)
-                text_one_line = h.text.replace("\n", "\\n")
-                lines.append(f"    строка {h.line}: [{type_label}] {text_one_line!r}")
+        base = _sanitize_filename(module_display)
+        name = base
+        n = 2
+        while name in used_names:
+            name = f"{base}_{n}"
+            n += 1
+        used_names.add(name)
+        lines = _module_report_lines(module_display, by_module[module_display])
+        (run_dir / f"{name}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return report_path
+    summary_lines = [
+        "Отчёт: хардкод/unicode-строки в smali",
+        f"Дата: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Модулей с находками: {len(by_module)}",
+        f"Всего строк: {len(hits)}",
+        "",
+    ]
+    for module_display in sorted(by_module):
+        summary_lines.append(f"  {module_display}: {len(by_module[module_display])}")
+    (run_dir / "_summary.txt").write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
+
+    return run_dir
