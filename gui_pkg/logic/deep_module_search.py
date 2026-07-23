@@ -45,11 +45,19 @@ def _query_needles(query: str) -> list[str]:
     return list(needles)
 
 
-def _matches(line: str, needles: list[str], *, case_sensitive: bool) -> str | None:
+def _matches(
+    line: str, needles: list[str], *, case_sensitive: bool, exact: bool = False
+) -> str | None:
     hay = line if case_sensitive else line.casefold()
+    stripped = hay.strip()
     for needle in needles:
         n = needle if case_sensitive else needle.casefold()
-        if n and n in hay:
+        if not n:
+            continue
+        if exact:
+            if stripped == n.strip():
+                return needle
+        elif n in hay:
             return needle
     return None
 
@@ -77,6 +85,7 @@ def search_module_deep(
     module_display: str,
     query: str,
     case_sensitive: bool = False,
+    exact: bool = False,
     limit: int = _HIT_LIMIT,
 ) -> list[DeepSearchHit]:
     needles = _query_needles(query)
@@ -96,7 +105,7 @@ def search_module_deep(
         except ValueError:
             rel = file_path.name
         for line_no, line in enumerate(text.splitlines(), start=1):
-            matched = _matches(line, needles, case_sensitive=case_sensitive)
+            matched = _matches(line, needles, case_sensitive=case_sensitive, exact=exact)
             if matched is None:
                 continue
             hits.append(
@@ -121,6 +130,7 @@ def search_modules_deep(
     *,
     only_names: set[str] | None = None,
     case_sensitive: bool = False,
+    exact: bool = False,
     limit: int = _HIT_LIMIT,
 ) -> list[DeepSearchHit]:
     needles = _query_needles(query)
@@ -143,9 +153,11 @@ def search_modules_deep(
                 module_display=info.display,
                 query=query,
                 case_sensitive=case_sensitive,
+                exact=exact,
                 limit=remaining,
             )
         )
+    out.sort(key=lambda h: len(h.line_text or ""))
     return out
 
 

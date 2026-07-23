@@ -1,4 +1,4 @@
-"""Редактор всех строк values-ru модуля с исходником из values-en / values."""
+"""Редактор всех строк values-ru модуля: исходники EN/ZH и перевод из общего словаря."""
 
 from __future__ import annotations
 
@@ -31,23 +31,17 @@ from gui_pkg.logic import (
     PlaceholderRow,
     apply_placeholder_translations,
     collect_all_module_rows,
+    prefill_placeholders_from_library,
     row_accepts_ru,
 )
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
+from gui_pkg.widgets import enable_table_cell_copy
 
 _COL_SOURCE = 0
 _COL_NAME = 1
 _COL_TYPE = 2
 _COL_RU = 3
-
-
-def _source_locale_label(module_path) -> str:
-    if (module_path / "res" / "values-en").is_dir():
-        return "Исходник (values-en)"
-    if (module_path / "res" / "values-zh-rCN").is_dir():
-        return "Исходник (values-zh-rCN)"
-    return "Исходник (values)"
 
 
 class ValuesRuEditorDialog(QDialog):
@@ -76,7 +70,6 @@ class ValuesRuEditorDialog(QDialog):
         self._current_row_id: str | None = None
         self._undo = PlaceholderUndoStack()
         self._undo_rows: list[list[PlaceholderRow]] = []
-        self._source_label = _source_locale_label(module.path)
         self._loaded = False
         self._page = 0
         self._page_size = 200
@@ -91,7 +84,8 @@ class ValuesRuEditorDialog(QDialog):
 
         header = QLabel(
             f"<b>{module.display}</b> — правка <code>res/values-ru</code>. "
-            f"Слева список строк; справа — {self._source_label.lower()} и редактируемый перевод."
+            f"Слева список строк; справа — исходники EN/ZH, перевод из общего словаря "
+            f"и редактируемый перевод."
         )
         header.setWordWrap(True)
         root.addWidget(header)
@@ -139,6 +133,7 @@ class ValuesRuEditorDialog(QDialog):
         hdr.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(_COL_TYPE, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(_COL_RU, QHeaderView.ResizeMode.Stretch)
+        enable_table_cell_copy(self._table)
         self._table.currentCellChanged.connect(self._on_table_row_changed)
         splitter.addWidget(self._table)
 
@@ -151,13 +146,29 @@ class ValuesRuEditorDialog(QDialog):
         self._meta_label.setWordWrap(True)
         right_layout.addWidget(self._meta_label)
 
-        src_caption = QLabel(self._source_label)
-        src_caption.setObjectName("sectionLabel")
-        right_layout.addWidget(src_caption)
-        self._source_view = QPlainTextEdit()
-        self._source_view.setReadOnly(True)
-        self._source_view.setMinimumHeight(88)
-        right_layout.addWidget(self._source_view)
+        src_en_caption = QLabel("Исходник (EN)")
+        src_en_caption.setObjectName("sectionLabel")
+        right_layout.addWidget(src_en_caption)
+        self._source_en_view = QPlainTextEdit()
+        self._source_en_view.setReadOnly(True)
+        self._source_en_view.setMinimumHeight(56)
+        right_layout.addWidget(self._source_en_view)
+
+        src_zh_caption = QLabel("Исходник (ZH)")
+        src_zh_caption.setObjectName("sectionLabel")
+        right_layout.addWidget(src_zh_caption)
+        self._source_zh_view = QPlainTextEdit()
+        self._source_zh_view.setReadOnly(True)
+        self._source_zh_view.setMinimumHeight(56)
+        right_layout.addWidget(self._source_zh_view)
+
+        dict_caption = QLabel("В общем словаре")
+        dict_caption.setObjectName("sectionLabel")
+        right_layout.addWidget(dict_caption)
+        self._dict_view = QPlainTextEdit()
+        self._dict_view.setReadOnly(True)
+        self._dict_view.setMinimumHeight(48)
+        right_layout.addWidget(self._dict_view)
 
         ru_caption = QLabel("Перевод (values-ru)")
         ru_caption.setObjectName("sectionLabel")
@@ -168,11 +179,23 @@ class ValuesRuEditorDialog(QDialog):
         right_layout.addWidget(self._ru_edit)
 
         btn_row = QHBoxLayout()
+        self._btn_from_dict = QPushButton("Из словаря")
+        self._btn_from_dict.setToolTip("Подставить в поле перевода значение из общего словаря")
+        self._btn_from_dict.setEnabled(False)
+        self._btn_from_dict.clicked.connect(self._fill_from_dictionary)
+        btn_row.addWidget(self._btn_from_dict)
         self._btn_save = QPushButton("Сохранить строку")
         self._btn_save.setObjectName("primaryBtn")
         self._btn_save.setEnabled(False)
         self._btn_save.clicked.connect(self._save_current)
         btn_row.addWidget(self._btn_save)
+        self._btn_save_with_dict = QPushButton("Сохранить + словарь")
+        self._btn_save_with_dict.setToolTip(
+            "Записать перевод в values-ru и добавить/обновить его в общем словаре en/zh"
+        )
+        self._btn_save_with_dict.setEnabled(False)
+        self._btn_save_with_dict.clicked.connect(self._save_current_with_dict)
+        btn_row.addWidget(self._btn_save_with_dict)
         self._btn_save_all = QPushButton("Сохранить все правки")
         self._btn_save_all.setEnabled(False)
         self._btn_save_all.clicked.connect(self._save_all)
@@ -186,8 +209,9 @@ class ValuesRuEditorDialog(QDialog):
         right_layout.addLayout(btn_row)
 
         hint = QLabel(
-            "● в таблице — несохранённая правка. Запись только в APK; словарь en/zh не меняется. "
-            "Ctrl+S — сохранить все правки."
+            "● в таблице — несохранённая правка. «Сохранить строку» — только APK; "
+            "«Сохранить + словарь» — APK и общий словарь en/zh. "
+            "Ctrl+S — сохранить все правки (без словаря)."
         )
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
@@ -211,11 +235,13 @@ class ValuesRuEditorDialog(QDialog):
 
     def _set_actions_enabled(self, enabled: bool) -> None:
         self._btn_save.setEnabled(enabled)
+        self._btn_save_with_dict.setEnabled(enabled)
         self._btn_save_all.setEnabled(enabled and any(self._is_dirty(r) for r in self._rows))
 
     def _load_rows(self) -> None:
         try:
             self._rows = collect_all_module_rows(self._module.path)
+            prefill_placeholders_from_library(self._rows, self._module.path)
         except Exception as exc:
             QMessageBox.critical(
                 self,
@@ -446,24 +472,38 @@ class ValuesRuEditorDialog(QDialog):
         self._current_row_id = row.row_id if row else None
         self._show_detail(row)
 
+    def _variant_text(self, row: PlaceholderRow, track: str) -> str:
+        for v in row.variants or ():
+            if v.track == track:
+                return v.text
+        return ""
+
     def _show_detail(self, row: PlaceholderRow | None) -> None:
         self._loading_detail = True
         if row is None:
             self._meta_label.setText(
                 "Нет строк." if not self._rows else "Выберите строку слева."
             )
-            self._source_view.clear()
+            self._source_en_view.clear()
+            self._source_zh_view.clear()
+            self._dict_view.clear()
             self._ru_edit.clear()
             self._btn_save.setEnabled(False)
+            self._btn_save_with_dict.setEnabled(False)
+            self._btn_from_dict.setEnabled(False)
             self._loading_detail = False
             return
         self._meta_label.setText(
             f"<b>{row.resource_id}</b> · трек {self._track_label(row)} · "
             f"<code>{row.xml_file}</code>"
         )
-        self._source_view.setPlainText(row.source or "")
+        self._source_en_view.setPlainText(self._variant_text(row, "en"))
+        self._source_zh_view.setPlainText(self._variant_text(row, "zh"))
+        self._dict_view.setPlainText(row.library_ru or "")
         self._ru_edit.setPlainText(self._ru_for_row(row))
         self._btn_save.setEnabled(True)
+        self._btn_save_with_dict.setEnabled(True)
+        self._btn_from_dict.setEnabled(bool(row.library_ru))
         self._loading_detail = False
 
     def _on_ru_changed(self) -> None:
@@ -511,7 +551,7 @@ class ValuesRuEditorDialog(QDialog):
             )
         return updates
 
-    def _apply_updates(self, updates: dict[str, str]) -> bool:
+    def _apply_updates(self, updates: dict[str, str], *, update_dictionary: bool = False) -> bool:
         if not updates:
             return False
         snapshots = {
@@ -525,7 +565,7 @@ class ValuesRuEditorDialog(QDialog):
             self._module.path,
             self._rows,
             updates,
-            update_dictionary=False,
+            update_dictionary=update_dictionary,
         )
         if not applied:
             QMessageBox.warning(self, "Сохранение", "Не удалось записать в values-ru.")
@@ -561,6 +601,21 @@ class ValuesRuEditorDialog(QDialog):
         if updates:
             backup_module_values_ru(self._module.path)
             self._apply_updates(updates)
+
+    def _save_current_with_dict(self) -> None:
+        row = self._current_row()
+        if row is None:
+            return
+        updates = self._collect_updates({row.row_id})
+        if updates:
+            backup_module_values_ru(self._module.path)
+            self._apply_updates(updates, update_dictionary=True)
+
+    def _fill_from_dictionary(self) -> None:
+        row = self._current_row()
+        if row is None or not row.library_ru:
+            return
+        self._ru_edit.setPlainText(row.library_ru)
 
     def _save_all(self) -> None:
         updates = self._collect_updates()

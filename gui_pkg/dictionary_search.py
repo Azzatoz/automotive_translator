@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gui_pkg.config import DICT_EN, DICT_ZH, REPO_ROOT
-from gui_pkg.logic.dictionary_data import load_google_fill_index
 from gui_pkg.scanner import discover_modules, display_module_name, load_conflicts_cache, modules_in_conflict
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
@@ -33,7 +32,7 @@ def dictionary_path_for_track_key(track: str) -> Path:
 
 
 def build_module_index_from_reports() -> dict[str, set[str]]:
-    """source → имена модулей из отчётов конфликтов и Google fill."""
+    """source → имена модулей из отчётов конфликтов."""
     index: dict[str, set[str]] = {}
     for items in load_conflicts_cache().values():
         for item in items:
@@ -43,11 +42,6 @@ def build_module_index_from_reports() -> dict[str, set[str]]:
             mods = modules_in_conflict(item)
             if mods:
                 index.setdefault(src, set()).update(mods)
-    google = load_google_fill_index()
-    for mod, sources in google.sources_by_module.items():
-        for src in sources:
-            if src:
-                index.setdefault(src, set()).add(mod)
     return index
 
 
@@ -104,6 +98,11 @@ def load_dictionary_hits(module_index: dict[str, set[str]] | None = None) -> lis
     return hits
 
 
+def _field_matches(hay: str, q: str, *, exact: bool) -> bool:
+    hay = hay.lower()
+    return hay == q if exact else q in hay
+
+
 def filter_hits(
     hits: list[DictSearchHit],
     query: str,
@@ -111,6 +110,7 @@ def filter_hits(
     track: str = "all",
     field: str = "all",
     placeholders_only: bool = False,
+    exact: bool = False,
     limit: int = 500,
 ) -> list[DictSearchHit]:
     q = (query or "").strip().lower()
@@ -122,24 +122,23 @@ def filter_hits(
             continue
         if q:
             if field == "source":
-                if q not in hit.source.lower():
+                if not _field_matches(hit.source, q, exact=exact):
                     continue
             elif field == "ru":
-                if q not in hit.ru.lower():
+                if not _field_matches(hit.ru, q, exact=exact):
                     continue
             elif field == "module":
-                if not any(q in mod.lower() for mod in hit.modules):
+                if not any(_field_matches(mod, q, exact=exact) for mod in hit.modules):
                     continue
             else:
-                in_src = q in hit.source.lower()
-                in_ru = q in hit.ru.lower()
-                in_mod = any(q in mod.lower() for mod in hit.modules)
+                in_src = _field_matches(hit.source, q, exact=exact)
+                in_ru = _field_matches(hit.ru, q, exact=exact)
+                in_mod = any(_field_matches(mod, q, exact=exact) for mod in hit.modules)
                 if not (in_src or in_ru or in_mod):
                     continue
         out.append(hit)
-        if len(out) >= limit:
-            break
-    return out
+    out.sort(key=lambda h: len(h.source or ""))
+    return out[:limit]
 
 
 def save_dictionary_translation(hit: DictSearchHit, new_ru: str) -> None:

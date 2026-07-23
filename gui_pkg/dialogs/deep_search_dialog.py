@@ -28,6 +28,8 @@ from PyQt6.QtWidgets import (
 from gui_pkg.logic.deep_module_search import DeepSearchHit
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
+from gui_pkg.widgets import enable_table_cell_copy
+from gui_pkg.widgets import enable_table_cell_copy
 
 try:
     from gui_pkg.core import ProjectSession  # type: ignore
@@ -51,6 +53,7 @@ class _DeepSearchWorker(QThread):
         *,
         only_names: set[str] | None,
         case_sensitive: bool,
+        exact: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -58,6 +61,7 @@ class _DeepSearchWorker(QThread):
         self._query = query
         self._only_names = only_names
         self._case_sensitive = case_sensitive
+        self._exact = exact
 
     def run(self) -> None:
         items = sorted(self._modules.values(), key=lambda m: m.display.lower())
@@ -80,6 +84,7 @@ class _DeepSearchWorker(QThread):
                     module_display=info.display,
                     query=self._query,
                     case_sensitive=self._case_sensitive,
+                    exact=self._exact,
                     limit=limit - len(hits),
                 )
             )
@@ -87,6 +92,7 @@ class _DeepSearchWorker(QThread):
             if len(hits) >= limit:
                 hits = hits[:limit]
                 break
+        hits.sort(key=lambda h: len(h.line_text or ""))
         if not self.isInterruptionRequested():
             self.finished_hits.emit(hits)
 
@@ -150,6 +156,8 @@ class DeepSearchDialog(QDialog):
         opts_row = QHBoxLayout()
         self._chk_case = QCheckBox("Учитывать регистр")
         opts_row.addWidget(self._chk_case)
+        self._chk_exact = QCheckBox("Точное совпадение (вся строка)")
+        opts_row.addWidget(self._chk_exact)
         opts_row.addStretch()
         self._btn_search = QPushButton("Подтвердить")
         self._btn_search.setObjectName("primaryBtn")
@@ -177,6 +185,7 @@ class DeepSearchDialog(QDialog):
         hdr.setSectionResizeMode(_COL_FILE, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(_COL_LINE, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(_COL_TEXT, QHeaderView.ResizeMode.Stretch)
+        enable_table_cell_copy(self._table)
         root.addWidget(self._table, stretch=1)
 
         btn_row = QHBoxLayout()
@@ -248,6 +257,7 @@ class DeepSearchDialog(QDialog):
             query,
             only_names=only_names,
             case_sensitive=self._chk_case.isChecked(),
+            exact=self._chk_exact.isChecked(),
             parent=self,
         )
         self._worker.progress.connect(self._on_progress)

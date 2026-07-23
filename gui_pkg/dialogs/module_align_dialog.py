@@ -35,6 +35,7 @@ from gui_pkg.logic import (
 )
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
+from gui_pkg.widgets import enable_table_cell_copy
 
 _COL_TEXT = 0
 _COL_NAME = 1
@@ -107,6 +108,7 @@ class ModuleAlignDialog(QDialog):
         hdr.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(_COL_TYPE, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSortIndicatorShown(True)
+        enable_table_cell_copy(self._table)
         self._table.currentCellChanged.connect(self._on_table_row_changed)
         splitter.addWidget(self._table)
 

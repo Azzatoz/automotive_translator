@@ -420,3 +420,47 @@ class ConflictEntryWidget(QFrame):
         if btn is None:
             return ""
         return str(btn.property("ru_value") or btn.text())
+
+
+def enable_table_cell_copy(table) -> None:
+    """Right-click 'Копировать' + Ctrl+C on the current cell copies its full text
+    (tooltip if set — usually the untruncated value — else the displayed text)."""
+    from PyQt6.QtGui import QKeySequence as _QKeySequence
+    from PyQt6.QtGui import QShortcut as _QShortcut
+    from PyQt6.QtWidgets import QApplication as _QApplication
+    from PyQt6.QtWidgets import QMenu as _QMenu
+
+    def _cell_text(item) -> str:
+        if item is None:
+            return ""
+        text = item.text()
+        # Truncated preview ("...…") — tooltip usually holds the untruncated value.
+        # Otherwise the cell's own text is already the full value (e.g. a resource id)
+        # and the tooltip may hold unrelated supplementary info.
+        if text.endswith("…") and item.toolTip():
+            return item.toolTip()
+        return text
+
+    def _copy_item(item) -> None:
+        text = _cell_text(item)
+        if text:
+            clipboard = _QApplication.clipboard()
+            if clipboard:
+                clipboard.setText(text)
+
+    def _copy_current() -> None:
+        _copy_item(table.currentItem())
+
+    def _show_menu(pos) -> None:
+        item = table.itemAt(pos)
+        if item is None:
+            return
+        menu = _QMenu(table)
+        act_copy = menu.addAction("Копировать")
+        chosen = menu.exec(table.viewport().mapToGlobal(pos))
+        if chosen == act_copy:
+            _copy_item(item)
+
+    table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    table.customContextMenuRequested.connect(_show_menu)
+    _QShortcut(_QKeySequence.StandardKey.Copy, table, _copy_current)

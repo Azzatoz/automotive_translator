@@ -21,13 +21,14 @@ class ApkRuSearchHit:
     row_id: str
 
 
-def _matches(text: str, query: str, *, case_sensitive: bool) -> bool:
+def _matches(text: str, query: str, *, case_sensitive: bool, exact: bool = False) -> bool:
     if not query:
         return False
     hay = text or ""
-    if case_sensitive:
-        return query in hay
-    return query.casefold() in hay.casefold()
+    if not case_sensitive:
+        hay = hay.casefold()
+        query = query.casefold()
+    return hay == query if exact else query in hay
 
 
 def search_module_values_ru(
@@ -37,6 +38,7 @@ def search_module_values_ru(
     module_display: str,
     query: str,
     case_sensitive: bool = False,
+    exact: bool = False,
 ) -> list[ApkRuSearchHit]:
     q = (query or "").strip()
     if not q:
@@ -56,7 +58,7 @@ def search_module_values_ru(
                 continue
             if child.tag == "string":
                 text = child.text or ""
-                if _matches(text, q, case_sensitive=case_sensitive):
+                if _matches(text, q, case_sensitive=case_sensitive, exact=exact):
                     hits.append(
                         ApkRuSearchHit(
                             module_name=module_name,
@@ -72,7 +74,7 @@ def search_module_values_ru(
                 for item in child.findall("item"):
                     qty = item.attrib.get("quantity", "")
                     text = item.text or ""
-                    if _matches(text, q, case_sensitive=case_sensitive):
+                    if _matches(text, q, case_sensitive=case_sensitive, exact=exact):
                         hits.append(
                             ApkRuSearchHit(
                                 module_name=module_name,
@@ -87,7 +89,7 @@ def search_module_values_ru(
             elif child.tag == "string-array":
                 for idx, item in enumerate(child.findall("item")):
                     text = item.text or ""
-                    if _matches(text, q, case_sensitive=case_sensitive):
+                    if _matches(text, q, case_sensitive=case_sensitive, exact=exact):
                         hits.append(
                             ApkRuSearchHit(
                                 module_name=module_name,
@@ -107,6 +109,7 @@ def search_all_modules(
     query: str,
     *,
     case_sensitive: bool = False,
+    exact: bool = False,
     limit: int = 2000,
 ) -> list[ApkRuSearchHit]:
     q = (query or "").strip()
@@ -121,8 +124,11 @@ def search_all_modules(
                 module_display=info.display,
                 query=q,
                 case_sensitive=case_sensitive,
+                exact=exact,
             )
         )
         if len(out) >= limit:
-            return out[:limit]
+            out = out[:limit]
+            break
+    out.sort(key=lambda h: len(h.ru or ""))
     return out

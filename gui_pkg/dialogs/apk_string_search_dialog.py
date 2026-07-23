@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 from gui_pkg.logic import ApkRuSearchHit, search_all_modules
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
+from gui_pkg.widgets import enable_table_cell_copy
 
 # Forward for type hints (P3 session support)
 try:
@@ -48,12 +49,14 @@ class _SearchWorker(QThread):
         query: str,
         *,
         case_sensitive: bool,
+        exact: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._modules = modules
         self._query = query
         self._case_sensitive = case_sensitive
+        self._exact = exact
 
     def run(self) -> None:
         items = sorted(self._modules.values(), key=lambda m: m.display.lower())
@@ -72,12 +75,14 @@ class _SearchWorker(QThread):
                     module_display=info.display,
                     query=self._query,
                     case_sensitive=self._case_sensitive,
+                    exact=self._exact,
                 )
             )
             self.progress.emit(i, total)
             if len(hits) >= limit:
                 hits = hits[:limit]
                 break
+        hits.sort(key=lambda h: len(h.ru or ""))
         if not self.isInterruptionRequested():
             self.finished_hits.emit(hits)
 
@@ -130,8 +135,13 @@ class ApkStringSearchDialog(QDialog):
         search_row.addWidget(self._btn_search)
         root.addLayout(search_row)
 
+        opts_row = QHBoxLayout()
         self._chk_case = QCheckBox("Учитывать регистр")
-        root.addWidget(self._chk_case)
+        opts_row.addWidget(self._chk_case)
+        self._chk_exact = QCheckBox("Точное совпадение")
+        opts_row.addWidget(self._chk_exact)
+        opts_row.addStretch()
+        root.addLayout(opts_row)
 
         self._summary = QLabel("Введите текст и нажмите «Поиск».")
         self._summary.setObjectName("hintLabel")
@@ -152,6 +162,7 @@ class ApkStringSearchDialog(QDialog):
         hdr.setSectionResizeMode(_COL_MODULE, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(_COL_RESOURCE, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(_COL_RU, QHeaderView.ResizeMode.Stretch)
+        enable_table_cell_copy(self._table)
         root.addWidget(self._table, stretch=1)
 
         btn_row = QHBoxLayout()
@@ -208,6 +219,7 @@ class ApkStringSearchDialog(QDialog):
             mods,
             query,
             case_sensitive=self._chk_case.isChecked(),
+            exact=self._chk_exact.isChecked(),
             parent=self,
         )
         self._worker.progress.connect(self._on_progress)

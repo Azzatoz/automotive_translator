@@ -37,6 +37,7 @@ from gui_pkg.dictionary_search import (
     scan_project_module_index,
 )
 from gui_pkg.theme import AppTheme
+from gui_pkg.widgets import enable_table_cell_copy
 
 _COL_TRACK = 0
 _COL_SOURCE = 1
@@ -128,6 +129,9 @@ class DictionarySearchDialog(QDialog):
         self._chk_placeholders = QCheckBox("Только заглушки")
         self._chk_placeholders.stateChanged.connect(self._apply_filter)
         filter_row.addWidget(self._chk_placeholders)
+        self._chk_exact = QCheckBox("Точное совпадение")
+        self._chk_exact.stateChanged.connect(self._apply_filter)
+        filter_row.addWidget(self._chk_exact)
         root.addLayout(filter_row)
 
         self._summary = QLabel()
@@ -151,6 +155,7 @@ class DictionarySearchDialog(QDialog):
         header.setSectionResizeMode(_COL_SOURCE, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(_COL_RU, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(_COL_MODULES, QHeaderView.ResizeMode.Stretch)
+        enable_table_cell_copy(self._table)
         self._table.itemSelectionChanged.connect(self._on_selection_changed)
         splitter.addWidget(self._table)
 
@@ -219,7 +224,7 @@ class DictionarySearchDialog(QDialog):
         if self._project_root and self._project_root.is_dir():
             self._index_status.setText("Индекс модулей: отчёты загружены, сканируем APK проекта…")
         else:
-            self._index_status.setText("Индекс модулей: отчёты конфликтов и Google fill.")
+            self._index_status.setText("Индекс модулей: отчёты конфликтов.")
             return
         self._index_worker = _ModuleIndexWorker(self._project_root, self)
         self._index_worker.finished_index.connect(self._on_module_index_ready)
@@ -249,6 +254,7 @@ class DictionarySearchDialog(QDialog):
             track=track,
             field=field,
             placeholders_only=self._chk_placeholders.isChecked(),
+            exact=self._chk_exact.isChecked(),
             limit=limit,
         )
         self._rebuild_table()

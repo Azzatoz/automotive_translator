@@ -94,6 +94,7 @@ def scan_module_smali(
     module_display: str,
     query: str = "",
     case_sensitive: bool = False,
+    exact: bool = False,
     unicode_only: bool = False,
 ) -> list[SmaliHardcodeHit]:
     q = (query or "").strip()
@@ -117,7 +118,10 @@ def scan_module_smali(
                 if q:
                     hay = text if case_sensitive else text.casefold()
                     needle = q if case_sensitive else q.casefold()
-                    if needle not in hay:
+                    if exact:
+                        if hay.strip() != needle.strip():
+                            continue
+                    elif needle not in hay:
                         continue
                 rel = smali_file.relative_to(module_path).as_posix()
                 line = content.count("\n", 0, m.start()) + 1
@@ -143,6 +147,7 @@ def scan_all_modules(
     *,
     query: str = "",
     case_sensitive: bool = False,
+    exact: bool = False,
     unicode_only: bool = False,
     limit: int = 50000,
 ) -> list[SmaliHardcodeHit]:
@@ -155,11 +160,14 @@ def scan_all_modules(
                 module_display=info.display,
                 query=query,
                 case_sensitive=case_sensitive,
+                exact=exact,
                 unicode_only=unicode_only,
             )
         )
         if len(out) >= limit:
-            return out[:limit]
+            out = out[:limit]
+            break
+    out.sort(key=lambda h: len(h.text or ""))
     return out
 
 
