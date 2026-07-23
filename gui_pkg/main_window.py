@@ -63,6 +63,7 @@ from gui_pkg.dictionary_panel import DictionaryPanel
 from gui_pkg.apk_panel import ApkPanel
 from gui_pkg.apk_string_search import ApkRuSearchHit
 from gui_pkg.apk_string_search_dialog import ApkStringSearchDialog
+from gui_pkg.smali_hardcode_dialog import SmaliHardcodeDialog
 from gui_pkg.dictionary_search_dialog import DictionarySearchDialog
 from gui_pkg.values_ru_editor_dialog import ValuesRuEditorDialog
 from gui_pkg.translate_panel import TranslatePanel
@@ -193,8 +194,14 @@ class MainWindow(QMainWindow):
             "Поиск подстроки в res/values-ru по всем загруженным модулям"
         )
         self._btn_apk_search.clicked.connect(self._open_apk_string_search)
+        self._btn_smali_search = QPushButton("Хардкод в smali…")
+        self._btn_smali_search.setToolTip(
+            "Поиск хардкода (CJK/латиница) и unicode-строк в smali декомпилированных модулей"
+        )
+        self._btn_smali_search.clicked.connect(self._open_smali_hardcode_search)
         title_layout.addWidget(self._btn_browse)
         title_layout.addWidget(self._btn_apk_search)
+        title_layout.addWidget(self._btn_smali_search)
         title_layout.addWidget(self._btn_reload)
         root_layout.addWidget(title_bar)
 
@@ -710,6 +717,22 @@ class MainWindow(QMainWindow):
             modules=self._modules,
             theme=self._theme,
             on_open_hit=self._open_apk_search_hit,
+            parent=self,
+        )
+        dlg.exec()
+
+    def _open_smali_hardcode_search(self) -> None:
+        if not self._modules:
+            QMessageBox.information(
+                self,
+                "Хардкод в smali",
+                "Сначала выберите папку проекта и нажмите «Обновить».",
+            )
+            return
+        dlg = SmaliHardcodeDialog(
+            modules=self._modules,
+            theme=self._theme,
+            root=self._current_root(),
             parent=self,
         )
         dlg.exec()
