@@ -23,6 +23,16 @@ _FORMAT_ONLY_RE = re.compile(r"^%[\w$]+$")
 _DIGITS_ONLY_RE = re.compile(r"^\d[\d\s.,:/%-]*$")
 _UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
 
+# "HtmlCompat.fromHtml(this, imageGetter, tagHandler)" / "Bitmap.createScaledBitmap(...)" —
+# код (вызов метода/сигнатура), а не текст для перевода.
+_CODE_CALL_RE = re.compile(r"^[A-Za-z_$][\w.$]*\([\w\s,$.\[\]<>?]*\)$")
+# Чисто технические строки: fqcn пути, smali-дескрипторы типов, method refs.
+_TECH_PATH_RE = re.compile(r"^[A-Za-z_$][\w$]*(?:[./][A-Za-z_$][\w$]*)+;?$")
+
+# Типографские символы, которые сами по себе не делают строку "хардкодом для перевода"
+# (например одинокое многоточие "…" в технической строке).
+_TYPO_ONLY_CHARS = set("’‘“”—–…•·°×÷®©™″′§¶")
+
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "'": "'", "0": "\0"}
 
 
@@ -38,7 +48,8 @@ def _unescape_smali(raw: str) -> str:
 
 
 def _is_hardcode(text: str) -> bool:
-    """Хардкод = непереведённый CJK или любой не-ASCII текст. Чистая латиница не в счёт (шум)."""
+    """Хардкод = непереведённый CJK или значимый не-ASCII текст. Чистая латиница,
+    код (вызовы методов, fqcn/дескрипторы) и одинокая типографика — не в счёт (шум)."""
     s = (text or "").strip()
     if not s:
         return False
@@ -48,7 +59,14 @@ def _is_hardcode(text: str) -> bool:
         return False
     if _DIGITS_ONLY_RE.match(s):
         return False
-    return has_cjk(s) or any(ord(c) > 127 for c in s)
+    if _CODE_CALL_RE.match(s) or _TECH_PATH_RE.match(s):
+        return False
+    if has_cjk(s):
+        return True
+    non_ascii = [c for c in s if ord(c) > 127]
+    if not non_ascii:
+        return False
+    return any(c not in _TYPO_ONLY_CHARS for c in non_ascii)
 
 
 @dataclass(frozen=True)
@@ -126,7 +144,7 @@ def scan_all_modules(
     query: str = "",
     case_sensitive: bool = False,
     unicode_only: bool = False,
-    limit: int = 5000,
+    limit: int = 50000,
 ) -> list[SmaliHardcodeHit]:
     out: list[SmaliHardcodeHit] = []
     for info in sorted(modules.values(), key=lambda m: m.display.lower()):

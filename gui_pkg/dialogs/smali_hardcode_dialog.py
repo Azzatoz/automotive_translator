@@ -39,6 +39,8 @@ _COL_LINE = 2
 _COL_TYPE = 3
 _COL_TEXT = 4
 
+_PAGE_SIZE = 200
+
 
 class _ScanWorker(QThread):
     finished_hits = pyqtSignal(list)
@@ -63,7 +65,7 @@ class _ScanWorker(QThread):
         items = sorted(self._modules.values(), key=lambda m: m.display.lower())
         total = len(items)
         hits: list[SmaliHardcodeHit] = []
-        limit = 5000
+        limit = 50000
         for i, info in enumerate(items, start=1):
             if self.isInterruptionRequested():
                 return
@@ -103,6 +105,7 @@ class SmaliHardcodeDialog(QDialog):
         self._hits: list[SmaliHardcodeHit] = []
         self._worker: _ScanWorker | None = None
         self._truncated = False
+        self._page = 0
 
         self.setWindowTitle("Хардкод в smali")
         self.setMinimumSize(900, 500)
@@ -147,7 +150,6 @@ class SmaliHardcodeDialog(QDialog):
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._table.setAlternatingRowColors(True)
-        self._table.setSortingEnabled(True)
         self._table.setWordWrap(False)
         self._table.setShowGrid(False)
         self._table.verticalHeader().setVisible(False)
@@ -160,6 +162,20 @@ class SmaliHardcodeDialog(QDialog):
         hdr.setSectionResizeMode(_COL_TYPE, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(_COL_TEXT, QHeaderView.ResizeMode.Stretch)
         root.addWidget(self._table, stretch=1)
+
+        page_row = QHBoxLayout()
+        self._btn_prev_page = QPushButton("◀ Пред.")
+        self._btn_prev_page.setEnabled(False)
+        self._btn_prev_page.clicked.connect(self._go_prev_page)
+        page_row.addWidget(self._btn_prev_page)
+        self._page_label = QLabel("")
+        page_row.addWidget(self._page_label)
+        self._btn_next_page = QPushButton("След. ▶")
+        self._btn_next_page.setEnabled(False)
+        self._btn_next_page.clicked.connect(self._go_next_page)
+        page_row.addWidget(self._btn_next_page)
+        page_row.addStretch()
+        root.addLayout(page_row)
 
         btn_row = QHBoxLayout()
         self._btn_copy = QPushButton("Копировать текст")
@@ -238,13 +254,14 @@ class SmaliHardcodeDialog(QDialog):
     def _on_finished(self, hits: list) -> None:
         self._btn_scan.setEnabled(True)
         self._hits = [h for h in hits if isinstance(h, SmaliHardcodeHit)]
-        self._truncated = len(self._hits) >= 5000
+        self._truncated = len(self._hits) >= 50000
+        self._page = 0
         self._rebuild_table()
         self._btn_report.setEnabled(bool(self._hits))
         n_mods = len({h.module_name for h in self._hits})
         msg = f"Найдено: <b>{len(self._hits)}</b> в <b>{n_mods}</b> модулях"
         if self._truncated:
-            msg += " · показаны первые 5000"
+            msg += " · показаны первые 50000"
         self._summary.setText(msg)
 
     def _type_label(self, hit: SmaliHardcodeHit) -> str:
@@ -257,10 +274,29 @@ class SmaliHardcodeDialog(QDialog):
             parts.append("\\u-escape")
         return ", ".join(parts)
 
+    def _page_count(self) -> int:
+        if not self._hits:
+            return 1
+        return (len(self._hits) + _PAGE_SIZE - 1) // _PAGE_SIZE
+
+    def _go_prev_page(self) -> None:
+        if self._page > 0:
+            self._page -= 1
+            self._rebuild_table()
+
+    def _go_next_page(self) -> None:
+        if self._page < self._page_count() - 1:
+            self._page += 1
+            self._rebuild_table()
+
     def _rebuild_table(self) -> None:
-        self._table.setSortingEnabled(False)
+        page_count = self._page_count()
+        self._page = max(0, min(self._page, page_count - 1))
+        start = self._page * _PAGE_SIZE
+        page_hits = self._hits[start : start + _PAGE_SIZE]
+
         self._table.setRowCount(0)
-        for hit in self._hits:
+        for hit in page_hits:
             row = self._table.rowCount()
             self._table.insertRow(row)
             mod_item = QTableWidgetItem(hit.module_display)
@@ -277,8 +313,17 @@ class SmaliHardcodeDialog(QDialog):
             text_item = QTableWidgetItem(self._preview(hit.text))
             text_item.setToolTip(hit.text)
             self._table.setItem(row, _COL_TEXT, text_item)
-        self._table.setSortingEnabled(True)
         self._btn_copy.setEnabled(self._table.rowCount() > 0)
+
+        if self._hits:
+            self._page_label.setText(
+                f"Стр. {self._page + 1} / {page_count}  "
+                f"({start + 1}–{start + len(page_hits)} из {len(self._hits)})"
+            )
+        else:
+            self._page_label.setText("")
+        self._btn_prev_page.setEnabled(self._page > 0)
+        self._btn_next_page.setEnabled(self._page < page_count - 1)
 
     def _selected_hit(self) -> SmaliHardcodeHit | None:
         row = self._table.currentRow()
