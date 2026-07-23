@@ -43,7 +43,6 @@ CONFLICTS_ZH = REPORTS_DIR / "translation_library_ru_zh-rCN_conflicts.json"
 CONFLICTS_LEGACY = REPORTS_DIR / "translation_library_ru_conflicts.json"
 
 REQ_GUI = REQUIREMENTS_DIR / "gui.txt"
-REQ_FILL = REQUIREMENTS_DIR / "fill-values-ru.txt"
 
 SCRIPT_FILL = SCRIPTS_DIR / "fill_values_ru_from_library.py"
 SCRIPT_SORT = SCRIPTS_DIR / "sort_translation_libraries.py"

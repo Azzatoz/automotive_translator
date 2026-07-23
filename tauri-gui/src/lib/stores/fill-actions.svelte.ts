@@ -161,7 +161,7 @@ export async function runEnsureDictionaryQuick() {
     !confirm(
       `ensure-dictionary для ${scope}?\n\n` +
         "Добавит пропуски заглушкой « » в словарь en/zh и обновит values-ru.\n" +
-        "Collect не запускается. Google не вызывается.",
+        "Collect не запускается.",
     )
   ) {
     return;

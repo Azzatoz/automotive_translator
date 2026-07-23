@@ -2,7 +2,7 @@ import { loadDictionaryList, mergePendingArgs } from "../commands";
 import type { DictListRow } from "../types";
 import { appendLog, runCommand, setStatusText } from "./runtime.svelte";
 
-export type DictViewKind = "placeholders" | "pending" | "google";
+export type DictViewKind = "placeholders" | "pending";
 
 export const dictTab = $state({
   viewKind: "placeholders" as DictViewKind,

@@ -103,28 +103,25 @@ class TranslatePanel(QGroupBox):
         apk_layout.setSpacing(8)
 
         self._mode_group = QButtonGroup(self)
-        self._rb_normal = QRadioButton("Словарь + Google")
         self._rb_library_only = QRadioButton("Только словарь")
         self._rb_library_placeholders = QRadioButton("Словарь + создать заглушки")
-        self._rb_google_placeholders = QRadioButton("Словарь + Google + заглушки")
-        self._rb_normal.setChecked(True)
+        self._rb_fill_placeholders = QRadioButton("Словарь + заглушки в APK")
+        self._rb_library_only.setChecked(True)
         for i, rb in enumerate(
             (
-                self._rb_normal,
                 self._rb_library_only,
                 self._rb_library_placeholders,
-                self._rb_google_placeholders,
+                self._rb_fill_placeholders,
             )
         ):
             self._mode_group.addButton(rb, i)
         mode_col = QVBoxLayout()
         mode_row1 = QHBoxLayout()
-        mode_row1.addWidget(self._rb_normal)
         mode_row1.addWidget(self._rb_library_only)
         mode_row1.addStretch()
         mode_row2 = QHBoxLayout()
         mode_row2.addWidget(self._rb_library_placeholders)
-        mode_row2.addWidget(self._rb_google_placeholders)
+        mode_row2.addWidget(self._rb_fill_placeholders)
         mode_row2.addStretch()
         mode_col.addLayout(mode_row1)
         mode_col.addLayout(mode_row2)
@@ -353,12 +350,12 @@ class TranslatePanel(QGroupBox):
             args.append("--ensure-dictionary")
         else:
             mode_id = self._mode_group.checkedId()
-            if mode_id == 1:
+            if mode_id == 0:
                 args.append("--library-only")
-            elif mode_id == 2:
+            elif mode_id == 1:
                 args.append("--ensure-dictionary")
-            elif mode_id == 3:
-                args.append("--google-then-placeholders")
+            elif mode_id == 2:
+                args.append("--fill-placeholders")
 
         if not self._append_scope_args(args, root, parent=parent):
             return None
@@ -391,20 +388,15 @@ class TranslatePanel(QGroupBox):
         mode_id = self._mode_group.checkedId()
         hints = {
             0: (
-                "Словарь en+zh, затем Google: сначала проход en→ru, потом zh→ru "
-                "(нужен интернет). Переключатель языка не нужен."
+                "Подставляет в APK только то, что уже есть в словарях en и zh. "
+                "Пропуски без перевода — ошибка."
             ),
             1: (
-                "Подставляет в APK только то, что уже есть в словарях en и zh. "
-                "Пропуски без перевода — ошибка. Google не вызывается."
+                "Словарь en+zh в APK; для пропусков — заглушка « » в словарь и values-ru."
             ),
             2: (
-                "Словарь en+zh в APK; для пропусков — заглушка « » в словарь и values-ru. "
-                "Google не вызывается."
-            ),
-            3: (
-                "Словарь en+zh, затем Google (сначала en, потом zh); оставшиеся пропуски — "
-                "заглушка « » в словарь и values-ru (без остановки на ошибке Google)."
+                "Словарь en+zh в APK; оставшиеся пропуски — заглушка « » только в values-ru "
+                "(без остановки на ошибке)."
             ),
         }
         self._fill_mode_hint.setText(hints.get(mode_id, ""))

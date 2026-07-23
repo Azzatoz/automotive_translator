@@ -1,4 +1,4 @@
-"""Вкладка «Словарь» — заглушки, pending, отчёт Google."""
+"""Вкладка «Словарь» — заглушки, pending."""
 
 from __future__ import annotations
 
@@ -24,8 +24,6 @@ from gui_pkg.logic.dictionary_data import (
     dictionary_path_for_track,
     is_placeholder_ru,
     load_dictionary_placeholders,
-    load_google_fill_index,
-    load_google_rows,
     load_pending_rows,
     open_path_in_system,
     PENDING_FILES,
@@ -37,7 +35,6 @@ from gui_pkg.theme import AppTheme
 class DictionaryPanel(QWidget):
     merge_requested = pyqtSignal()
     search_requested = pyqtSignal()
-    # P3: emitted after reload (google index is refreshed among other things)
     reloaded = pyqtSignal()
 
     def __init__(
@@ -55,15 +52,14 @@ class DictionaryPanel(QWidget):
             self._session.modules_changed.connect(self.reload)
         self._theme = theme
         self._rows: list[DictListRow] = []
-        self._google_index = load_google_fill_index()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
 
         hint = QLabel(
-            "<b>Словарь</b> — заглушки в JSON, очередь pending и строки из последнего "
-            "отчёта Google fill. Двойной щелчок — копировать исходник."
+            "<b>Словарь</b> — заглушки в JSON и очередь pending. "
+            "Двойной щелчок — копировать исходник."
         )
         hint.setWordWrap(True)
         hint.setTextFormat(Qt.TextFormat.RichText)
@@ -74,7 +70,6 @@ class DictionaryPanel(QWidget):
         self._view_combo = QComboBox()
         self._view_combo.addItem("Заглушки в словаре", "placeholders")
         self._view_combo.addItem("Pending (очередь)", "pending")
-        self._view_combo.addItem("Переведено Google", "google")
         self._view_combo.currentIndexChanged.connect(self.reload)
         view_row.addWidget(self._view_combo, stretch=1)
         layout.addLayout(view_row)
@@ -114,19 +109,11 @@ class DictionaryPanel(QWidget):
 
         self.reload()
 
-    @property
-    def google_module_names(self) -> set[str]:
-        return set(self._google_index.modules)
-
     def reload(self) -> None:
-        self._google_index = load_google_fill_index()
         mode = str(self._view_combo.currentData() or "placeholders")
         if mode == "pending":
             self._rows = load_pending_rows()
             self._btn_merge.setVisible(True)
-        elif mode == "google":
-            self._rows = load_google_rows(self._google_index)
-            self._btn_merge.setVisible(False)
         else:
             self._rows = load_dictionary_placeholders()
             self._btn_merge.setVisible(False)
@@ -139,14 +126,7 @@ class DictionaryPanel(QWidget):
             preview = row.source.replace("\n", " ")
             if len(preview) > 72:
                 preview = preview[:69] + "…"
-            if mode == "google":
-                label = f"[{row.track}] {preview}"
-                if row.ru:
-                    ru_p = row.ru.replace("\n", " ")
-                    if len(ru_p) > 40:
-                        ru_p = ru_p[:37] + "…"
-                    label += f"\n  → {ru_p}"
-            elif mode == "pending":
+            if mode == "pending":
                 mark = " " if is_placeholder_ru(row.ru) else "✓ "
                 label = f"[{row.track}] {mark}{preview}"
             else:
@@ -158,16 +138,11 @@ class DictionaryPanel(QWidget):
         total = len(self._rows)
         if mode == "placeholders":
             self._summary.setText(f"Заглушек « » в словарях en+zh: {total}")
-        elif mode == "pending":
+        else:
             waiting = sum(1 for r in self._rows if is_placeholder_ru(r.ru))
             ready = total - waiting
             self._summary.setText(
                 f"Pending: {total} · без перевода: {waiting} · готово к переносу: {ready}"
-            )
-        else:
-            mods = len(self._google_index.modules)
-            self._summary.setText(
-                f"Строк через Google в отчёте: {total} · модулей: {mods}"
             )
 
     def _selected_row(self) -> DictListRow | None:
@@ -200,16 +175,7 @@ class DictionaryPanel(QWidget):
 
     def _open_dictionary_menu(self) -> None:
         row = self._selected_row()
-        track = row.track if row and row.kind != "google" else "en"
-        if row and row.kind == "google":
-            menu = QMenu(self)
-            for label, t in (("Словарь en", "en"), ("Словарь zh-CN", "zh-CN")):
-                act = menu.addAction(label)
-                act.setData(t)
-            chosen = menu.exec(self._btn_open_dict.mapToGlobal(self._btn_open_dict.rect().bottomLeft()))
-            if chosen:
-                self._open_dictionary_for_track(str(chosen.data() or "en"))
-            return
+        track = row.track if row else "en"
         menu = QMenu(self)
         act_en = menu.addAction("Словарь en (translation_library_ru_en.json)")
         act_en.setData("en")
@@ -226,9 +192,7 @@ class DictionaryPanel(QWidget):
 
     def _open_track_file(self, kind: str) -> None:
         row = self._selected_row()
-        track = "en"
-        if row and row.kind != "google":
-            track = row.track
+        track = row.track if row else "en"
         if kind == "pending":
             path = next((p for t, p in PENDING_FILES if t == track), PENDING_FILES[0][1])
         else:

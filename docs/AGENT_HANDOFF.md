@@ -46,7 +46,7 @@
 ### `windows_app/` — портативная сборка для Windows
 - `core/` — копия backend (scripts, library, gui_pkg, data, vendor…)
 - `core/gui.py` — точка входа PyQt
-- `run.bat` — **PyQt** (ставит PyQt6 + deep-translator)
+- `run.bat` — **PyQt** (ставит PyQt6)
 - `run_tauri.bat` — Tauri exe (если собран)
 - `README.md` — инструкция для пользователя
 
@@ -81,7 +81,6 @@
 4. Если ошибка:
    - `python не найден` → Python 3.10+ с PATH
    - `No module named PyQt6` → `pip install -r core\requirements\gui.txt`
-   - `No module named deep_translator` → `pip install -r core\requirements\fill-values-ru.txt`
    - путь с кириллицой/пробелами → перенести в `C:\Tools\apk-translator\`
 
 ### P1 — пересобрать `windows_app\core` при необходимости

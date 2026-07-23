@@ -8,10 +8,8 @@ from __future__ import annotations
 from .apk_string_search import ApkRuSearchHit, search_all_modules
 from .deep_module_search import DeepSearchHit, search_modules_deep
 from .dictionary_data import (
-    load_google_fill_index,
     load_dictionary_placeholders,
     load_pending_rows,
-    load_google_rows,
 )
 from .module_align import (
     ModuleDictMismatch,
@@ -49,10 +47,8 @@ __all__ = [
     "count_module_dict_mismatches",
     "is_untranslated_ru",
     "library_placeholder_updates",
-    "load_google_fill_index",
     "load_dictionary_placeholders",
     "load_pending_rows",
-    "load_google_rows",
     "module_translation_stats",
     "placeholder_dialog_stats",
     "prefill_placeholders_from_library",

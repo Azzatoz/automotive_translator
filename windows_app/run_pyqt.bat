@@ -26,12 +26,5 @@ if errorlevel 1 (
   if errorlevel 1 ( pause & exit /b 1 )
 )
 
-python -c "import deep_translator" 2>nul
-if errorlevel 1 (
-  echo Установка deep-translator...
-  python -m pip install -r "%AUTOMOTIVE_TRANSLATOR_ROOT%\requirements\fill-values-ru.txt"
-  if errorlevel 1 ( pause & exit /b 1 )
-)
-
 cd /d "%AUTOMOTIVE_TRANSLATOR_ROOT%"
 python gui.py %*

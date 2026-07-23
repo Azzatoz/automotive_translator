@@ -9,7 +9,6 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -39,7 +38,6 @@ from gui_pkg.logic import (
     prefill_placeholders_from_library,
     row_accepts_ru,
 )
-from gui_pkg.logic.dictionary_data import load_google_fill_index
 from .similar_translations_dialog import SimilarTranslationsDialog
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
@@ -74,7 +72,6 @@ class PlaceholdersDialog(QDialog):
         self._current_index: int | None = None
         self._loading_fields = False
         self._status_note = ""
-        self._google_index = load_google_fill_index()
 
         self.setWindowModality(Qt.WindowModality.NonModal)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
@@ -96,13 +93,6 @@ class PlaceholdersDialog(QDialog):
         self._filter_edit.textChanged.connect(self._apply_filter)
         root.addWidget(self._filter_edit)
 
-        self._chk_google_only = QCheckBox("Только из отчёта Google (fill)")
-        self._chk_google_only.setToolTip(
-            "Показать заглушки в APK, для которых перевод уже был получен через Google "
-            "(reports/fill_values_ru_google_report.json)"
-        )
-        self._chk_google_only.stateChanged.connect(self._apply_filter)
-        root.addWidget(self._chk_google_only)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
@@ -242,10 +232,6 @@ class PlaceholdersDialog(QDialog):
         self._rows = collect_module_placeholders(module.path)
         prefill_placeholders_from_library(self._rows, module.path)
         self._filtered_indices = list(range(len(self._rows)))
-        has_google = module.name in self._google_index.modules
-        self._chk_google_only.setEnabled(has_google)
-        if not has_google:
-            self._chk_google_only.setChecked(False)
         self._update_next_module_button()
         if not self._rows:
             self._refresh_ui()
@@ -626,19 +612,12 @@ class PlaceholdersDialog(QDialog):
             hay = f"{row.resource_id} {row.source} {row.xml_file}".lower()
             if needle and needle not in hay:
                 continue
-            if self._chk_google_only.isChecked():
-                if not self._google_index.matches_row(
-                    self._module.name,
-                    source=row.source,
-                    resource_id=row.resource_id,
-                ):
-                    continue
             self._filtered_indices.append(i)
             if row.row_id in self._dirty:
                 mark = "● "
             elif (
                 row.library_ru
-                and is_untranslated_ru(row.ru)
+                and is_untranslated_ru(row.ru, row.source, track=row.track)
                 and row_accepts_ru(row, row.library_ru)
             ):
                 mark = "◆ "
@@ -740,7 +719,7 @@ class PlaceholdersDialog(QDialog):
     def _resolve_ru_for_row(self, row: PlaceholderRow) -> str:
         if row.row_id in self._dirty:
             return self._dirty[row.row_id]
-        if row.library_ru and is_untranslated_ru(row.ru):
+        if row.library_ru and is_untranslated_ru(row.ru, row.source, track=row.track):
             return row.library_ru
         return row.ru
 
@@ -754,7 +733,7 @@ class PlaceholdersDialog(QDialog):
             track = "EN" if row.track == "en" else "ZH"
             from_lib = (
                 row.library_ru
-                and is_untranslated_ru(row.ru)
+                and is_untranslated_ru(row.ru, row.source, track=row.track)
                 and self._resolve_ru_for_row(row) == row.library_ru
             )
             lib_note = " · <b>из словаря</b>" if from_lib else ""
@@ -803,7 +782,7 @@ class PlaceholdersDialog(QDialog):
             ru = self._dirty[row.row_id].strip()
             if row_accepts_ru(row, ru):
                 return ru
-        if row.library_ru and is_untranslated_ru(row.ru):
+        if row.library_ru and is_untranslated_ru(row.ru, row.source, track=row.track):
             ru = row.library_ru.strip()
             if row_accepts_ru(row, ru):
                 return ru
@@ -894,7 +873,7 @@ class PlaceholdersDialog(QDialog):
                         "(не пустой и не заглушка « »).",
                     )
                 elif any(
-                    r.library_ru and is_untranslated_ru(r.ru) for r in self._rows
+                    r.library_ru and is_untranslated_ru(r.ru, r.source, track=r.track) for r in self._rows
                 ):
                     QMessageBox.information(
                         self,

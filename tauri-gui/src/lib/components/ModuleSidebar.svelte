@@ -3,7 +3,7 @@
   import { moduleOpsTooltip } from "../utils/module-ops";
 
   type SortKey = "name" | "placeholders" | "conflicts";
-  type StatusFilter = "all" | "apk_only" | "placeholders" | "conflicts" | "google";
+  type StatusFilter = "all" | "apk_only" | "placeholders" | "conflicts";
 
   interface Props {
     filter: string;
@@ -21,7 +21,6 @@
     onClearChecked: () => void;
     onDoubleClick: (mod: ModuleRow) => void;
     onContextMenu: (e: MouseEvent, mod: ModuleRow) => void;
-    onStatusFilterChange: () => void;
   }
 
   let {
@@ -40,7 +39,6 @@
     onClearChecked,
     onDoubleClick,
     onContextMenu,
-    onStatusFilterChange,
   }: Props = $props();
 </script>
 
@@ -68,7 +66,6 @@
       onModuleStatusFilterChange(
         (e.currentTarget as HTMLSelectElement).value as StatusFilter,
       );
-      onStatusFilterChange();
     }}
     title="Фильтр модулей"
   >
@@ -76,7 +73,6 @@
     <option value="apk_only">Нераспакованные APK</option>
     <option value="placeholders">С заглушками</option>
     <option value="conflicts">С конфликтами</option>
-    <option value="google">С Google (отчёт)</option>
   </select>
   <div class="check-toolbar">
     <button type="button" class="linkish" onclick={onCheckAllSrc} title="Чекбоксы — какие модули собрать / запушить">

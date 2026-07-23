@@ -13,7 +13,7 @@ python3 gui.py
 
 GUI запускает скрипты через `QProcess` (без импорта их логики). Папка проекта — каталог с модулями `*_src` (например `Translated/`).
 
-**Вкладки:** Обзор (статистика, перевод, быстрые кнопки) · Действия (layout, APK, обслуживание словаря) · Конфликты · Словарь (заглушки, pending, отчёт Google) · Лог.
+**Вкладки:** Обзор (статистика, перевод, быстрые кнопки) · Действия (layout, APK, обслуживание словаря) · Конфликты · Словарь (заглушки, pending) · Лог.
 
 Код интерфейса: `gui_pkg/panels/`, `gui_pkg/dialogs/`, `gui_pkg/core/` — см. [roadmap.md](roadmap.md).
 
@@ -26,7 +26,7 @@ GUI запускает скрипты через `QProcess` (без импорт
 | **Обзор** | Прогресс проекта/модуля, 4 режима fill, быстрые кнопки, поиск строки в APK |
 | **Действия** | Layout inject, APK (распаковка/сборка/push), поиск в словаре, сортировка/аудит/даты |
 | **Конфликты** | Выбор варианта перевода, запись в словарь и APK |
-| **Словарь** | Заглушки в JSON, pending, строки из отчёта Google fill |
+| **Словарь** | Заглушки в JSON, pending, pending |
 | **Лог** | Вывод скриптов |
 
 **Верхняя панель:** «Поиск строки…» — подстрока в `values-ru` по всем модулям.
@@ -107,7 +107,7 @@ SomeApp_src/res/
 
 | Скрипт | Назначение |
 |--------|------------|
-| `scripts/fill_values_ru_from_library.py` | Главный: словарь → `values-ru`, опционально Google |
+| `scripts/fill_values_ru_from_library.py` | Главный: словарь → `values-ru`, только словарь |
 | `library/collect_translation_library_ru.py` | Собрать пары из уже готовых `values` + `values-ru` в словари |
 | `scripts/sort_translation_libraries.py` | Пересортировать en/zh JSON (переводы A–Z, заглушки в конце) |
 | `library/apply_translation_conflict_resolutions_ru.py` | Один исходник — несколько русских вариантов в разных APK |
@@ -145,14 +145,14 @@ python3 scripts/apk_toolchain_cli.py push --module /path/App_src --package com.e
 
 | Режим | CLI |
 | ----- | --- |
-| Словарь + Google | по умолчанию (без флагов) |
+| Только словарь | `--library-only` (и по умолчанию) |
 | Только словарь | `--library-only` |
 | Словарь + заглушки | `--ensure-dictionary` |
-| Словарь + Google + заглушки | `--google-then-placeholders` |
+| Словарь + заглушки в APK | `--fill-placeholders` |
 
 ## Режимы fill
 
-### `--ensure-dictionary` (без Google)
+### `--ensure-dictionary`
 
 Рекомендуемый старт для проекта или модуля.
 
@@ -177,7 +177,7 @@ python3 scripts/fill_values_ru_from_library.py \
 
 Только дописать новые ключи, не трогая уже переведённое: `--no-overwrite`.
 
-### `--library-only` (без Google)
+### `--library-only`
 
 Подставляет только то, что уже есть в словарях. Загружаются **оба** файла en + zh.
 
@@ -189,17 +189,6 @@ python3 scripts/fill_values_ru_from_library.py \
 
 Перезаписать `values-ru` только там, где исходник есть в словаре: `--library-overwrite`.
 
-### Обычный fill (словарь + Google)
-
-Сначала оба словаря (en + zh), затем Google Translate в **два прохода**: en→ru, потом zh→ru. Переключатель «язык в APK» в GUI не нужен. Нужен `deep-translator` (см. `requirements/fill-values-ru.txt`).
-
-```bash
-python3 scripts/fill_values_ru_from_library.py \
-  --root "/path/to/translated"
-```
-
-Один проход или без фильтра языка (legacy): `--single-pass`, `--no-lang-filter`.  
-CLI `--source-lang en|zh-CN` — только при `--single-pass`.
 
 ## collect — обновить словари из APK
 
@@ -245,19 +234,8 @@ python3 scripts/sort_translation_libraries.py --dry-run
 
 **Уже автоматически** при `fill --ensure-dictionary` / `collect`: если у одного ресурса в APK есть и английский, и китайский текст (`values-en` + `values-zh*`), один и тот же `ru` попадает в **оба** словаря (`sync_ru_to_variant_keys`).
 
-**Вручную / после конфликтов**, когда ключ есть только в en или только в zh:
+Скрипт `crosslink_translation_libraries_ru.py` (автоперевод зеркального ключа) удалён — зеркала en↔zh добавляются только через collect / ensure-dictionary / вручную.
 
-```bash
-pip install -r requirements/fill-values-ru.txt
-python3 library/crosslink_translation_libraries_ru.py --dry-run --max 20
-python3 library/crosslink_translation_libraries_ru.py --delay 0.15
-python3 library/crosslink_translation_libraries_ru.py --resume   # после Ctrl+C
-python3 library/crosslink_translation_libraries_ru.py --reset-checkpoint  # с нуля
-```
-
-Google переводит **только** исходник en↔zh; **русский не трогается** — в другой трек попадает тот же `ru`, что у записи-источника. Сначала проверка (уже есть зеркало / кэш / checkpoint) — Google только если нужно. Прогресс: `checkpoints/crosslink_translation_libraries.json` (`--resume`). По умолчанию не перезаписывает уже существующий другой `ru` (`--overwrite` — осознанно). Отчёт: `reports/crosslink_translation_libraries.json`.
-
-Качество зеркального ключа (en↔zh) зависит от Google — спорные automotive-термины лучше проверять вручную.
 
 ## Конфликты
 
@@ -279,7 +257,6 @@ python3 library/collect_translation_library_ru.py --root "..." --track both
 5. `fill --library-only` (при необходимости `--library-overwrite`)
 6. Конфликты — по необходимости
 7. `apk_toolchain_cli.py build` → signed APK
-8. Google — только если осознанно нужен автоперевод пропусков
 
 Перед сборкой APK в словарях не должно оставаться заглушек для нужных строк.
 
@@ -296,7 +273,7 @@ python3 library/collect_translation_library_ru.py --root "..." --track both
 | **en** | launcher, vehicle, vehiclesetting, video, bluetoothphone, camera |
 | **zh** | login, music, setting, carplay |
 
-Смешанные модули: для fill с Google не задавать один `--source-lang` на весь `--root` без фильтра — лучше `-m` по модулю или `--ensure-dictionary` / `--library-only`.
+Смешанные модули: не задавать один `--source-lang` на весь `--root` без фильтра — лучше `-m` по модулю или `--ensure-dictionary` / `--library-only`.
 
 ## total_functions (отдельно)
 

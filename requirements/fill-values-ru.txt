@@ -1,2 +1,0 @@
-# pip install -r requirements/fill-values-ru.txt
-deep-translator>=1.11.4

@@ -726,15 +726,22 @@ def pull_installed_apk(package: str, dest_dir: Path) -> Path:
     proc = _adb_run(tc, ["shell", "pm", "path", pkg], label="pm path")
     if proc.returncode != 0 or not proc.stdout.strip():
         raise ApkToolchainError(f"adb: {pkg} не установлен на устройстве (pm path пустой).")
-    remote = proc.stdout.strip().splitlines()[0].removeprefix("package:").strip()
-    if not remote:
+    remote_paths = [
+        line.removeprefix("package:").strip()
+        for line in proc.stdout.strip().splitlines()
+        if line.strip()
+    ]
+    if not remote_paths:
         raise ApkToolchainError(f"adb: пустой remote path для {pkg}")
+    remote = remote_paths[0]
 
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / remote.rsplit("/", 1)[-1]
     proc = _adb_run(tc, ["pull", remote, str(dest)], label="adb pull")
     if proc.returncode != 0 or not dest.is_file():
         raise ApkToolchainError(f"adb pull не удался для {pkg} ({remote}).")
+    paths_txt = dest_dir / f"{pkg}_paths.txt"
+    paths_txt.write_text("\n".join(remote_paths) + "\n", encoding="utf-8")
     print(f"✅ бэкап {pkg}: {dest}", flush=True)
     return dest
 

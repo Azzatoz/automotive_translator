@@ -52,8 +52,7 @@ export function fillModeToModuleMode(
   const map: Record<import("./types").FillMode, import("./types").FillModuleMode> = {
     "library-only": "library_only",
     "ensure-dictionary": "library_placeholders",
-    default: "normal",
-    "google-then-placeholders": "google_placeholders",
+    "fill-placeholders": "fill_placeholders",
   };
   return map[mode];
 }
@@ -65,7 +64,7 @@ export function fillModuleArgs(
   const args = ["scripts/fill_values_ru_from_library.py"];
   if (opts.mode === "library_only") args.push("--library-only");
   else if (opts.mode === "library_placeholders") args.push("--ensure-dictionary");
-  else if (opts.mode === "google_placeholders") args.push("--google-then-placeholders");
+  else if (opts.mode === "fill_placeholders") args.push("--fill-placeholders");
   args.push("-m", modulePath);
   applyFillFlags(args, {
     noOverwrite: opts.noOverwrite,
@@ -84,7 +83,7 @@ export function fillArgs(
   const args = ["scripts/fill_values_ru_from_library.py"];
   if (mode === "library-only") args.push("--library-only");
   else if (mode === "ensure-dictionary") args.push("--ensure-dictionary");
-  else if (mode === "google-then-placeholders") args.push("--google-then-placeholders");
+  else if (mode === "fill-placeholders") args.push("--fill-placeholders");
   if (modulePath) {
     args.push("-m", modulePath);
   } else {
@@ -396,9 +395,7 @@ export async function searchSimilar(query: string, track: "en" | "zh-CN" = "en")
   }>;
 }
 
-export async function loadDictionaryList(
-  kind: "placeholders" | "pending" | "google",
-) {
+export async function loadDictionaryList(kind: "placeholders" | "pending") {
   return runBridge(["dictionary-list", "--kind", kind]) as Promise<{
     ok: boolean;
     kind: string;
@@ -445,10 +442,6 @@ export async function loadModuleApkInfo(modulePath: string) {
     package: string;
     signed_apk: string | null;
   }>;
-}
-
-export async function loadGoogleModuleNames() {
-  return runBridge(["google-modules"]) as Promise<{ ok: boolean; modules: string[] }>;
 }
 
 export async function loadFaqHtml() {

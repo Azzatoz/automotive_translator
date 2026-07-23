@@ -107,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build\build_portable_windows.ps
 | **Заглушки** | только placeholder-строки |
 | **Конфликты** | выбор варианта, словарь, запись в APK |
 | **Поиск** | APK / словарь / похожие ключи |
-| **Словарь** | заглушки JSON, pending, Google fill, merge pending |
+| **Словарь** | заглушки JSON, pending, merge pending |
 | **Лог** | stdout/stderr, `[prog]`, кнопка **Стоп** |
 
 **ПКМ по модулю:** папка, values-ru, заглушки. **Справка** — FAQ PyQt.

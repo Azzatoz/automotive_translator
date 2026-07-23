@@ -27,7 +27,7 @@
 - [x] Разбить `+page.svelte` (~12 строк) — `AppShell`, `AppTabPanels`, `AppEffects`, `EditorModalsHost`; сторы в паттерне `export const box = $state({...})` (`project`, `runtime`, `fill`, `apk`, `ui`, `vr`, `ph`, `align`, `search`, `conflicts`, `dictTab`)
 - [x] `npm run build` + `npm run tauri:build` (Linux: deb / rpm / AppImage)
 - [x] `npm run smoke` — check + build + bridge + бинарь (`scripts/build/tauri_smoke.sh`)
-- [x] E2E / smoke на проекте (`TAURI_SMOKE_PROJECT=... npm run smoke` — summary + google-modules)
+- [x] E2E / smoke на проекте (`TAURI_SMOKE_PROJECT=... npm run smoke` — summary)
 - [x] Portable Linux (`scripts/build/build_portable_linux.sh`)
 - [x] Portable Windows (`scripts/build/build_portable_windows.ps1`; инструкция [WINDOWS_BUILD.md](../WINDOWS_BUILD.md))
 - [ ] Коммит и merge `feature/tauri-gui` в `main`
@@ -61,7 +61,7 @@
 | Бейдж / статус модуля | [x] |
 | Поиск по имени | [x] |
 | Сортировка: имя / заглушки ↓ / конфликты ↓ | [x] |
-| Фильтр статуса (все / apk_only / placeholders / conflicts / google) | [x] |
+| Фильтр статуса (все / apk_only / placeholders / conflicts) | [x] |
 | Двойной клик: APK → decompile | [x] |
 | Двойной клик: `_src` → заглушки | [x] |
 | ПКМ: открыть папку | [x] |
@@ -70,7 +70,6 @@
 | ПКМ: перевести модуль (fill) | [x] `FillModuleModal` |
 | ПКМ: собрать APK / push | [x] build; push → вкладка «Действия» + package |
 | ПКМ: показать APK (apk_only) | [x] |
-| Google-модули для фильтра | [x] bridge `google-modules` |
 
 ---
 
@@ -98,7 +97,7 @@
 | Функция PyQt | Tauri |
 |--------------|-------|
 | Полный проход (layout inject → fill library-only → collect) | [x] |
-| Fill: library-only / ensure-dictionary / default / google+placeholders | [x] |
+| Fill: library-only / ensure-dictionary / fill-placeholders | [x] |
 | Fill: весь проект / выбранный модуль | [x] |
 | Fill: `--dry-run` | [x] |
 | Fill: auto-collect после fill | [x] |
@@ -229,10 +228,10 @@
 
 | Функция PyQt | Tauri |
 |--------------|-------|
-| Просмотр placeholders / pending / google | [x] |
+| Просмотр placeholders / pending | [x] |
 | merge pending (`merge_pending_library_ru.py`) | [x] |
 | Открыть JSON словаря в проводнике | [x] en / zh |
-| Открыть pending / google по треку | [x] pending en/zh |
+| Открыть pending по треку | [x] pending en/zh |
 | ПКМ: копировать source | [x] |
 
 ---
@@ -263,7 +262,6 @@
 | `search-apk`, `search-dictionary`, `similar-search` | [x] |
 | `dictionary-save`, `dictionary-list` | [x] |
 | `module-apk-info` | [x] |
-| `google-modules` | [x] |
 | `backup-module`, `dictionary-paths` | [x] |
 
 ---

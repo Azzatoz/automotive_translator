@@ -46,13 +46,13 @@ src/gui_pkg/
 | `panels/translate_panel.py` | Fill APK / словарь, 4 режима, область модулей |
 | `panels/layout_panel.py` | Хардкод в layout → strings |
 | `panels/apk_panel.py` | Распаковка, сборка, подпись, push APK |
-| `panels/dictionary_panel.py` | Заглушки, pending, отчёт Google |
+| `panels/dictionary_panel.py` | Заглушки, pending |
 | `panels/conflicts_panel.py` | Выбор варианта перевода, запись в APK |
 | `panels/module_sidebar.py` | Список `*_src` и `.apk`, фильтр, сортировка, PKM |
 | `dialogs/placeholders_dialog.py` | Редактор заглушек модуля |
 | `dialogs/values_ru_editor_dialog.py` | Редактор `values-ru` с исходником из `values-en` |
 | `dialogs/*_search_dialog.py` | Поиск в APK-строках и в словарях |
-| `logic/dictionary_data.py` | Загрузка словарей, pending, Google-отчёта |
+| `logic/dictionary_data.py` | Загрузка словарей, pending |
 | `logic/module_align.py` | Сверка APK ↔ словарь |
 | `scanner.py` | `discover_project_entries`: `*_src` + `.apk`, статистика |
 | `process.py` | Очередь `QProcess`, лог stdout/stderr, парсинг `[prog]` |
@@ -74,11 +74,11 @@ src/gui_pkg/
 
 | Файл                                  | Функция                                                                                                           |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `fill_values_ru_from_library.py`      | **Главный пайплайн:** словарь → `res/values-ru`; режимы `--library-only`, `--ensure-dictionary`, `--google-then-placeholders`, Google Translate |
+| `fill_values_ru_from_library.py`      | **Главный пайплайн:** словарь → `res/values-ru`; режимы `--library-only`, `--ensure-dictionary`, `--fill-placeholders` |
 | `apk_toolchain_cli.py`                | Распаковка / сборка / подпись / push APK (`decompile`, `build`, `push`, `status`)                                                                |
 | `setup_apk_tools.py`                  | Копирование apktool/apksigner/zipalign/ключей в `vendor/apktools`                                                                              |
 | `sort_translation_libraries.py`       | Сортировка JSON-словарей: переводы A–Z, заглушки `" "` в конце                                                                                 |
-| `run_fill_values_ru_from_library.sh`  | Интерактивный fill на Linux (+ установка `deep-translator`)                                                       |
+| `run_fill_values_ru_from_library.sh`  | Интерактивный fill на Linux                                                        |
 | `run_fill_values_ru_from_library.ps1` | То же для Windows                                                                                                 |
 | `run_fill_values_ru_from_library.cmd` | Обёртка для `.ps1`                                                                                                |
 
@@ -195,7 +195,6 @@ src/gui_pkg/
 | `translation_library_ru_*_missing.json`   | `collect`     |
 | `translation_library_ru_*_conflicts.json` | `collect`     |
 | `translation_library_audit.json`          | `audit`       |
-| `fill_values_ru_google_report.json`       | fill с Google |
 
 
 ---
@@ -216,7 +215,6 @@ src/gui_pkg/
 | Файл                 | Пакеты                                        |
 | -------------------- | --------------------------------------------- |
 | `gui.txt`            | PyQt6 — только для GUI                        |
-| `fill-values-ru.txt` | deep-translator — для fill с Google Translate |
 
 **Вне Python (для APK):** `java` (OpenJDK 11+) в PATH; `adb` — только для push на устройство. Инструменты apktool/apksigner — в `vendor/apktools/` (см. `scripts/setup_apk_tools.py`).
 

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Заполняет res/values-ru из res/values: сначала translation_library_ru.json,
-при отсутствии — Google Translate (deep-translator).
-
-В конце — отчёт со списком строк, переведённых через Google.
+Заполняет res/values-ru из res/values только по словарю translation_library_ru*.json;
+строки без перевода в словаре остаются как есть (или заглушкой в режимах --ensure-dictionary /
+--fill-placeholders) и отмечаются в отчёте как "не в словаре".
 
 Пример (один модуль):
   python3 scripts/fill_values_ru_from_library.py \\
@@ -12,10 +11,10 @@
 
 Все модули в Translated:
   python3 scripts/fill_values_ru_from_library.py \\
-    --root "/path/to/Translated" --source-lang zh-CN --delay 0.2
+    --root "/path/to/Translated" --source-lang zh-CN --library-only
 
 Только отчёт без записи XML:
-  python3 tools/fill_values_ru_from_library.py -m ... --dry-run
+  python3 scripts/fill_values_ru_from_library.py -m ... --dry-run
 """
 
 from __future__ import annotations
@@ -43,11 +42,13 @@ from source_resolve import (  # noqa: E402
     Track,
     any_variant_in_merged_map,
     canonical_source_text,
+    classify_track_for_text,
     collect_source_variants,
     elements_by_key,
     ensure_ru_from_track_maps,
     find_item_quantity,
     is_android_resource_reference,
+    is_apk_ru_done,
     is_placeholder_ru,
     is_real_translation,
     is_usable_library_ru,
@@ -60,6 +61,7 @@ from source_resolve import (  # noqa: E402
     looks_technical,
     skip_for_translation_library,
     apply_ru_to_track_maps,
+    write_resources_xml,
 )
 
 TRANSLATABLE_XML = ("strings.xml", "plurals.xml", "arrays.xml")
@@ -85,7 +87,7 @@ class SkipTranslation(Exception):
 
 
 class NotInLibrary(Exception):
-    """Строки нет в словаре и Google отключён (--library-only): не ошибка, а к сведению."""
+    """Строки нет в словаре: не ошибка, а к сведению."""
 
 
 def _library_can_apply(
@@ -117,8 +119,8 @@ def _resolve_fill_passes(
     args: argparse.Namespace,
 ) -> list[tuple[str, str, bool]]:
     """
-    Проходы fill: (source_lang, метка для лога, lang_filter только для Google).
-    Только словарь — один проход без фильтра. Словарь+Google — en, затем zh-CN.
+    Проходы fill: (source_lang, метка для лога, lang_filter).
+    Только словарь — один проход без фильтра, либо en/zh по очереди.
     """
     if args.ensure_dictionary:
         return []
@@ -146,7 +148,7 @@ def _default_library_for_source(source_lang: str) -> Path:
 
 
 def _copy_as_is(text: str) -> bool:
-    """Классы, ссылки @android:string, шаблоны — копировать без Google."""
+    """Классы, ссылки @android:string, шаблоны — копировать как есть."""
     s = text.strip()
     if not s:
         return True
@@ -169,7 +171,7 @@ def _apply_android_resource_passthrough(
     get_text: Callable[[ET.Element], str],
     dry_run: bool,
 ) -> bool:
-    """Копирует @android:string/… в values-ru без словаря и Google."""
+    """Копирует @android:string/… в values-ru без словаря."""
     ref = pick_android_resource_reference_from_elements(
         def_el=def_el,
         en_el=en_el,
@@ -244,7 +246,7 @@ def _apply_skip_passthrough(
 def _matches_source_lang(text: str, source_lang: str) -> bool:
     """
     True — строку из res/values можно переводить с выбранным --source-lang.
-    Иначе пропуск (не Google, не подстановка из словаря).
+    Иначе пропуск (без подстановки из словаря).
     """
     s = (text or "").strip()
     if not s:
@@ -284,7 +286,6 @@ def _assert_source_lang(text: str, source_lang: str, *, lang_filter: bool) -> No
 @dataclass
 class TranslateStats:
     library: int = 0
-    google: int = 0
     unchanged: int = 0
     not_in_library: int = 0
     lang_skipped: int = 0
@@ -297,7 +298,6 @@ class TranslateStats:
 @dataclass
 class SessionReport:
     stats: TranslateStats = field(default_factory=TranslateStats)
-    google_entries: list[dict[str, Any]] = field(default_factory=list)
     library_sample: list[dict[str, Any]] = field(default_factory=list)
 
     def record_library(
@@ -315,20 +315,6 @@ class SessionReport:
                 }
             )
 
-    def record_google(
-        self, *, module: str, resource_key: str, xml_file: str, source: str, ru: str
-    ) -> None:
-        self.stats.google += 1
-        self.google_entries.append(
-            {
-                "module": module,
-                "resource": resource_key,
-                "xml": xml_file,
-                "source": source,
-                "ru": ru,
-                "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            }
-        )
 
 
 def _load_string_maps(*paths: Path) -> dict[str, str]:
@@ -428,26 +414,23 @@ def make_translator(
     string_map: dict[str, str],
     *,
     source_lang: str,
-    target_lang: str,
-    allow_google: bool,
-    translate_delay: float,
     lang_filter: bool,
     values_en_first: bool,
     report: SessionReport,
     module_name: str,
     xml_file: str,
-    google_then_placeholders: bool = False,
+    fill_placeholders: bool = False,
     track_maps: dict[Track, dict[str, str]] | None = None,
     dirty_tracks: set[Track] | None = None,
     placeholder_ru: str = PLACEHOLDER_RU,
 ) -> Callable[[str, str], str]:
-    """translate_fn(text, resource_key) -> ru text; бросает при ошибке Google."""
+    """translate_fn(text, resource_key) -> ru text; поднимает NotInLibrary, если нет в словаре."""
 
     def _placeholder_fallback(
         variants: list[SourceVariant],
     ) -> str:
-        if not google_then_placeholders or track_maps is None:
-            raise RuntimeError("нет в библиотеке и Google недоступен")
+        if not fill_placeholders or track_maps is None:
+            raise RuntimeError("нет в библиотеке")
         ru_val, dirty, from_lib = ensure_ru_from_track_maps(
             track_maps,
             variants,
@@ -492,7 +475,8 @@ def make_translator(
 
         if src in string_map:
             ru = string_map[src]
-            if is_usable_library_ru(src, ru):
+            track = classify_track_for_text(src)
+            if is_usable_library_ru(src, ru, track=track):
                 report.record_library(
                     module=module_name,
                     resource_key=resource_key,
@@ -502,35 +486,9 @@ def make_translator(
                 )
                 return ru
 
-        if not allow_google:
-            if google_then_placeholders:
-                return _placeholder_fallback(vlist)
-            raise NotInLibrary("нет в библиотеке и Google отключён (--library-only)")
-
-        print(
-            f"  [Google] {module_name} {resource_key}",
-            flush=True,
-        )
-        try:
-            ru = fvr._translate_with_google(src, source_lang, target_lang)
-        except Exception as exc:
-            if google_then_placeholders:
-                print(
-                    f"  [заглушка] {module_name} {resource_key}: Google — {exc}",
-                    flush=True,
-                )
-                return _placeholder_fallback(vlist)
-            raise
-        report.record_google(
-            module=module_name,
-            resource_key=resource_key,
-            xml_file=xml_file,
-            source=src,
-            ru=ru,
-        )
-        if translate_delay > 0:
-            time.sleep(translate_delay)
-        return ru
+        if fill_placeholders:
+            return _placeholder_fallback(vlist)
+        raise NotInLibrary("нет в библиотеке")
 
     return translate
 
@@ -578,6 +536,11 @@ def _queue_translation(
         return ru is not None and is_real_translation(src, ru)
     if is_placeholder_ru(ru_text):
         return True
+    # Техстроки / намеренный copy-as-is уже «готовы» — не считать «ожидают перевода»
+    if skip_existing and src and ru_text is not None:
+        track = classify_track_for_text(src)
+        if is_apk_ru_done(src, ru_text, track=track):
+            return False
     return not fvr._should_skip_filled_ru(skip_existing, ru_text, source_text)
 
 
@@ -985,7 +948,7 @@ def _fill_one_xml_ensure(
     placeholder_ru: str,
     report: SessionReport,
 ) -> tuple[ET.Element | None, Path | None]:
-    """Словарь en/zh + заглушка PLACEHOLDER_RU; Google не вызывается."""
+    """Словарь en/zh + заглушка PLACEHOLDER_RU."""
     values_default = module_dir / "res" / "values" / xml_name
     values_ru_path = module_dir / "res" / "values-ru" / xml_name
     if not values_default.is_file():
@@ -1291,11 +1254,12 @@ def fill_module_ensure_dictionary(
 
     if not dry_run:
         for _xml, (merged_root, ru_path) in merged_by_xml.items():
-            ET.indent(merged_root, space="    ")
-            ru_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(ru_path, "wb") as f:
-                f.write('<?xml version="1.0" encoding="utf-8"?>\n'.encode("utf-8"))
-            ET.ElementTree(merged_root).write(ru_path, encoding="utf-8", xml_declaration=False)
+            try:
+                write_resources_xml(ru_path, merged_root, validate=True)
+            except ValueError as e:
+                print(f"[err] {e}", file=sys.stderr, flush=True)
+                report.stats.errors += 1
+                continue
             print(f"[save] {ru_path}", flush=True)
 
         for track in sorted(dirty_tracks):
@@ -1310,8 +1274,7 @@ def fill_module_ensure_dictionary(
     else:
         print(
             f"[done] {module_dir.name}: новых заглушек {reg_n}, "
-            f"в словарь из APK {sync_n}, в APK из словаря {app_n} "
-            f"(Google не использовался)",
+            f"в словарь из APK {sync_n}, в APK из словаря {app_n}",
             flush=True,
         )
 
@@ -1321,19 +1284,16 @@ def fill_module(
     *,
     string_map: dict[str, str],
     source_lang: str,
-    target_lang: str,
     tools_dir: Path,
     report: SessionReport,
     resume: bool,
     skip_existing: bool,
     save_every: int,
-    translate_delay: float,
-    library_only: bool,
     library_overwrite: bool,
     lang_filter: bool,
     dry_run: bool,
     xml_files: tuple[str, ...],
-    google_then_placeholders: bool = False,
+    fill_placeholders: bool = False,
     track_maps: dict[Track, dict[str, str]] | None = None,
     library_paths: dict[Track, Path] | None = None,
     placeholder_ru: str = PLACEHOLDER_RU,
@@ -1342,28 +1302,7 @@ def fill_module(
     cp_path = _checkpoint_path(module_dir, tools_dir)
     done_keys: set[str] = _load_checkpoint(cp_path) if resume else set()
     stats_lib0 = report.stats.library
-    stats_google0 = report.stats.google
     lang_skipped0 = report.stats.lang_skipped
-    if library_overwrite:
-        library_only = True
-    allow_google = not library_only and fvr.GoogleTranslator is not None
-
-    if not library_only and fvr.GoogleTranslator is None and not google_then_placeholders:
-        print(
-            "Ошибка: нужен deep-translator для fallback.\n"
-            "  pip install deep-translator\n"
-            "  или bash scripts/run_fill_values_ru_from_library.sh (из корня репозитория)\n"
-            "  или --library-only",
-            file=sys.stderr,
-        )
-        return 1
-
-    if google_then_placeholders and fvr.GoogleTranslator is None:
-        print(
-            "[warn] deep-translator недоступен — режим «Google + заглушки» "
-            "будет использовать только словарь и заглушки",
-            flush=True,
-        )
 
     merged_by_xml: dict[str, tuple[ET.Element, Path]] = {}
     total_errors = 0
@@ -1374,15 +1313,17 @@ def fill_module(
     )
 
     def flush_all() -> None:
-        nonlocal changed_since_save
+        nonlocal changed_since_save, total_errors
         for _xml, (merged_root, ru_path) in merged_by_xml.items():
             if dry_run:
                 continue
-            ET.indent(merged_root, space="    ")
-            ru_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(ru_path, "wb") as f:
-                f.write('<?xml version="1.0" encoding="utf-8"?>\n'.encode("utf-8"))
-            ET.ElementTree(merged_root).write(ru_path, encoding="utf-8", xml_declaration=False)
+            try:
+                write_resources_xml(ru_path, merged_root, validate=True)
+            except ValueError as e:
+                print(f"[err] {e}", file=sys.stderr, flush=True)
+                report.stats.errors += 1
+                total_errors += 1
+                continue
             print(f"[save] {ru_path}")
         if not dry_run and merged_by_xml:
             _save_checkpoint(
@@ -1396,15 +1337,12 @@ def fill_module(
         tr = make_translator(
             string_map,
             source_lang=source_lang,
-            target_lang=target_lang,
-            allow_google=allow_google,
-            translate_delay=translate_delay,
             lang_filter=lang_filter,
             values_en_first=values_en_first,
             report=report,
             module_name=module_dir.name,
             xml_file=xml_name,
-            google_then_placeholders=google_then_placeholders,
+            fill_placeholders=fill_placeholders,
             track_maps=track_maps,
             dirty_tracks=dirty_tracks,
             placeholder_ru=placeholder_ru,
@@ -1438,7 +1376,7 @@ def fill_module(
         flush_all()
 
     if (
-        google_then_placeholders
+        fill_placeholders
         and dirty_tracks
         and library_paths
         and not dry_run
@@ -1449,14 +1387,13 @@ def fill_module(
             save_track_map(library_paths[track], track, track_maps[track])
             print(f"[save] словарь [{track}] {library_paths[track]}", flush=True)
 
-    module_work = (report.stats.library - stats_lib0) + (report.stats.google - stats_google0)
+    module_work = report.stats.library - stats_lib0
     lang_skip_n = report.stats.lang_skipped - lang_skipped0
     if module_work == 0 and lang_skip_n == 0:
         print(f"[ok] нечего переводить в {module_dir.name}")
     else:
         print(
-            f"[done] {module_dir.name}: библиотека {report.stats.library - stats_lib0}, "
-            f"Google {report.stats.google - stats_google0}"
+            f"[done] {module_dir.name}: библиотека {report.stats.library - stats_lib0}"
             + (f", другой язык (пропуск): {lang_skip_n}" if lang_skip_n else "")
         )
         _hint_lang_skips(
@@ -1475,7 +1412,6 @@ def write_report(path: Path, report: SessionReport, *, meta: dict[str, Any]) -> 
         "schema_version": 1,
         "summary": {
             "library": report.stats.library,
-            "google": report.stats.google,
             "unchanged_skipped": report.stats.unchanged,
             "not_in_library": report.stats.not_in_library,
             "lang_skipped": report.stats.lang_skipped,
@@ -1484,7 +1420,6 @@ def write_report(path: Path, report: SessionReport, *, meta: dict[str, Any]) -> 
             "synced_to_dictionary": report.stats.synced_to_dictionary,
             "errors": report.stats.errors,
         },
-        "google_translations": report.google_entries,
         "library_sample": report.library_sample,
         "meta": meta,
     }
@@ -1501,14 +1436,11 @@ def _print_run_mode_banner(args: argparse.Namespace) -> None:
     чтобы не гадать по разрозненным [info]-строкам ниже."""
     if args.ensure_dictionary:
         mode = "Словарь + создать заглушки (--ensure-dictionary)"
-    elif args.google_then_placeholders:
-        mode = "Словарь + Google + заглушки (--google-then-placeholders)"
-    elif args.library_only or args.library_overwrite:
-        mode = "Только словарь (--library-only)"
+    elif args.fill_placeholders:
+        mode = "Словарь + заглушки для пропусков (--fill-placeholders)"
     else:
-        mode = "Словарь + Google (обычный)"
+        mode = "Только словарь"
 
-    google_on = not (args.library_only or args.ensure_dictionary)
     # Чекбокс "не трогать готовые строки" (--no-overwrite): снят → перезаписывать
     # несовпадения со словарём тоже, не только пустые заглушки. Работает одинаково
     # во всех режимах (--ensure-dictionary через overwrite_apk, остальные — через
@@ -1517,8 +1449,7 @@ def _print_run_mode_banner(args: argparse.Namespace) -> None:
 
     print(f"[режим] {mode}", flush=True)
     print(
-        "[режим] Google=" + _on_off(google_on)
-        + " | трогать_готовые_строки=" + _on_off(overwrite_ready)
+        "[режим] трогать_готовые_строки=" + _on_off(overwrite_ready)
         + " | dry_run=" + _on_off(args.dry_run)
         + " | strings_only=" + _on_off(args.strings_only),
         flush=True,
@@ -1533,7 +1464,7 @@ def _print_run_mode_banner(args: argparse.Namespace) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="values-ru: библиотека → Google; отчёт по строкам Google"
+        description="values-ru: заполнение из словаря; отчёт по строкам без перевода в словаре"
     )
     ap.add_argument("-m", "--module", action="append", dest="modules", help="Каталог модуля")
     ap.add_argument("--root", type=Path, default=None, help="Модуль (res/values) или родитель с *_src")
@@ -1556,8 +1487,6 @@ def main() -> int:
         help="Доп. JSON со string_map (напр. translate_functions.json)",
     )
     ap.add_argument("--source-lang", default="zh-CN")
-    ap.add_argument("--target-lang", default="ru")
-    ap.add_argument("--delay", type=float, default=0.2, help="Пауза после каждой строки Google")
     ap.add_argument("--save-every", type=int, default=25, help="(зарезервировано)")
     ap.add_argument(
         "--no-skip-existing",
@@ -1568,36 +1497,33 @@ def main() -> int:
     ap.add_argument(
         "--library-only",
         action="store_true",
-        help="Только библиотека, без Google",
+        help="Только библиотека (единственный режим перевода)",
     )
     ap.add_argument(
         "--library-overwrite",
         action="store_true",
-        help="Перезаписать values-ru только там, где исходник есть в string_map; без Google",
+        help="Перезаписать values-ru только там, где исходник есть в string_map",
     )
     ap.add_argument(
         "--no-lang-filter",
         action="store_true",
-        help="Один проход Google без фильтра по письменности (устаревший режим)",
+        help="Один проход без фильтра по письменности (устаревший режим)",
     )
     ap.add_argument(
         "--single-pass",
         action="store_true",
-        help="Один проход с --source-lang (по умолчанию: en, затем zh-CN для Google)",
+        help="Один проход с --source-lang (по умолчанию: en, затем zh-CN)",
     )
     ap.add_argument(
         "--ensure-dictionary",
         action="store_true",
-        help=(
-            "Два словаря (en/zh): дописать пропуски заглушкой, обновить values-ru; "
-            "Google не вызывается"
-        ),
+        help="Два словаря (en/zh): дописать пропуски заглушкой, обновить values-ru",
     )
     ap.add_argument(
-        "--google-then-placeholders",
+        "--fill-placeholders",
         action="store_true",
         help=(
-            "Словарь en+zh, затем Google; для оставшихся пропусков — заглушка в словарь "
+            "Словарь en+zh; для оставшихся пропусков — заглушка в словарь "
             "и values-ru (без ошибки)"
         ),
     )
@@ -1618,7 +1544,7 @@ def main() -> int:
     ap.add_argument(
         "--report-output",
         type=Path,
-        default=TOOLS_ROOT / "reports" / "fill_values_ru_google_report.json",
+        default=TOOLS_ROOT / "reports" / "fill_values_ru_report.json",
     )
     ap.add_argument(
         "--strings-only",
@@ -1631,8 +1557,8 @@ def main() -> int:
     if args.ensure_dictionary:
         args.library_only = True
     _print_run_mode_banner(args)
-    if args.google_then_placeholders and args.ensure_dictionary:
-        print("Нельзя совмещать --ensure-dictionary и --google-then-placeholders", file=sys.stderr)
+    if args.fill_placeholders and args.ensure_dictionary:
+        print("Нельзя совмещать --ensure-dictionary и --fill-placeholders", file=sys.stderr)
         return 2
 
     primary_lib = (
@@ -1661,7 +1587,7 @@ def main() -> int:
             flush=True,
         )
         string_map = {}
-    elif args.google_then_placeholders:
+    elif args.fill_placeholders:
         tools_dir = args.tools_dir.resolve()
         library_paths = {
             "en": library_path_for_track(tools_dir, "en"),
@@ -1677,7 +1603,7 @@ def main() -> int:
             print(f"Пустая библиотека: {both_libs + lib_paths}", file=sys.stderr)
             return 1
         print(
-            f"[info] --google-then-placeholders: словарь {len(string_map)} записей, "
+            f"[info] --fill-placeholders: словарь {len(string_map)} записей, "
             f"заглушка={args.placeholder_ru!r}",
             flush=True,
         )
@@ -1732,7 +1658,7 @@ def main() -> int:
         else:
             print(
                 "[info] --ensure-dictionary: перезапись values-ru из словаря; "
-                "готовый ru в APK → перезапись словаря; Google отключён",
+                "готовый ru в APK → перезапись словаря",
                 flush=True,
             )
         print(
@@ -1745,16 +1671,15 @@ def main() -> int:
     fill_passes = _resolve_fill_passes(args)
     if args.ensure_dictionary:
         pass
-    elif args.google_then_placeholders:
+    elif args.fill_placeholders:
         print(
-            "[info] режим «словарь + Google + заглушки»: два прохода en/zh; "
-            "пропуски после Google → заглушка в словарь и APK",
+            "[info] режим «словарь + заглушки»: два прохода en/zh; "
+            "пропуски → заглушка в словарь и APK",
             flush=True,
         )
     elif len(fill_passes) > 1:
         print(
-            "[info] режим «словарь + Google»: два прохода — сначала en, затем zh-CN; "
-            "словарь en+zh на каждом проходе",
+            "[info] режим «словарь»: два прохода — сначала en, затем zh-CN",
             flush=True,
         )
     elif fill_passes and not fill_passes[0][2]:
@@ -1764,14 +1689,10 @@ def main() -> int:
         )
     elif lang_filter and len(fill_passes) == 1:
         print(
-            f"[info] один проход Google: --source-lang {fill_passes[0][0]}",
+            f"[info] один проход: --source-lang {fill_passes[0][0]}",
             flush=True,
         )
-    print(
-        f"[info] модулей: {len(modules)}; пауза после Google: {args.delay}s "
-        "(строки из библиотеки — без паузы)",
-        flush=True,
-    )
+    print(f"[info] модулей: {len(modules)}", flush=True)
 
     _prog(phase="start", modules=[m.name for m in modules], total=len(modules))
 
@@ -1801,12 +1722,11 @@ def main() -> int:
         module_dirty: set[Track] = set()
         for pass_source_lang, pass_label, pass_lang_filter in fill_passes:
             if pass_label:
-                print(f"[info] проход Google: {pass_label}", flush=True)
+                print(f"[info] проход: {pass_label}", flush=True)
             r = fill_module(
                 mod,
                 string_map=string_map,
                 source_lang=pass_source_lang,
-                target_lang=args.target_lang,
                 tools_dir=args.tools_dir.resolve(),
                 report=report,
                 resume=not args.no_resume,
@@ -1815,17 +1735,15 @@ def main() -> int:
                 # --no-skip-existing остаётся отдельным CLI-эскейпхэтчем поверх чекбокса.
                 skip_existing=args.no_overwrite and not args.no_skip_existing,
                 save_every=max(1, args.save_every),
-                translate_delay=max(0.0, args.delay),
-                library_only=args.library_only,
                 library_overwrite=args.library_overwrite,
                 lang_filter=pass_lang_filter,
                 dry_run=args.dry_run,
                 xml_files=xml_files,
-                google_then_placeholders=args.google_then_placeholders,
-                track_maps=track_maps if args.google_then_placeholders else None,
-                library_paths=library_paths if args.google_then_placeholders else None,
+                fill_placeholders=args.fill_placeholders,
+                track_maps=track_maps if args.fill_placeholders else None,
+                library_paths=library_paths if args.fill_placeholders else None,
                 placeholder_ru=args.placeholder_ru,
-                dirty_tracks=module_dirty if args.google_then_placeholders else None,
+                dirty_tracks=module_dirty if args.fill_placeholders else None,
             )
             rc = max(rc, r)
         _prog(phase="module_done", module=mod.name)
@@ -1851,16 +1769,14 @@ def main() -> int:
     s = report.stats
     print(
         f"[report] {args.report_output}\n"
-        f"  библиотека: {s.library}, Google: {s.google}, "
+        f"  библиотека: {s.library}, "
         f"пропущено (уже ок): {s.unchanged}, другой язык: {s.lang_skipped}, "
         f"заглушек в словарь: {s.registered_placeholder}, APK→словарь: {s.synced_to_dictionary}, "
         f"словарь→APK: {s.applied_from_library}, "
         f"ожидают перевода (нет ключа/заглушка): {s.not_in_library}, ошибок: {s.errors}"
     )
-    if report.google_entries:
-        print(f"  строк через Google: {len(report.google_entries)} (полный список в отчёте)")
 
-    _prog(phase="done", stats=report.stats.__dict__, google_count=len(report.google_entries), report=str(args.report_output))
+    _prog(phase="done", stats=report.stats.__dict__, report=str(args.report_output))
     return rc
 
 

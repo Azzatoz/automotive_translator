@@ -38,7 +38,6 @@
     getFilteredModules,
     pickFolder,
     project,
-    refreshGoogleModules,
     refreshProject,
     selectModule,
     setFilter,
@@ -98,9 +97,6 @@
       onClearChecked={clearCheckedModules}
       onDoubleClick={onModuleDoubleClick}
       onContextMenu={showModuleContextMenu}
-      onStatusFilterChange={() => {
-        if (project.moduleStatusFilter === "google") void refreshGoogleModules();
-      }}
     />
 
     <section class="content">

@@ -29,15 +29,13 @@ export type RootPreset = {
 export type FillMode =
   | "library-only"
   | "ensure-dictionary"
-  | "default"
-  | "google-then-placeholders";
+  | "fill-placeholders";
 
 /** Режимы диалога «Перевести модуль» (как fill_module_dialog.py). */
 export type FillModuleMode =
-  | "normal"
   | "library_only"
   | "library_placeholders"
-  | "google_placeholders";
+  | "fill_placeholders";
 
 export type FillModuleOptions = {
   mode: FillModuleMode;

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { loadGoogleModuleNames, loadPresets, loadSummary, resolvePythonProgram } from "../commands";
+import { loadPresets, loadSummary, resolvePythonProgram } from "../commands";
 import { APK_PK8_KEY, APK_X509_KEY, PROJECT_KEY, RECENTS_KEY } from "../storage-keys";
 import type { ModuleRow, ProjectSummary, RootPreset } from "../types";
 import { appendLog, setStatusText } from "./runtime.svelte";
@@ -17,8 +17,7 @@ export const project = $state({
   filter: "",
   filterDebounced: "",
   moduleSort: "name" as "name" | "placeholders" | "conflicts",
-  moduleStatusFilter: "all" as "all" | "apk_only" | "placeholders" | "conflicts" | "google",
-  googleModuleNames: new Set<string>(),
+  moduleStatusFilter: "all" as "all" | "apk_only" | "placeholders" | "conflicts",
   toolchainOk: null as boolean | null,
   dragOver: false,
   customPk8: "",
@@ -78,7 +77,6 @@ export function getFilteredModules(): ModuleRow[] {
     if (project.moduleStatusFilter === "conflicts") {
       return Number(m.stats?.conflicts ?? 0) > 0;
     }
-    if (project.moduleStatusFilter === "google") return project.googleModuleNames.has(m.name);
     return true;
   });
 }
@@ -101,7 +99,7 @@ export function setModuleSort(value: "name" | "placeholders" | "conflicts") {
 }
 
 export function setModuleStatusFilter(
-  value: "all" | "apk_only" | "placeholders" | "conflicts" | "google",
+  value: "all" | "apk_only" | "placeholders" | "conflicts",
 ) {
   project.moduleStatusFilter = value;
 }
@@ -174,15 +172,6 @@ export function setCustomSigningKey(kind: "pk8" | "x509", path: string) {
   persistCustomKeys(project.customPk8, project.customX509);
 }
 
-export async function refreshGoogleModules() {
-  try {
-    const data = await loadGoogleModuleNames();
-    project.googleModuleNames = new Set(data.modules ?? []);
-  } catch {
-    project.googleModuleNames = new Set();
-  }
-}
-
 export async function refreshProject() {
   if (!project.projectRoot) return;
   setStatusText("Сканирование…");
@@ -197,7 +186,6 @@ export async function refreshProject() {
     setStatusText(
       `${project.modules.length} модулей · ${project.summary?.progress_pct ?? 0}%`,
     );
-    if (project.moduleStatusFilter === "google") await refreshGoogleModules();
   } catch (e) {
     appendLog(String(e), "stderr");
     setStatusText("Ошибка сканирования");

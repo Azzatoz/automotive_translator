@@ -85,10 +85,6 @@ if ! command -v python3 >/dev/null; then
   echo "Нужен python3. Установите: sudo apt install python3 python3-pip" >&2
   exit 1
 fi
-if ! python3 -c "import deep_translator" 2>/dev/null; then
-  echo "Установка Python-зависимостей…"
-  python3 -m pip install --user -r "\$DIR/core/requirements/tauri.txt"
-fi
 $LAUNCHER
 EOF
 chmod +x "$OUT/run.sh"

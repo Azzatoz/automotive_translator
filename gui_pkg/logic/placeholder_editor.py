@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -19,19 +18,29 @@ from source_resolve import (  # noqa: E402
     collect_source_variants,
     elements_by_key,
     find_item_quantity,
+    is_apk_ru_done,
     is_placeholder_ru,
     is_usable_library_ru,
     load_locale_roots,
     lookup_library_ru_for_apply,
     module_values_en_coverage,
     apply_ru_to_track_maps,
+    write_resources_xml,
 )
 
 Track = Literal["en", "zh"]
 
 
-def is_untranslated_ru(ru: str | None) -> bool:
-    return ru is None or is_placeholder_ru(ru)
+def is_untranslated_ru(
+    ru: str | None,
+    source: str | None = None,
+    *,
+    track: Track | None = None,
+) -> bool:
+    """True — в values-ru ещё нет готового перевода (заглушка или копия исходника)."""
+    if source is None:
+        return ru is None or is_placeholder_ru(ru)
+    return not is_apk_ru_done(source, ru, track=track)
 
 
 @dataclass
@@ -62,19 +71,7 @@ def _plural_get_text(el: ET.Element, quantity: str) -> str:
 
 
 def _write_resources_xml(path: Path, root: ET.Element) -> None:
-    ET.indent(root, space="    ")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "wb") as f:
-        f.write(b'<?xml version="1.0" encoding="utf-8"?>\n')
-        ET.ElementTree(root).write(f, encoding="utf-8", xml_declaration=False)
-        f.flush()
-    tmp.replace(path)
-    try:
-        with open(path, "rb") as f:
-            os.fsync(f.fileno())
-    except OSError:
-        pass
+    write_resources_xml(path, root, validate=True)
 
 
 def _iter_module_translatable_rows(
@@ -123,11 +120,13 @@ def _iter_module_translatable_rows(
                     continue
                 total += 1
                 ru_text = (ru_el.text or "") if ru_el is not None else ""
-                if not is_untranslated_ru(ru_text):
+                canon = canonical_variant(variants, values_en_first=values_en_first)
+                src = canon.text if canon else ""
+                track = canon.track if canon else "zh"
+                if not is_untranslated_ru(ru_text, src, track=track):
                     translated += 1
                     if placeholders_only:
                         continue
-                canon = canonical_variant(variants, values_en_first=values_en_first)
                 rows.append(
                     PlaceholderRow(
                         row_id=f"{xml_name}::string/{name}",
@@ -136,8 +135,8 @@ def _iter_module_translatable_rows(
                         tag="string",
                         name=name,
                         sub_key=None,
-                        source=canon.text if canon else "",
-                        track=canon.track if canon else "zh",
+                        source=src,
+                        track=track,
                         ru=ru_text,
                         variants=variants,
                     )
@@ -163,11 +162,13 @@ def _iter_module_translatable_rows(
                     total += 1
                     ru_item = find_item_quantity(ru_el, q) if ru_el is not None else None
                     ru_text = (ru_item.text or "") if ru_item is not None else ""
-                    if not is_untranslated_ru(ru_text):
+                    canon = canonical_variant(variants, values_en_first=values_en_first)
+                    src = canon.text if canon else ""
+                    track = canon.track if canon else "zh"
+                    if not is_untranslated_ru(ru_text, src, track=track):
                         translated += 1
                         if placeholders_only:
                             continue
-                    canon = canonical_variant(variants, values_en_first=values_en_first)
                     rows.append(
                         PlaceholderRow(
                             row_id=f"{xml_name}::plurals/{name}#q={q}",
@@ -176,8 +177,8 @@ def _iter_module_translatable_rows(
                             tag="plurals",
                             name=name,
                             sub_key=q,
-                            source=canon.text if canon else "",
-                            track=canon.track if canon else "zh",
+                            source=src,
+                            track=track,
                             ru=ru_text,
                             variants=variants,
                         )
@@ -202,11 +203,13 @@ def _iter_module_translatable_rows(
                         continue
                     total += 1
                     ru_text = ru_items[idx].text or "" if idx < len(ru_items) else ""
-                    if not is_untranslated_ru(ru_text):
+                    canon = canonical_variant(variants, values_en_first=values_en_first)
+                    src = canon.text if canon else ""
+                    track = canon.track if canon else "zh"
+                    if not is_untranslated_ru(ru_text, src, track=track):
                         translated += 1
                         if placeholders_only:
                             continue
-                    canon = canonical_variant(variants, values_en_first=values_en_first)
                     rows.append(
                         PlaceholderRow(
                             row_id=f"{xml_name}::array/{name}#[{idx}]",
@@ -215,8 +218,8 @@ def _iter_module_translatable_rows(
                             tag="string-array",
                             name=name,
                             sub_key=str(idx),
-                            source=canon.text if canon else "",
-                            track=canon.track if canon else "zh",
+                            source=src,
+                            track=track,
                             ru=ru_text,
                             variants=variants,
                         )
@@ -241,8 +244,8 @@ def collect_all_module_rows(module_path: Path) -> list[PlaceholderRow]:
 def row_accepts_ru(row: PlaceholderRow, ru: str | None) -> bool:
     """Можно ли записать ru для строки (проверка по всем вариантам исходника)."""
     if not row.variants:
-        return is_usable_library_ru(row.source, ru)
-    return any(is_usable_library_ru(v.text, ru) for v in row.variants)
+        return is_usable_library_ru(row.source, ru, track=row.track)
+    return any(is_usable_library_ru(v.text, ru, track=v.track) for v in row.variants)
 
 
 def prefill_placeholders_from_library(
@@ -266,7 +269,7 @@ def prefill_placeholders_from_library(
         )
         if ru:
             row.library_ru = ru
-            if is_untranslated_ru(row.ru) and row_accepts_ru(row, ru):
+            if is_untranslated_ru(row.ru, row.source, track=row.track) and row_accepts_ru(row, ru):
                 found += 1
     return found
 
@@ -275,7 +278,7 @@ def library_placeholder_updates(rows: list[PlaceholderRow]) -> dict[str, str]:
     """Готовые пары row_id → ru из словаря (только где APK ещё с заглушкой)."""
     out: dict[str, str] = {}
     for row in rows:
-        if not row.library_ru or not is_untranslated_ru(row.ru):
+        if not row.library_ru or not is_untranslated_ru(row.ru, row.source, track=row.track):
             continue
         if row_accepts_ru(row, row.library_ru):
             out[row.row_id] = row.library_ru.strip()

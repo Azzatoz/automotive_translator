@@ -167,18 +167,17 @@ def dispatch_argv(argv: list[str]) -> tuple[dict[str, Any], int]:
     ss = sub.add_parser("similar-search", help="Похожие ключи в словаре")
     ss.add_argument("--query", type=str, required=True)
     ss.add_argument("--track", type=str, default="en", choices=("en", "zh-CN"))
-    dl = sub.add_parser("dictionary-list", help="Заглушки / pending / Google в словаре")
+    dl = sub.add_parser("dictionary-list", help="Заглушки / pending в словаре")
     dl.add_argument(
         "--kind",
         type=str,
         required=True,
-        choices=("placeholders", "pending", "google"),
+        choices=("placeholders", "pending"),
     )
     mai = sub.add_parser("module-apk-info", help="package + signed APK модуля")
     mai.add_argument("--module", type=Path, required=True)
     sub.add_parser("faq", help="HTML справки из gui_pkg/faq.py")
     sub.add_parser("init-conflicts-plan", help="Шаги init conflicts для существующих reports/")
-    sub.add_parser("google-modules", help="Имена модулей из Google-fill отчёта")
 
     args = ap.parse_args(argv)
     payload, code = _run_parsed(args)

@@ -22,12 +22,12 @@ from PyQt6.QtWidgets import (
 from gui_pkg.config import SCRIPTS_DIR
 from gui_pkg.scanner import ModuleInfo
 
-FillMode = Literal["normal", "library_only", "library_placeholders", "google_placeholders"]
+FillMode = Literal["library_only", "library_placeholders", "fill_placeholders"]
 
 
 @dataclass
 class FillModuleOptions:
-    mode: FillMode = "normal"
+    mode: FillMode = "library_only"
     no_overwrite: bool = True
     dry_run: bool = False
     strings_only: bool = False
@@ -40,12 +40,11 @@ class FillModuleOptions:
         if not isinstance(panel, TranslatePanel):
             return cls()
         mode_map = {
-            0: "normal",
-            1: "library_only",
-            2: "library_placeholders",
-            3: "google_placeholders",
+            0: "library_only",
+            1: "library_placeholders",
+            2: "fill_placeholders",
         }
-        mode = mode_map.get(panel._mode_group.checkedId(), "normal")
+        mode = mode_map.get(panel._mode_group.checkedId(), "library_only")
         return cls(
             mode=mode,
             no_overwrite=panel._chk_no_overwrite.isChecked(),
@@ -61,8 +60,8 @@ def build_fill_module_args(module_path: Path, opts: FillModuleOptions) -> list[s
         args.append("--library-only")
     elif opts.mode == "library_placeholders":
         args.append("--ensure-dictionary")
-    elif opts.mode == "google_placeholders":
-        args.append("--google-then-placeholders")
+    elif opts.mode == "fill_placeholders":
+        args.append("--fill-placeholders")
     args.extend(["-m", str(module_path)])
     if opts.no_overwrite:
         args.append("--no-overwrite")
@@ -105,16 +104,14 @@ class FillModuleDialog(QDialog):
         mode_group_box = QGroupBox("Режим")
         mode_layout = QVBoxLayout(mode_group_box)
         self._mode_group = QButtonGroup(self)
-        self._rb_normal = QRadioButton("Словарь + Google")
         self._rb_library_only = QRadioButton("Только словарь")
         self._rb_library_placeholders = QRadioButton("Словарь + создать заглушки")
-        self._rb_google_placeholders = QRadioButton("Словарь + Google + заглушки")
+        self._rb_fill_placeholders = QRadioButton("Словарь + заглушки в APK")
         for i, rb in enumerate(
             (
-                self._rb_normal,
                 self._rb_library_only,
                 self._rb_library_placeholders,
-                self._rb_google_placeholders,
+                self._rb_fill_placeholders,
             )
         ):
             self._mode_group.addButton(rb, i)
@@ -163,13 +160,12 @@ class FillModuleDialog(QDialog):
     def _apply_defaults(self) -> None:
         d = self._defaults
         mode_buttons = {
-            "normal": self._rb_normal,
             "library_only": self._rb_library_only,
             "library_placeholders": self._rb_library_placeholders,
-            "google_placeholders": self._rb_google_placeholders,
+            "fill_placeholders": self._rb_fill_placeholders,
             "ensure_dictionary": self._rb_library_placeholders,
         }
-        mode_buttons.get(d.mode, self._rb_normal).setChecked(True)
+        mode_buttons.get(d.mode, self._rb_library_only).setChecked(True)
         self._chk_no_overwrite.setChecked(d.no_overwrite)
         self._chk_dry_run.setChecked(d.dry_run)
         self._chk_strings_only.setChecked(d.strings_only)
@@ -181,28 +177,23 @@ class FillModuleDialog(QDialog):
         mode_id = self._mode_group.checkedId()
         hints = {
             0: (
-                "Словарь en+zh, затем Google: сначала проход en→ru, потом zh→ru "
-                "(нужен интернет)."
+                "Подставляет в APK только то, что уже есть в словарях. "
+                "Пропуски — ошибка."
             ),
             1: (
-                "Подставляет в APK только то, что уже есть в словарях. "
-                "Пропуски — ошибка. Google не вызывается."
+                "Словарь в APK; для пропусков — заглушка « » в словарь и values-ru."
             ),
             2: (
-                "Словарь в APK; для пропусков — заглушка « » в словарь и values-ru. "
-                "Google не вызывается."
-            ),
-            3: (
-                "Словарь en+zh, затем Google (en, потом zh); если Google не помог — "
-                "заглушка « » в словарь и values-ru (без ошибки)."
+                "Словарь в APK; оставшиеся пропуски — заглушка « » только в values-ru "
+                "(без ошибки)."
             ),
         }
         self._mode_hint.setText(hints.get(mode_id, ""))
 
     def options(self) -> FillModuleOptions:
-        mode_map = {0: "normal", 1: "library_only", 2: "library_placeholders", 3: "google_placeholders"}
+        mode_map = {0: "library_only", 1: "library_placeholders", 2: "fill_placeholders"}
         return FillModuleOptions(
-            mode=mode_map.get(self._mode_group.checkedId(), "normal"),
+            mode=mode_map.get(self._mode_group.checkedId(), "library_only"),
             no_overwrite=self._chk_no_overwrite.isChecked(),
             dry_run=self._chk_dry_run.isChecked(),
             strings_only=self._chk_strings_only.isChecked(),

@@ -60,7 +60,6 @@ class ModuleSidebar(QWidget):
         self._checked: set[str] = set()
         self._sort_mode = "name"
         self._status_filter = "all"
-        self._google_modules: set[str] = set()
         self._sorted_names: list[str] = []
 
         layout = QVBoxLayout(self)
@@ -84,7 +83,7 @@ class ModuleSidebar(QWidget):
         self._status_filter_combo.addItem("Нераспакованные APK", "apk_only")
         self._status_filter_combo.addItem("С заглушками", "placeholders")
         self._status_filter_combo.addItem("С конфликтами", "conflicts")
-        self._status_filter_combo.addItem("С Google (отчёт)", "google")
+        self._status_filter_combo.addItem("Нужна пересборка", "needs_rebuild")
         self._status_filter_combo.currentIndexChanged.connect(self._on_filter_changed)
         filter_row.addWidget(self._status_filter_combo, stretch=1)
         self._sort_combo = QComboBox()
@@ -121,10 +120,6 @@ class ModuleSidebar(QWidget):
     @property
     def list_widget(self) -> QListWidget:
         return self._list
-
-    def set_google_modules(self, names: set[str]) -> None:
-        self._google_modules = set(names)
-        self.apply_filter()
 
     def set_modules(self, modules: dict[str, ModuleInfo]) -> None:
         # If we have a live session, prefer its data (it is the source of truth).
@@ -300,10 +295,10 @@ class ModuleSidebar(QWidget):
             status_ok = True
             if info and status_filter != "all":
                 st = (info.stats or {}).get("status", "unprocessed")
-                if status_filter == "google":
-                    status_ok = name in self._google_modules
-                elif status_filter == "apk_only":
+                if status_filter == "apk_only":
                     status_ok = info.kind == "apk"
+                elif status_filter == "needs_rebuild":
+                    status_ok = bool((info.stats or {}).get("needs_rebuild"))
                 else:
                     status_ok = st == status_filter
             item.setHidden(not (text_ok and status_ok))

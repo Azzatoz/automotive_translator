@@ -88,7 +88,7 @@ class CommandCoordinator(QObject):
         if apk_sources:
             self.apply_apk_sources.emit(apk_sources)
 
-        # Reload dictionary panel directly (P3; panel emits reloaded → sidebar google filter)
+        # Reload dictionary panel directly (P3)
         panel = self._dictionary_panel
         if panel is not None:
             try:

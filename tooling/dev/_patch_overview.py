@@ -21,13 +21,13 @@ text = text.replace(
     "  const selectedMod = $derived(",
     """  const fillModeHint = $derived(
     ({
-      default: "Словарь en+zh, затем Google: сначала en→ru, потом zh→ru (нужен интернет).",
+      "library-only": "Словарь → APK из словарей en/zh.",
       "library-only":
-        "Подставляет в APK только то, что уже есть в словарях. Пропуски — ошибка. Google не вызывается.",
+        "Подставляет в APK только то, что уже есть в словарях. Пропуски — ошибка.",
       "ensure-dictionary":
-        "Словарь в APK; для пропусков — заглушка « » в словарь и values-ru. Google не вызывается.",
-      "google-then-placeholders":
-        "Словарь en+zh, затем Google; если Google не помог — заглушка « » в словарь и values-ru.",
+        "Словарь в APK; для пропусков — заглушка « » в словарь и values-ru.",
+      "fill-placeholders":
+        "Словарь en+zh; для пропусков — заглушка « » в словарь и values-ru.",
     } as const)[fillMode],
   );
 
@@ -134,10 +134,10 @@ new_overview_mod = """          {#if selectedMod}
               <div class="row">
                 <span class="row-label">Режим:</span>
                 <select bind:value={fillMode}>
-                  <option value="default">Словарь + Google</option>
+                  <option value="default">Только словарь</option>
                   <option value="library-only">Только словарь</option>
                   <option value="ensure-dictionary">Словарь + заглушки</option>
-                  <option value="google-then-placeholders">Словарь + Google + заглушки</option>
+                  <option value="fill-placeholders">Только словарь + заглушки</option>
                 </select>
               </div>
               <p class="hint">{fillModeHint}</p>
@@ -174,7 +174,7 @@ new_overview_mod = """          {#if selectedMod}
               </div>
             {:else}
               <p class="hint">
-                Заглушки в APK и словарь (ensure-dictionary), без Google. JSON без APK — кнопка ниже
+                Заглушки в APK и словарь (ensure-dictionary). JSON без APK — кнопка ниже
                 в быстрых действиях.
               </p>
               <button

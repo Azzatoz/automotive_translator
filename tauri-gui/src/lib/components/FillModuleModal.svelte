@@ -29,9 +29,6 @@
   <fieldset class="fill-fieldset">
     <legend>Режим</legend>
     <label class="fill-radio"
-      ><input type="radio" bind:group={opts.mode} value="normal" /> Словарь + Google</label
-    >
-    <label class="fill-radio"
       ><input type="radio" bind:group={opts.mode} value="library_only" /> Только словарь</label
     >
     <label class="fill-radio"
@@ -39,8 +36,8 @@
       заглушки</label
     >
     <label class="fill-radio"
-      ><input type="radio" bind:group={opts.mode} value="google_placeholders" /> Словарь + Google +
-      заглушки</label
+      ><input type="radio" bind:group={opts.mode} value="fill_placeholders" /> Словарь + заглушки в
+      APK</label
     >
   </fieldset>
   <div class="opts">

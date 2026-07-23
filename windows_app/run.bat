@@ -13,12 +13,6 @@ if errorlevel 1 (
   exit /b 1
 )
 
-python -c "import deep_translator" 2>nul
-if errorlevel 1 (
-  python -m pip install -r "%AUTOMOTIVE_TRANSLATOR_ROOT%\requirements\tauri.txt"
-  if errorlevel 1 ( pause & exit /b 1 )
-)
-
 if not exist "%GUI_EXE%" (
   echo Не найден: bin\APK Translator.exe
   echo Соберите: powershell -ExecutionPolicy Bypass -File scripts\build\build_windows_app.ps1

@@ -53,7 +53,7 @@ def collect_module_dict_mismatches(module_path: Path) -> list[ModuleDictMismatch
         apk_ru = (row.ru or "").strip()
         if apk_ru == dict_ru:
             continue
-        if not is_untranslated_ru(row.ru) and apk_ru == dict_ru:
+        if not is_untranslated_ru(row.ru, row.source, track=row.track) and apk_ru == dict_ru:
             continue
         out.append(ModuleDictMismatch(row=row, dict_ru=dict_ru))
     return out

@@ -33,8 +33,8 @@ if "actions-panel" not in page:
               <select bind:value={fillMode}>
                 <option value="library-only">Только словарь</option>
                 <option value="ensure-dictionary">Словарь + заглушки</option>
-                <option value="default">Словарь + Google</option>
-                <option value="google-then-placeholders">Словарь + Google + заглушки</option>
+                <option value="default">Только словарь</option>
+                <option value="fill-placeholders">Только словарь + заглушки</option>
               </select>
               <button
                 class="primary"

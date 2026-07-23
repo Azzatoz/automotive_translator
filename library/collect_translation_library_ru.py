@@ -503,15 +503,15 @@ def build_library(
         if is_placeholder_ru(ru_text) and _should_copy_src_as_ru(src, tr):
             ru_text = src
         existing_ru = string_map.get(src)
-        if is_placeholder_ru(ru_text) and is_preserved_dictionary_ru(src, existing_ru):
+        if is_placeholder_ru(ru_text) and is_preserved_dictionary_ru(src, existing_ru, track=tr):
             continue
         if src not in string_map:
             string_map[src] = ru_text
-        elif is_placeholder_ru(existing_ru) and is_usable_library_ru(src, ru_text):
+        elif is_placeholder_ru(existing_ru) and is_usable_library_ru(src, ru_text, track=tr):
             string_map[src] = ru_text
         elif overwrite_library:
             if (
-                is_preserved_dictionary_ru(src, existing_ru)
+                is_preserved_dictionary_ru(src, existing_ru, track=tr)
                 and existing_ru != ru_text
             ):
                 continue

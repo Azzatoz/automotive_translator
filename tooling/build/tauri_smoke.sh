@@ -43,7 +43,6 @@ if [[ -z "$PROJECT" && -d "$ROOT/../Translated" ]]; then
 fi
 if [[ -n "$PROJECT" && -d "$PROJECT" ]]; then
   run_bridge "summary ($PROJECT)" summary --root "$PROJECT"
-  run_bridge "google-modules" google-modules
 else
   echo "  --  summary: пропуск (задайте TAURI_SMOKE_PROJECT=/path/Translated)"
 fi

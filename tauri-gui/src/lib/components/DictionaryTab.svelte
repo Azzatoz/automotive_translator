@@ -7,7 +7,7 @@
     slicePage,
   } from "../utils/pagination";
 
-  type DictViewKind = "placeholders" | "pending" | "google";
+  type DictViewKind = "placeholders" | "pending";
 
   interface Props {
     dictViewKind: DictViewKind;
@@ -74,7 +74,6 @@
   >
     <option value="placeholders">Заглушки в JSON</option>
     <option value="pending">Pending</option>
-    <option value="google">Google fill</option>
   </select>
   <button type="button" disabled={dictListLoading} onclick={onReload}>Обновить</button>
   <input

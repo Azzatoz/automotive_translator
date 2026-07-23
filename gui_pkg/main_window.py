@@ -175,7 +175,6 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self._populate_root_combo()
         self._restore_last_root()
-        self._refresh_google_module_filter()
 
     @property
     def _modules(self) -> dict[str, ModuleInfo]:
@@ -322,8 +321,6 @@ class MainWindow(QMainWindow):
         self._dictionary_panel = DictionaryPanel(runner=self._runner, theme=self._theme, session=self._session)
         self._dictionary_panel.merge_requested.connect(self._on_pending_merge_requested)
         self._dictionary_panel.search_requested.connect(self._open_dictionary_search)
-        # P3: react to panel's data changes instead of poking after every reload
-        self._dictionary_panel.reloaded.connect(self._refresh_google_module_filter)
         self._tabs.addTab(self._dictionary_panel, "Словарь")
         self._tabs.addTab(self._build_log_tab(), "Лог")
         self._tabs.currentChanged.connect(self._on_tab_changed)
@@ -976,12 +973,6 @@ class MainWindow(QMainWindow):
             self._conflicts_panel.reload()
         if index == TAB_PENDING and hasattr(self, "_dictionary_panel"):
             self._dictionary_panel.reload()
-            # google refresh happens via dictionary_panel.reloaded signal (P3)
-
-    def _refresh_google_module_filter(self) -> None:
-        if not self._module_sidebar or not hasattr(self, "_dictionary_panel"):
-            return
-        self._module_sidebar.set_google_modules(self._dictionary_panel.google_module_names)
 
     def _browse_root(self) -> None:
         start = str(self._current_root() or REPO_ROOT.parent)
@@ -1399,28 +1390,38 @@ class MainWindow(QMainWindow):
     def _show_fill_summary(self, prog: dict[str, Any]) -> None:
         """Show a friendly summary dialog after successful fill/ensure."""
         stats = prog.get("stats") or {}
-        # ensure-dictionary (Словарь + создать заглушки) пишет применённые из словаря
-        # переводы в applied_from_library, а не в library (тот копится только в normal/
-        # library-only режимах через translate()) — берём то поле, где реально есть данные.
-        lib = stats.get("library", 0) or stats.get("applied_from_library", 0)
-        goog = stats.get("google", 0)
-        unch = stats.get("unchanged", 0)
-        notlib = stats.get("not_in_library", 0)
-        ph = stats.get("registered_placeholder", 0)
-        errs = stats.get("errors", 0)
-        gcount = prog.get("google_count", 0)
+        lib = int(stats.get("library", 0) or 0)
+        applied = int(stats.get("applied_from_library", 0) or 0)
+        synced = int(stats.get("synced_to_dictionary", 0) or 0)
+        unch = int(stats.get("unchanged", 0) or 0)
+        notlib = int(stats.get("not_in_library", 0) or 0)
+        lang_skip = int(stats.get("lang_skipped", 0) or 0)
+        ph = int(stats.get("registered_placeholder", 0) or 0)
+        errs = int(stats.get("errors", 0) or 0)
         report_path = prog.get("report", "")
 
-        text = (
-            "Заполнение завершено.\n\n"
-            f"Библиотека: {lib}  •  Google: {goog}\n"
-            f"Без изменений: {unch}  •  Ожидают: {notlib}\n"
-            f"Заглушек добавлено: {ph}  •  Ошибок: {errs}\n"
-        )
-        if gcount:
-            text += f"\nСтрок через Google: {gcount} (см. отчёт)\n"
+        lines = ["Заполнение завершено.", ""]
+        if lib:
+            lines.append(f"Подставлено из словаря: {lib}")
+        if applied:
+            lines.append(f"Словарь → APK: {applied}")
+        if synced:
+            lines.append(f"APK → словарь: {synced}")
+        if not lib and not applied:
+            lines.append("Подставлено из словаря: 0")
+        lines.append(f"Без изменений: {unch}  •  Нет в словаре: {notlib}")
+        if lang_skip:
+            lines.append(f"Пропуск по языку: {lang_skip}")
+        lines.append(f"Заглушек в словарь: {ph}  •  Ошибок: {errs}")
+        if notlib:
+            lines.append(
+                "\n«Нет в словаре» — строки, которые fill пытался перевести, "
+                "но готового ru в JSON не нашёл (это не то же самое, что заглушки в APK)."
+            )
         if report_path:
-            text += f"\nОтчёт: {report_path}\n"
+            lines.append("")
+            lines.append(f"Отчёт: {report_path}")
+        text = "\n".join(lines) + "\n"
 
         box = QMessageBox(self)
         box.setWindowTitle("Готово: fill")
@@ -1606,7 +1607,7 @@ class MainWindow(QMainWindow):
             summary=f"ensure-dictionary для {scope or 'выбранной области'}?",
             details=(
                 "Добавит пропуски заглушкой « » в словарь en/zh и обновит values-ru в APK.\n"
-                "Collect не запускается. Google не вызывается."
+                "Collect не запускается."
             ),
         ):
             return

@@ -156,10 +156,9 @@
     <div class="row">
       <span class="row-label">Режим:</span>
       <select value={fillMode} onchange={(e) => onFillModeChange((e.currentTarget as HTMLSelectElement).value as FillMode)}>
-        <option value="default">Словарь + Google</option>
         <option value="library-only">Только словарь</option>
         <option value="ensure-dictionary">Словарь + заглушки</option>
-        <option value="google-then-placeholders">Словарь + Google + заглушки</option>
+        <option value="fill-placeholders">Словарь + заглушки в APK</option>
       </select>
     </div>
     <p class="hint">{fillModeHint}</p>
@@ -193,7 +192,7 @@
     </div>
   {:else}
     <p class="hint">
-      Заглушки в APK и словарь (ensure-dictionary), без Google. JSON без APK — кнопка ниже в быстрых
+      Заглушки в APK и словарь (ensure-dictionary). JSON без APK — кнопка ниже в быстрых
       действиях.
     </p>
     <button
