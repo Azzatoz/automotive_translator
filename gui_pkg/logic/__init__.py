@@ -33,6 +33,7 @@ from .placeholder_editor import (
 )
 from .placeholder_undo import PlaceholderUndoStack
 from .similar_search import search_similar_in_library
+from .smali_hardcode_search import SmaliHardcodeHit, scan_all_modules, scan_module_smali, write_report
 
 __all__ = [
     "ApkRuSearchHit",
@@ -40,6 +41,7 @@ __all__ = [
     "ModuleDictMismatch",
     "PlaceholderRow",
     "PlaceholderUndoStack",
+    "SmaliHardcodeHit",
     "apply_placeholder_translations",
     "collect_all_module_rows",
     "collect_module_dict_mismatches",
@@ -55,8 +57,11 @@ __all__ = [
     "placeholder_dialog_stats",
     "prefill_placeholders_from_library",
     "row_accepts_ru",
+    "scan_all_modules",
+    "scan_module_smali",
     "search_all_modules",
     "search_modules_deep",
     "search_similar_in_library",
     "updates_for_sources",
+    "write_report",
 ]

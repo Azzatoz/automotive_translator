@@ -8,6 +8,7 @@ from .fill_module_dialog import FillModuleDialog, FillModuleOptions, build_fill_
 from .module_align_dialog import ModuleAlignDialog
 from .placeholders_dialog import PlaceholdersDialog
 from .similar_translations_dialog import SimilarTranslationsDialog
+from .smali_hardcode_dialog import SmaliHardcodeDialog
 from .values_ru_editor_dialog import ValuesRuEditorDialog
 
 __all__ = [
@@ -19,6 +20,7 @@ __all__ = [
     "ModuleAlignDialog",
     "PlaceholdersDialog",
     "SimilarTranslationsDialog",
+    "SmaliHardcodeDialog",
     "ValuesRuEditorDialog",
     "build_fill_module_args",
 ]

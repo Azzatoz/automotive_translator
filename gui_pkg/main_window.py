@@ -42,6 +42,7 @@ from gui_pkg.dialogs import (
     DeepSearchDialog,
     DictionarySearchDialog,
     SimilarTranslationsDialog,
+    SmaliHardcodeDialog,
 )
 from gui_pkg.dialogs.fill_module_dialog import build_fill_module_args
 from gui_pkg.logic import (
@@ -235,9 +236,16 @@ class MainWindow(QMainWindow):
             "Поиск по всем файлам модуля, включая \\uXXXX в XML и smali"
         )
         self._btn_deep_search.clicked.connect(self._open_deep_search)
+        self._btn_smali_hardcode = QPushButton("Хардкод в smali…")
+        self._btn_smali_hardcode.setToolTip(
+            "Поиск хардкода (CJK/латиница) и unicode-строк в const-string по всем smali; "
+            "можно сохранить отчёт с путями и номерами строк"
+        )
+        self._btn_smali_hardcode.clicked.connect(self._open_smali_hardcode_search)
         title_layout.addWidget(self._btn_browse)
         title_layout.addWidget(self._btn_apk_search)
         title_layout.addWidget(self._btn_deep_search)
+        title_layout.addWidget(self._btn_smali_hardcode)
         title_layout.addWidget(self._btn_reload)
         root_layout.addWidget(title_bar)
 
@@ -707,6 +715,22 @@ class MainWindow(QMainWindow):
             session=self._session,
             current_module_name=current,
             theme=self._theme,
+            parent=self,
+        )
+        dlg.exec()
+
+    def _open_smali_hardcode_search(self) -> None:
+        if not self._modules:
+            QMessageBox.information(
+                self,
+                "Хардкод в smali",
+                "Сначала выберите папку проекта и нажмите «Обновить».",
+            )
+            return
+        dlg = SmaliHardcodeDialog(
+            session=self._session,
+            theme=self._theme,
+            root=self._current_root(),
             parent=self,
         )
         dlg.exec()
