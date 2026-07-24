@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 
 from gui_pkg.backup import backup_module_values_ru
 from gui_pkg.confirm import confirm_dangerous_action
+from gui_pkg.widgets import enable_list_item_copy
 from gui_pkg.logic import (
     PlaceholderRow,
     PlaceholderUndoStack,
@@ -99,6 +100,7 @@ class PlaceholdersDialog(QDialog):
         self._list = QListWidget()
         self._list.setMinimumWidth(280)
         self._list.currentRowChanged.connect(self._on_list_row_changed)
+        enable_list_item_copy(self._list, self._resource_id_for_item)
         splitter.addWidget(self._list)
 
         right = QWidget()
@@ -108,6 +110,7 @@ class PlaceholdersDialog(QDialog):
         self._meta_label = QLabel()
         self._meta_label.setWordWrap(True)
         self._meta_label.setObjectName("hintLabel")
+        self._meta_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         right_layout.addWidget(self._meta_label)
 
         src_label = QLabel("Исходник")
@@ -596,6 +599,13 @@ class PlaceholdersDialog(QDialog):
         if list_row < 0 or list_row >= len(self._filtered_indices):
             return None
         return self._rows[self._filtered_indices[list_row]]
+
+    def _resource_id_for_item(self, item: QListWidgetItem) -> str:
+        row_id = item.data(Qt.ItemDataRole.UserRole)
+        for row in self._rows:
+            if row.row_id == row_id:
+                return row.resource_id
+        return ""
 
     def _rebuild_list(self, *, sync_fields: bool = True) -> None:
         needle = self._filter_edit.text().strip().lower()

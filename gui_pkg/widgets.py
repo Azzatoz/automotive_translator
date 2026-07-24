@@ -464,3 +464,42 @@ def enable_table_cell_copy(table) -> None:
     table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     table.customContextMenuRequested.connect(_show_menu)
     _QShortcut(_QKeySequence.StandardKey.Copy, table, _copy_current)
+
+
+def enable_list_item_copy(list_widget, text_fn=None) -> None:
+    """Right-click 'Копировать' + Ctrl+C on the current QListWidget item.
+
+    text_fn(item) -> str picks what to copy (e.g. a resource id stashed in the
+    item's data); defaults to the item's displayed text."""
+    from PyQt6.QtGui import QKeySequence as _QKeySequence
+    from PyQt6.QtGui import QShortcut as _QShortcut
+    from PyQt6.QtWidgets import QApplication as _QApplication
+    from PyQt6.QtWidgets import QMenu as _QMenu
+
+    getter = text_fn or (lambda item: item.text() if item is not None else "")
+
+    def _copy_item(item) -> None:
+        if item is None:
+            return
+        text = getter(item)
+        if text:
+            clipboard = _QApplication.clipboard()
+            if clipboard:
+                clipboard.setText(text)
+
+    def _copy_current() -> None:
+        _copy_item(list_widget.currentItem())
+
+    def _show_menu(pos) -> None:
+        item = list_widget.itemAt(pos)
+        if item is None:
+            return
+        menu = _QMenu(list_widget)
+        act_copy = menu.addAction("Копировать")
+        chosen = menu.exec(list_widget.viewport().mapToGlobal(pos))
+        if chosen == act_copy:
+            _copy_item(item)
+
+    list_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    list_widget.customContextMenuRequested.connect(_show_menu)
+    _QShortcut(_QKeySequence.StandardKey.Copy, list_widget, _copy_current)
