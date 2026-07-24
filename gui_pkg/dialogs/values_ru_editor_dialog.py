@@ -144,6 +144,7 @@ class ValuesRuEditorDialog(QDialog):
         self._meta_label = QLabel("Выберите строку слева.")
         self._meta_label.setObjectName("hintLabel")
         self._meta_label.setWordWrap(True)
+        self._meta_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         right_layout.addWidget(self._meta_label)
 
         src_en_caption = QLabel("Исходник (EN)")
