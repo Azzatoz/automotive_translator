@@ -475,7 +475,8 @@ def enable_table_cell_copy(table) -> None:
 
     table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     table.customContextMenuRequested.connect(_show_menu)
-    _QShortcut(_QKeySequence.StandardKey.Copy, table, _copy_current)
+    shortcut = _QShortcut(_QKeySequence.StandardKey.Copy, table, _copy_current)
+    shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
 
 
 def enable_list_item_copy(list_widget, text_fn=None) -> None:
@@ -514,4 +515,5 @@ def enable_list_item_copy(list_widget, text_fn=None) -> None:
 
     list_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     list_widget.customContextMenuRequested.connect(_show_menu)
-    _QShortcut(_QKeySequence.StandardKey.Copy, list_widget, _copy_current)
+    shortcut = _QShortcut(_QKeySequence.StandardKey.Copy, list_widget, _copy_current)
+    shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
