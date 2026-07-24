@@ -134,6 +134,7 @@ class MainWindow(QMainWindow):
         # Новое состояние проекта (P3). Пока держим обратную совместимость.
         self._session = ProjectSession(self)
         self._session.scan_finished.connect(self._on_scan_finished)
+        self._skip_next_placeholder_prompt = False
 
         # Transitional (P3 migration)
         self._pending_select_after_reload: str | None = None
@@ -1027,9 +1028,15 @@ class MainWindow(QMainWindow):
             self._status_label.setText("Сканирование модулей…")
 
     def _on_scan_finished(self) -> None:
-        """После полного пересканирования модулей — если есть заглушки, предложить
-        заполнить их из общего словаря (не трогая уже переведённые строки)."""
+        """После полного пересканирования модулей — если есть заглушки, один раз
+        предложить заполнить их из общего словаря и дописать в словарь то, чего там
+        ещё нет (не трогая уже переведённые строки)."""
         if self._runner.is_running:
+            return
+        if self._skip_next_placeholder_prompt:
+            # Это пересканирование запущено нашим же fill'ом ниже — не спрашивать снова.
+            self._skip_next_placeholder_prompt = False
+            self._status_label.setText("Готово")
             return
         stats = self._session.stats_aggregate()
         placeholders = int(stats.get("placeholders", 0))
@@ -1048,8 +1055,9 @@ class MainWindow(QMainWindow):
             "Найдены заглушки",
             f"В values-ru найдено <b>{placeholders}</b> заглушек в "
             f"<b>{with_placeholders}</b> модулях.<br><br>"
-            "Заполнить их переводом из общего словаря en/zh сейчас? "
-            "Уже переведённые строки трогать не будет (--no-overwrite).",
+            "Заполнить их переводом из общего словаря en/zh и дописать в словарь "
+            "то, чего там ещё нет, сейчас? Уже переведённые строки трогать не будет "
+            "(--no-overwrite).",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1057,13 +1065,14 @@ class MainWindow(QMainWindow):
             return
         args = [
             str(SCRIPTS_DIR / "fill_values_ru_from_library.py"),
-            "--library-only",
+            "--ensure-dictionary",
             "--root",
             str(root),
             "--no-overwrite",
         ]
+        self._skip_next_placeholder_prompt = True
         self._cmd_coord.request_refresh_after_command(reload_modules=True)
-        self._runner.run_single(args, "fill --library-only (заглушки)")
+        self._runner.run_single(args, "fill --ensure-dictionary (заглушки)")
         self._show_log_tab()
 
     def _current_module_name(self) -> str | None:
