@@ -449,6 +449,7 @@ def build_library(
     existing_map: dict[str, str],
     *,
     overwrite_library: bool = True,
+    skip_translated_merge: bool = False,
 ) -> tuple[dict[str, str], list[dict[str, Any]], list[dict[str, Any]], ScanStats]:
     stats = ScanStats()
     modules_seen: set[str] = set()
@@ -477,7 +478,7 @@ def build_library(
     conflicts: list[dict[str, Any]] = []
     string_map: dict[str, str] = dict(existing_map)
 
-    for src, counter in sorted(translation_votes.items(), key=lambda kv: kv[0]):
+    for src, counter in ([] if skip_translated_merge else sorted(translation_votes.items(), key=lambda kv: kv[0])):
         if not counter or skip_for_translation_library(src):
             continue
         occs = by_source[src]
@@ -712,7 +713,10 @@ def _run_track(
             print(f"[scan][{track}] {mod.name}: переведено {n_tr}, без перевода {n_miss}")
 
     string_map, conflicts, missing, stats = build_library(
-        all_occurrences, existing, overwrite_library=overwrite_library
+        all_occurrences,
+        existing,
+        overwrite_library=overwrite_library,
+        skip_translated_merge=add_missing_placeholders,
     )
     stats.modules_with_values_ru = ru_modules
     size_after_translated = len(string_map)
