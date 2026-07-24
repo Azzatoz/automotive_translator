@@ -422,9 +422,18 @@ class ConflictEntryWidget(QFrame):
         return str(btn.property("ru_value") or btn.text())
 
 
+TABLE_COPY_TEXT_ROLE = int(Qt.ItemDataRole.UserRole) + 100
+
+
 def enable_table_cell_copy(table) -> None:
-    """Right-click 'Копировать' + Ctrl+C on the current cell copies its full text
-    (tooltip if set — usually the untruncated value — else the displayed text)."""
+    """Right-click 'Копировать' + Ctrl+C on the current cell copies its full text.
+
+    If the item carries TABLE_COPY_TEXT_ROLE (set via
+    item.setData(TABLE_COPY_TEXT_ROLE, clean_text)), that value is copied as-is —
+    use this when the displayed text has a decoration (e.g. a "◆ "/"● " marker)
+    that shouldn't end up on the clipboard. Otherwise falls back to the tooltip
+    (usually the untruncated value) for truncated ("…") cells, else the
+    displayed text itself (e.g. a resource id)."""
     from PyQt6.QtGui import QKeySequence as _QKeySequence
     from PyQt6.QtGui import QShortcut as _QShortcut
     from PyQt6.QtWidgets import QApplication as _QApplication
@@ -433,6 +442,9 @@ def enable_table_cell_copy(table) -> None:
     def _cell_text(item) -> str:
         if item is None:
             return ""
+        copy_text = item.data(TABLE_COPY_TEXT_ROLE)
+        if copy_text:
+            return str(copy_text)
         text = item.text()
         # Truncated preview ("...…") — tooltip usually holds the untruncated value.
         # Otherwise the cell's own text is already the full value (e.g. a resource id)

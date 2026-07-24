@@ -35,7 +35,7 @@ from gui_pkg.logic import (
 )
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
-from gui_pkg.widgets import enable_table_cell_copy
+from gui_pkg.widgets import TABLE_COPY_TEXT_ROLE, enable_table_cell_copy
 
 _COL_TEXT = 0
 _COL_NAME = 1
@@ -98,15 +98,18 @@ class ModuleAlignDialog(QDialog):
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._table.setAlternatingRowColors(True)
         self._table.setSortingEnabled(True)
-        self._table.setWordWrap(False)
+        # "Имя" (resource id) can be long — wrap it onto several lines instead of
+        # stretching the column to fit one line (ResizeToContents used to do that).
+        self._table.setWordWrap(True)
         self._table.setShowGrid(False)
         self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         hdr = self._table.horizontalHeader()
         hdr.setStretchLastSection(False)
         hdr.setSectionResizeMode(_COL_TEXT, QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(_COL_TYPE, QHeaderView.ResizeMode.ResizeToContents)
+        self._table.setColumnWidth(_COL_NAME, 220)
         hdr.setSortIndicatorShown(True)
         enable_table_cell_copy(self._table)
         self._table.currentCellChanged.connect(self._on_table_row_changed)
@@ -286,6 +289,8 @@ class ModuleAlignDialog(QDialog):
         text_item = QTableWidgetItem(self._text_cell(m))
         text_item.setData(Qt.ItemDataRole.UserRole, m.row_id)
         text_item.setToolTip(self._text_cell_tooltip(m))
+        # Displayed text has a "◆ "/"● " marker prefix — copy the clean APK value instead.
+        text_item.setData(TABLE_COPY_TEXT_ROLE, (m.apk_ru or "").strip())
         name_item = QTableWidgetItem(m.resource_id)
         name_item.setData(Qt.ItemDataRole.UserRole, m.row_id)
         name_item.setToolTip(f"{m.resource_id}\n{m.row.xml_file}")
@@ -361,6 +366,7 @@ class ModuleAlignDialog(QDialog):
             self._table.sortItems(sort_col, sort_order)
 
         self._update_count_label()
+        self._table.resizeRowsToContents()
         self._table.blockSignals(False)
 
         if self._filtered:
@@ -385,6 +391,7 @@ class ModuleAlignDialog(QDialog):
         self._table.setItem(row, _COL_TEXT, text_item)
         self._table.setItem(row, _COL_NAME, name_item)
         self._table.setItem(row, _COL_TYPE, type_item)
+        self._table.resizeRowToContents(row)
         self._table.setSortingEnabled(sorting)
         self._table.blockSignals(False)
 
