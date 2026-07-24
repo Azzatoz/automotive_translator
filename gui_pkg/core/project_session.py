@@ -33,6 +33,9 @@ class ProjectSession(QObject):
     # изменился текущий выбранный модуль
     selection_changed = pyqtSignal(object)  # str name or None (compatible with older Py)
 
+    # фоновое сканирование модулей (после reload) завершено
+    scan_finished = pyqtSignal()
+
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._registry = ModuleRegistry(self)
@@ -41,7 +44,7 @@ class ProjectSession(QObject):
         # пробрасываем сигналы от registry
         self._registry.modules_changed.connect(self.modules_changed)
         self._registry.module_stats_updated.connect(self.module_stats_updated)
-        # scan_finished можно пробросить позже при необходимости
+        self._registry.scan_finished.connect(self.scan_finished)
 
     # --- root / проект ---
     @property

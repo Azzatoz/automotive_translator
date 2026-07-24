@@ -133,6 +133,7 @@ class MainWindow(QMainWindow):
 
         # Новое состояние проекта (P3). Пока держим обратную совместимость.
         self._session = ProjectSession(self)
+        self._session.scan_finished.connect(self._on_scan_finished)
 
         # Transitional (P3 migration)
         self._pending_select_after_reload: str | None = None
@@ -1024,6 +1025,46 @@ class MainWindow(QMainWindow):
         # Статус "сканируем"
         if not self._runner.is_running:
             self._status_label.setText("Сканирование модулей…")
+
+    def _on_scan_finished(self) -> None:
+        """После полного пересканирования модулей — если есть заглушки, предложить
+        заполнить их из общего словаря (не трогая уже переведённые строки)."""
+        if self._runner.is_running:
+            return
+        stats = self._session.stats_aggregate()
+        placeholders = int(stats.get("placeholders", 0))
+        with_placeholders = int(stats.get("with_placeholders", 0))
+        if placeholders <= 0:
+            self._status_label.setText("Готово")
+            return
+        self._status_label.setText(
+            f"Готово · заглушек: {placeholders} в {with_placeholders} модулях"
+        )
+        root = self._current_root()
+        if root is None:
+            return
+        chosen = QMessageBox.question(
+            self,
+            "Найдены заглушки",
+            f"В values-ru найдено <b>{placeholders}</b> заглушек в "
+            f"<b>{with_placeholders}</b> модулях.<br><br>"
+            "Заполнить их переводом из общего словаря en/zh сейчас? "
+            "Уже переведённые строки трогать не будет (--no-overwrite).",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if chosen != QMessageBox.StandardButton.Yes:
+            return
+        args = [
+            str(SCRIPTS_DIR / "fill_values_ru_from_library.py"),
+            "--library-only",
+            "--root",
+            str(root),
+            "--no-overwrite",
+        ]
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
+        self._runner.run_single(args, "fill --library-only (заглушки)")
+        self._show_log_tab()
 
     def _current_module_name(self) -> str | None:
         if self._module_sidebar:
