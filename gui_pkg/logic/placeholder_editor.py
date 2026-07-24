@@ -368,10 +368,14 @@ def apply_placeholder_translations(
     updates: dict[str, str],
     *,
     update_dictionary: bool = True,
+    force_dictionary: bool = False,
 ) -> tuple[int, int, frozenset[str]]:
     """
     Записать переводы в values-ru и при необходимости в словари.
     updates: row_id → новый ru.
+    force_dictionary — перезаписать уже сохранённый «хороший» перевод в словаре
+    (для явного пользовательского выбора, например «Новая + словарь» в диалоге
+    расхождений с APK, где по определению в словаре уже есть другое значение).
     Возвращает (число строк в XML, число обновлённых ключей словаря, применённые row_id).
     """
     if not updates:
@@ -427,7 +431,7 @@ def apply_placeholder_translations(
         row = by_row.get(row_id)
         if row is None or not row.variants:
             continue
-        dirty = apply_ru_to_track_maps(track_maps, row.variants, ru_text)
+        dirty = apply_ru_to_track_maps(track_maps, row.variants, ru_text, force=force_dictionary)
         if dirty:
             dict_keys += 1
         dirty_tracks |= dirty

@@ -641,6 +641,10 @@ class ModuleAlignDialog(QDialog):
             rows,
             updates,
             update_dictionary=update_dictionary,
+            # Пользователь явно выбрал перезаписать словарь новым переводом —
+            # даже если там уже есть другой «хороший» перевод (обычный случай
+            # для расхождений APK/словарь, которые и показывает этот диалог).
+            force_dictionary=update_dictionary,
         )
         if not applied:
             QMessageBox.warning(self, success_title, "Не удалось записать в values-ru.")

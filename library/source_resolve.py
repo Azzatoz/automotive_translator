@@ -948,10 +948,17 @@ def apply_ru_to_track_maps(
     track_maps: dict[Track, dict[str, str]],
     variants: list[SourceVariant],
     ru_text: str,
+    *,
+    force: bool = False,
 ) -> set[Track]:
     """
     Единая запись ru в en/zh словари: по каждому варианту исходника в свой трек и ключ.
     Поддерживает реальный перевод и copy-as-is (ru совпадает с исходником).
+
+    force=True — записать поверх уже сохранённого «хорошего» перевода (явный
+    выбор пользователя, например «Новая + словарь» при расхождении с APK);
+    иначе такие значения не трогаются, чтобы устаревший текст одного модуля
+    не затирал общий словарь при автоматическом сборе.
     """
     dirty: set[Track] = set()
     if not variants:
@@ -978,7 +985,7 @@ def apply_ru_to_track_maps(
         # не затирать уже сохранённый хороший перевод значением из текущего APK —
         # иначе устаревший/неверный текст одного модуля отравляет общий словарь
         # для всех остальных модулей, обрабатываемых после него.
-        if cur is not None and is_preserved_dictionary_ru(vtext, cur, track=v.track):
+        if not force and cur is not None and is_preserved_dictionary_ru(vtext, cur, track=v.track):
             continue
         if cur != new_val:
             m[vtext] = new_val
