@@ -5,8 +5,10 @@ from __future__ import annotations
 import codecs
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from gui_pkg.scanner import ModuleInfo
+if TYPE_CHECKING:  # только аннотация — иначе цикл scanner → logic → сюда → scanner
+    from gui_pkg.scanner import ModuleInfo
 
 _SKIP_DIRS = frozenset({".git", "original", "__pycache__"})
 _MAX_FILE_BYTES = 2 * 1024 * 1024

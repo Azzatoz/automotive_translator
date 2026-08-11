@@ -38,9 +38,12 @@ TRACKS: list[tuple[str, Path, Path, Path]] = [
 # Индексы вкладок QTabWidget в MainWindow (порядок addTab)
 TAB_OVERVIEW = 0
 TAB_ACTIONS = 1
-TAB_CONFLICTS = 2
-TAB_PENDING = 3
+TAB_DICTIONARY = 2
+TAB_SETTINGS = 3
 TAB_LOG = 4
+# Конфликты и pending — не вкладки, а виды внутри «Словаря» (см. DictionaryPanel)
+TAB_PENDING = TAB_DICTIONARY
+TAB_CONFLICTS = TAB_DICTIONARY
 
 ROOT_PRESETS: list[tuple[str, Path]] = [
     ("../Translated", REPO_ROOT.parent / "Translated"),
@@ -74,9 +77,11 @@ __all__ = [
     "RECENT_ROOTS_KEY",
     "TAB_ACTIONS",
     "TAB_CONFLICTS",
+    "TAB_DICTIONARY",
     "TAB_LOG",
     "TAB_OVERVIEW",
     "TAB_PENDING",
+    "TAB_SETTINGS",
     "TRACKS",
     "TRANSLATABLE_XML",
 ]

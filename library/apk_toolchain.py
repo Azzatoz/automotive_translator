@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from paths import FRAMEWORK_RES_DIR, REPO_ROOT
 
@@ -568,10 +568,18 @@ _FATAL_ADB_MARKERS = (
 )
 
 
-def _adb_run(tc: ApkToolchain, args: list[str], *, label: str = "adb") -> subprocess.CompletedProcess:
-    if not tc.adb:
+def _adb_run(
+    tc: ApkToolchain | None,
+    args: list[str],
+    *,
+    label: str = "adb",
+) -> subprocess.CompletedProcess:
+    # tc=None — операциям вроде скана/выкачки APK с устройства нужен только adb,
+    # тянуть ради них java и apktool (resolve_toolchain) незачем.
+    adb = (tc.adb if tc is not None else None) or _which("adb")
+    if not adb:
         raise ApkToolchainError("adb не найден в PATH. Установите Android platform-tools.")
-    cmd = [tc.adb, *args]
+    cmd = [adb, *args]
     print(f"[{label}] $ {' '.join(cmd)}", flush=True)
     proc = subprocess.run(cmd, text=True, capture_output=True)
     if proc.stdout:
@@ -581,7 +589,9 @@ def _adb_run(tc: ApkToolchain, args: list[str], *, label: str = "adb") -> subpro
     combined = (proc.stdout + proc.stderr).lower()
     for marker in _FATAL_ADB_MARKERS:
         if marker in combined:
-            raise ApkToolchainError(f"adb: {marker}. Проверьте подключение устройства и повторите push.")
+            raise ApkToolchainError(
+                f"adb: {marker}. Проверьте подключение устройства и повторите операцию."
+            )
     return proc
 
 
@@ -680,6 +690,70 @@ def push_signed_apk(
             _adb_run(tc, ["shell", "kill", "-9", *pids.split()], label="kill")
 
     print(f"✅ {pkg}", flush=True)
+
+
+DEVICE_APK_ROOTS = (
+    "/system",
+    "/system_ext",
+    "/product",
+    "/vendor",
+    "/odm",
+    "/oem",
+    "/data/app",
+)
+
+
+def list_device_apks(roots: tuple[str, ...] = DEVICE_APK_ROOTS) -> list[str]:
+    """Все *.apk на устройстве (adb shell find) — пути, отсортированные по папкам."""
+    if not roots:
+        return []
+    find_cmd = f"find {' '.join(roots)} -type f -name '*.apk' 2>/dev/null"
+    proc = _adb_run(None, ["shell", find_cmd], label="find apk")
+    paths = sorted(
+        {
+            line.strip().replace("\r", "")
+            for line in (proc.stdout or "").splitlines()
+            if line.strip().startswith("/") and line.strip().endswith(".apk")
+        }
+    )
+    if not paths and proc.returncode != 0:
+        raise ApkToolchainError(
+            "adb: не удалось получить список APK с устройства "
+            f"(код {proc.returncode}). Проверьте подключение и права."
+        )
+    return paths
+
+
+def local_backup_path(remote: str, dest_root: Path) -> Path:
+    """/system/app/X/X.apk → <dest_root>/system/app/X/X.apk (структура папок сохраняется)."""
+    parts = [p for p in PurePosixPath(remote).parts if p not in ("/", "")]
+    return dest_root.joinpath(*parts) if parts else dest_root
+
+
+def pull_device_apks(remotes: list[str], dest_root: Path) -> tuple[int, int]:
+    """adb pull перечисленных APK в dest_root с сохранением папок. → (скачано, ошибок)."""
+    total = len(remotes)
+    if not total:
+        raise ApkToolchainError("Не выбрано ни одного APK для выкачки.")
+    ok = 0
+    failed: list[str] = []
+    for i, remote in enumerate(remotes, 1):
+        dest = local_backup_path(remote, dest_root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        print(f"[{i}/{total}] {remote}", flush=True)
+        proc = _adb_run(None, ["pull", remote, str(dest)], label="adb pull")
+        if proc.returncode == 0 and dest.is_file():
+            ok += 1
+        else:
+            failed.append(remote)
+    if failed:
+        print(f"⚠️ не скачано {len(failed)}:", flush=True)
+        for remote in failed[:20]:
+            print(f"   {remote}", flush=True)
+        if len(failed) > 20:
+            print(f"   … ещё {len(failed) - 20}", flush=True)
+    print(f"✅ скачано {ok} из {total} → {dest_root}", flush=True)
+    return ok, len(failed)
 
 
 def pull_framework_res(

@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from gui_pkg.config import LIBRARY_DIR, TRACKS
+from gui_pkg.core.session_scope import SessionScopeMixin
 from gui_pkg.process import ProcessController
 from gui_pkg.responsive import relayout_action_grid
 from gui_pkg.scanner import ModuleInfo, modules_in_conflict, prune_conflicts_file
@@ -27,7 +28,7 @@ from gui_pkg.theme import AppTheme
 from gui_pkg.widgets import ActionButton, ConflictEntryWidget
 
 
-class ConflictsPanel(QWidget):
+class ConflictsPanel(SessionScopeMixin, QWidget):
     """Панель конфликтов словаря."""
 
     commands_enqueued = pyqtSignal()
@@ -39,9 +40,7 @@ class ConflictsPanel(QWidget):
         *,
         theme: AppTheme,
         runner: ProcessController,
-        get_current_module_name: Callable[[], str | None] | None = None,
         session: "ProjectSession | None" = None,
-        get_modules: Callable[[], dict[str, ModuleInfo]] | None = None,
         update_list_item: Callable[[str], None] | None = None,
         update_overview: Callable[[ModuleInfo], None] | None = None,
         log_line: Callable[[str, str], None] | None = None,
@@ -52,8 +51,6 @@ class ConflictsPanel(QWidget):
         super().__init__(parent)
         self._theme = theme
         self._runner = runner
-        self._get_current_module_name = get_current_module_name
-        self._get_modules = get_modules
         self._update_list_item = update_list_item or (lambda _n: None)
         self._update_overview = update_overview or (lambda _i: None)
         self._log_line = log_line or (lambda *_a: None)
@@ -189,20 +186,6 @@ class ConflictsPanel(QWidget):
             container_width=width,
             max_columns=3,
         )
-
-    def _effective_modules(self) -> dict[str, ModuleInfo]:
-        if self._session is not None:
-            return self._session.modules()
-        if self._get_modules is not None:
-            return self._get_modules()
-        return {}
-
-    def _effective_current_module_name(self) -> str | None:
-        if self._session is not None and self._session.current_module_name:
-            return self._session.current_module_name
-        if self._get_current_module_name is not None:
-            return self._get_current_module_name()
-        return None
 
     def reload(self) -> None:
         self._clear_layout()

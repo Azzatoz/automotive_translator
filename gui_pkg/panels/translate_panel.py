@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from gui_pkg.config import SCRIPTS_DIR
+from gui_pkg.core.session_scope import SessionScopeMixin
 from gui_pkg.scanner import ModuleInfo
 
 # Forward for type hints without hard dep at import time
@@ -29,18 +30,17 @@ except Exception:  # pragma: no cover
     ProjectSession = None  # type: ignore
 
 
-class TranslatePanel(QGroupBox):
+class TranslatePanel(SessionScopeMixin, QGroupBox):
     """Быстрые действия — перевод APK и словарь."""
 
     # P3: panels emit intents; MainWindow (or coordinator) handles the actual commands
     run_fill_requested = pyqtSignal()
     dict_placeholders_json_requested = pyqtSignal()
+    placeholders_requested = pyqtSignal()
 
     def __init__(
         self,
         *,
-        get_root: Callable[[], Path | None] | None = None,
-        get_current_module: Callable[[], ModuleInfo | None] | None = None,
         get_module_count: Callable[[], int] | None = None,
         get_checked_modules: Callable[[], list[ModuleInfo]] | None = None,
         on_run_fill: Callable[[], None] | None = None,  # legacy compat
@@ -49,8 +49,6 @@ class TranslatePanel(QGroupBox):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__("Быстрые действия — перевод", parent)
-        self._get_root = get_root
-        self._get_current_module = get_current_module
         self._get_module_count = get_module_count or (lambda: 0)
         self._get_checked_modules = get_checked_modules
         self._on_run_fill = on_run_fill  # kept for transition
@@ -130,13 +128,11 @@ class TranslatePanel(QGroupBox):
         mode_outer.addLayout(mode_col, stretch=1)
         apk_layout.addLayout(mode_outer)
 
-        opts_row = QHBoxLayout()
         self._chk_no_overwrite = QCheckBox("Не трогать готовые строки")
         self._chk_no_overwrite.setChecked(True)
         self._chk_no_overwrite.setToolTip(
             "Уже переведённые строки в values-ru не перезаписывать."
         )
-        self._chk_dry_run = QCheckBox("Пробный запуск")
         self._chk_strings_only = QCheckBox("Только strings.xml")
         self._chk_auto_collect = QCheckBox("После — собрать словарь из APK")
         self._chk_auto_collect.setChecked(False)
@@ -144,15 +140,26 @@ class TranslatePanel(QGroupBox):
             "Пересобрать общий словарь и отчёт конфликтов. "
             "Для уже переведённого проекта обычно не нужно."
         )
-        for chk in (
-            self._chk_no_overwrite,
-            self._chk_dry_run,
-            self._chk_strings_only,
-            self._chk_auto_collect,
+        self._chk_layout_hardcode = QCheckBox("Сначала вынести хардкод из layout")
+        self._chk_layout_hardcode.setChecked(False)
+        self._chk_layout_hardcode.setToolTip(
+            "Перед переводом вынести захардкоженные тексты из layout-файлов "
+            "в res/values/strings.xml (заменив их на @string/…) — иначе такие "
+            "строки перевести нельзя. Префикс ключей — во вкладке «Настройки»."
+        )
+        # Не в один ряд: 5 чекбоксов подряд не помещались и сжимались до
+        # обрезанного текста — максимум 2 на строку.
+        opts_col = QVBoxLayout()
+        for pair in (
+            (self._chk_no_overwrite, self._chk_strings_only),
+            (self._chk_layout_hardcode, self._chk_auto_collect),
         ):
-            opts_row.addWidget(chk)
-        opts_row.addStretch()
-        apk_layout.addLayout(opts_row)
+            row = QHBoxLayout()
+            for chk in pair:
+                row.addWidget(chk)
+            row.addStretch()
+            opts_col.addLayout(row)
+        apk_layout.addLayout(opts_col)
 
         self._fill_mode_hint = QLabel()
         self._fill_mode_hint.setObjectName("hintLabel")
@@ -182,10 +189,21 @@ class TranslatePanel(QGroupBox):
         self._dict_options.setVisible(False)
         root.addWidget(self._dict_options)
 
+        run_row = QHBoxLayout()
         self.run_fill_button = QPushButton("Перевести APK")
         self.run_fill_button.setObjectName("primaryBtn")
         self.run_fill_button.clicked.connect(self._emit_run_fill)
-        root.addWidget(self.run_fill_button)
+        run_row.addWidget(self.run_fill_button, stretch=1)
+        # Переехало из сетки «Быстрые действия» в «Обзоре» (была там единственной
+        # кнопкой без дубля в других вкладках).
+        self.placeholders_button = QPushButton("Заглушки в словарь")
+        self.placeholders_button.setToolTip(
+            "Добавить в словарь пропущенные строки с заглушкой « » "
+            "(ensure-dictionary: APK и словарь)"
+        )
+        self.placeholders_button.clicked.connect(self.placeholders_requested.emit)
+        run_row.addWidget(self.placeholders_button)
+        root.addLayout(run_row)
 
         self._task_group.buttonClicked.connect(self._on_task_changed)
         self._on_task_changed()
@@ -199,33 +217,6 @@ class TranslatePanel(QGroupBox):
         self.update_scope_label()
 
     # --- P3 helpers: prefer ProjectSession when available ---
-    def _effective_root(self) -> Path | None:
-        if self._session is not None:
-            try:
-                r = self._session.root
-                if r:
-                    return r
-            except Exception:
-                pass
-        if self._get_root is not None:
-            try:
-                return self._get_root()
-            except Exception:
-                pass
-        return None
-
-    def _effective_current_module(self):
-        if self._session is not None:
-            m = self._session.current_module()
-            if m is not None:
-                return m
-        if self._get_current_module is not None:
-            try:
-                return self._get_current_module()
-            except Exception:
-                pass
-        return None
-
     def _effective_checked_modules(self) -> list[ModuleInfo]:
         if self._get_checked_modules is not None:
             try:
@@ -253,7 +244,11 @@ class TranslatePanel(QGroupBox):
         return not self.is_apk_task()
 
     def wants_auto_collect(self) -> bool:
-        return self._chk_auto_collect.isChecked() and not self._chk_dry_run.isChecked()
+        return self._chk_auto_collect.isChecked()
+
+    def wants_layout_hardcode(self) -> bool:
+        """Перед переводом вынести хардкод из layout в strings.xml."""
+        return self.is_apk_task() and self._chk_layout_hardcode.isChecked()
 
     def needs_overwrite_warning(self) -> bool:
         return self.is_apk_task() and not self._chk_no_overwrite.isChecked()
@@ -321,8 +316,6 @@ class TranslatePanel(QGroupBox):
     def _append_common_flags(self, args: list[str]) -> None:
         if self._chk_no_overwrite.isChecked():
             args.append("--no-overwrite")
-        if self._chk_dry_run.isChecked():
-            args.append("--dry-run")
         if self._chk_strings_only.isChecked():
             args.append("--strings-only")
 
@@ -368,7 +361,6 @@ class TranslatePanel(QGroupBox):
         self._dict_options.setVisible(not apk)
         for chk in (
             self._chk_no_overwrite,
-            self._chk_dry_run,
             self._chk_strings_only,
             self._chk_auto_collect,
         ):

@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
 
 from gui_pkg.scanner import (
     ModuleInfo,
@@ -38,6 +38,11 @@ class ModuleRegistry(QObject):
         self._scan_worker: ModuleScanWorker | None = None
         self._stats_refresh_worker: ModuleScanWorker | None = None
         self._pending_stats_modules: set[str] = set()
+
+        app = QCoreApplication.instance()
+        if app is not None:
+            # выход во время скана иначе убивает живой QThread вместе с приложением
+            app.aboutToQuit.connect(self.stop_all_scans)
 
     # --- доступ к данным ---
     @property

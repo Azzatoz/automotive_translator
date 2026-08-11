@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 import json
 from typing import Any
 
-from PyQt6.QtCore import QSettings, QSize, Qt, QUrl
+from PyQt6.QtCore import QSettings, Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QResizeEvent, QShowEvent
 from PyQt6.QtWidgets import (
     QApplication,
@@ -14,6 +15,7 @@ from PyQt6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -29,23 +31,28 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from gui_pkg.backup import backup_module_values_ru, backup_modules_values_ru
+from gui_pkg.backup import (
+    BACKUP_MAX_AGE_DAYS,
+    backup_module_values_ru,
+    backup_modules_values_ru,
+    prune_old_backups,
+)
 from gui_pkg.confirm import confirm_dangerous_action
 from gui_pkg.faq import show_faq
 from gui_pkg.dialogs import (
     FillModuleDialog,
     FillModuleOptions,
-    ModuleAlignDialog,
-    PlaceholdersDialog,
-    ValuesRuEditorDialog,
-    ApkStringSearchDialog,
-    DeepSearchDialog,
+    ModuleEditorDialog,
+    ValuesEditorDialog,
+    AREA_SMALI,
     DictionarySearchDialog,
-    SimilarTranslationsDialog,
-    SmaliHardcodeDialog,
+    SearchDialog,
 )
 from gui_pkg.dialogs.fill_module_dialog import build_fill_module_args
+from gui_pkg.logic.layout_hardcode import DEFAULT_KEY_PREFIX
+from gui_pkg.logic.module_editor import EditorMode
 from gui_pkg.logic import (
+    LayoutHardcode,
     collect_module_dict_mismatches,
     updates_for_sources,
     apply_placeholder_translations,
@@ -62,16 +69,14 @@ from gui_pkg.config import (
     MAX_RECENT_ROOTS,
     RECENT_ROOTS_KEY,
     TAB_ACTIONS,
-    TAB_CONFLICTS,
+    TAB_DICTIONARY,
     TAB_LOG,
-    TAB_PENDING,
     TRACKS,
 )
 from gui_pkg.panels import (
     ApkPanel,
     ConflictsPanel,
     DictionaryPanel,
-    LayoutPanel,
     ModuleSidebar,
     OverviewPanel,
     TranslatePanel,
@@ -80,9 +85,6 @@ from gui_pkg.logic import ApkRuSearchHit
 from gui_pkg.process import ProcessController
 from gui_pkg.scanner import (
     ModuleInfo,
-    discover_modules,
-    discover_project_entries,
-    display_module_name,
     load_conflicts_cache,
     modules_in_conflict,
     scan_module,
@@ -126,7 +128,6 @@ class MainWindow(QMainWindow):
         self._conflicts_panel: ConflictsPanel | None = None
         self._module_sidebar: ModuleSidebar | None = None
         self._translate_panel: TranslatePanel | None = None
-        self._layout_panel: LayoutPanel | None = None
         self._apk_panel: ApkPanel | None = None
         self._btn_browse: QPushButton | None = None
         self._btn_reload: QPushButton | None = None
@@ -139,7 +140,14 @@ class MainWindow(QMainWindow):
         # Transitional (P3 migration)
         self._pending_select_after_reload: str | None = None
         self._action_buttons: list[QPushButton] = []
-        self._placeholders_dialog: PlaceholdersDialog | None = None
+        # Немодальные (show, не exec) — модальные QDialog на Linux/Windows
+        # часто не получают отдельной записи в панели задач/Alt-Tab, их не
+        # переключить «по-быстрому». Один живой экземпляр на режим,
+        # переиспользуется через load_module().
+        self._module_editor_dialogs: dict[EditorMode, ModuleEditorDialog] = {}
+        # Немодальный поиск/замена — держим один живой экземпляр, чтобы он
+        # сохранял запрос, настройки и результаты между открытиями.
+        self._apk_search_dialog: SearchDialog | None = None
 
         # CommandCoordinator (P3) — владеет логикой post-command refresh
         self._cmd_coord = CommandCoordinator(self)
@@ -177,6 +185,21 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self._populate_root_combo()
         self._restore_last_root()
+        # Снимок values-ru делается перед каждой записью — за месяцы работы это
+        # сотни папок и сотни мегабайт. Чистим один раз при старте, после того
+        # как окно уже собрано (папку с APK-бэкапами устройства не трогаем).
+        QTimer.singleShot(0, self._prune_backups_once)
+
+    def _prune_backups_once(self) -> None:
+        try:
+            removed, freed = prune_old_backups()
+        except OSError:
+            return
+        if removed:
+            self._status_label.setText(
+                f"Бэкапы: удалено {removed} снимков старше "
+                f"{BACKUP_MAX_AGE_DAYS} дней ({freed / 1024 / 1024:.0f} МБ)"
+            )
 
     @property
     def _modules(self) -> dict[str, ModuleInfo]:
@@ -227,19 +250,16 @@ class MainWindow(QMainWindow):
         self._btn_browse.clicked.connect(self._browse_root)
         self._btn_reload = QPushButton("Обновить")
         self._btn_reload.clicked.connect(self._reload_modules)
-        self._btn_apk_search = QPushButton("Поиск строки…")
+        # Один вход вместо трёх кнопок: область поиска выбирается внутри окна
+        # (values-ru с заменой / все файлы модуля / smali const-string).
+        self._btn_apk_search = QPushButton("Поиск…")
         self._btn_apk_search.setToolTip(
-            "Поиск подстроки в res/values-ru по всем загруженным модулям"
+            "Поиск по модулям: values-ru (с заменой), все файлы модуля "
+            "или хардкод в smali — переключатель «Где искать» в окне"
         )
         self._btn_apk_search.clicked.connect(self._open_apk_string_search)
-        self._btn_deep_search = QPushButton("Глубокий поиск…")
-        self._btn_deep_search.setToolTip(
-            "Поиск по всем файлам модуля, включая \\uXXXX в XML и smali"
-        )
-        self._btn_deep_search.clicked.connect(self._open_deep_search)
         title_layout.addWidget(self._btn_browse)
         title_layout.addWidget(self._btn_apk_search)
-        title_layout.addWidget(self._btn_deep_search)
         title_layout.addWidget(self._btn_reload)
         root_layout.addWidget(title_bar)
 
@@ -287,23 +307,29 @@ class MainWindow(QMainWindow):
         # P3: connect to panel's intent signals instead of passing callbacks
         self._translate_panel.run_fill_requested.connect(self._run_fill)
         self._translate_panel.dict_placeholders_json_requested.connect(self._quick_dict_placeholders_json)
+        self._translate_panel.placeholders_requested.connect(self._quick_placeholders)
         if self._module_sidebar:
             self._module_sidebar.checked_modules_changed.connect(
                 self._translate_panel.update_scope_label
             )
         self._action_buttons.append(self._translate_panel.run_fill_button)
+        self._action_buttons.append(self._translate_panel.placeholders_button)
         if hasattr(self._translate_panel, "dict_placeholders_json_button"):
             self._action_buttons.append(self._translate_panel.dict_placeholders_json_button)
-        self._layout_panel = LayoutPanel(
+        # Хардкод в layout — без своей панели: галочка в «Быстрых действиях»
+        # и пункт контекстного меню модуля; здесь только сборка аргументов.
+        # Поле префикса живёт во вкладке «Настройки», создаём заранее.
+        self._layout_prefix_edit = QLineEdit(DEFAULT_KEY_PREFIX)
+        self._layout_prefix_edit.setMaximumWidth(120)
+        self._layout_prefix_edit.setToolTip(
+            "Имена новых ключей: <префикс>_<слово> или <префикс>_0001.\n"
+            "Только латинские буквы, цифры и подчёркивание."
+        )
+        self._layout_hardcode = LayoutHardcode(
             session=self._session,
             get_checked_modules=self._checked_src_modules,
-            translate_panel=self._translate_panel,  # P3: for scope without lambda
-            parent=self,
-        )
-        self._layout_panel.run_button.clicked.connect(self._run_layout)
-        self._layout_panel.scan_button.clicked.connect(self._quick_layout_scan)
-        self._action_buttons.extend(
-            (self._layout_panel.run_button, self._layout_panel.scan_button)
+            translate_panel=self._translate_panel,
+            get_key_prefix=lambda: self._layout_prefix_edit.text(),
         )
         self._tabs = QTabWidget()
         self._tabs.addTab(self._build_overview_tab(), "Обзор")
@@ -318,12 +344,24 @@ class MainWindow(QMainWindow):
         # P3: signals instead of callbacks for actions
         self._conflicts_panel.apply_sources_requested.connect(self._apply_sources_to_apk_modules)
         self._conflicts_panel.init_conflicts_requested.connect(self._quick_init_conflicts)
-        self._tabs.addTab(self._conflicts_panel, "Конфликты")
         self._action_buttons.extend(self._conflicts_panel.toolbar_buttons[1:])
-        self._dictionary_panel = DictionaryPanel(runner=self._runner, theme=self._theme, session=self._session)
+        # Конфликты — не отдельная вкладка, а вид внутри «Словаря»:
+        # конфликт = одна исходная строка с разными переводами в словаре.
+        self._dictionary_panel = DictionaryPanel(
+            runner=self._runner,
+            theme=self._theme,
+            session=self._session,
+            conflicts_panel=self._conflicts_panel,
+        )
         self._dictionary_panel.merge_requested.connect(self._on_pending_merge_requested)
         self._dictionary_panel.search_requested.connect(self._open_dictionary_search)
+        self._dictionary_panel.sort_requested.connect(self._quick_sort)
+        self._dictionary_panel.audit_requested.connect(self._quick_audit)
+        self._dictionary_panel.fix_dates_requested.connect(self._quick_fix_dates)
+        self._action_buttons.extend(self._dictionary_panel.maintenance_buttons)
         self._tabs.addTab(self._dictionary_panel, "Словарь")
+        # после _build_actions_tab() — там создаётся _apk_panel
+        self._tabs.addTab(self._build_settings_tab(), "Настройки")
         self._tabs.addTab(self._build_log_tab(), "Лог")
         self._tabs.currentChanged.connect(self._on_tab_changed)
         content_layout.addWidget(self._tabs)
@@ -349,49 +387,15 @@ class MainWindow(QMainWindow):
         status.addPermanentWidget(self._btn_abort)
 
     def _build_overview_tab(self) -> QWidget:
+        # «Обзор» — дашборд: статистика проекта/модуля + главный сценарий
+        # (панель перевода). Сетка быстрых действий убрана: 6 из 7 кнопок
+        # дублировали то, что живёт во вкладках «Действия» и «Словарь».
         self._overview_panel = OverviewPanel(
             theme=self._theme,
             session=self._session,
             translate_panel=self._translate_panel,
-            quick_actions=[
-                (
-                    "Добавить в словарь пропущенные строки с заглушкой « »",
-                    "Заглушки\nв словарь",
-                    self._quick_placeholders,
-                    True,
-                ),
-                (
-                    "Добавить пропуски только в JSON-словарь, APK не меняется "
-                    "(collect --add-missing-placeholders; область — переключатель «Модули» выше)",
-                    "Заглушки\nтолько JSON",
-                    self._quick_dict_placeholders_json,
-                    False,
-                ),
-                (
-                    "Исправить в словарях шаблоны дат (月/年/日 → dd.MM.yyyy и плейсхолдеры)",
-                    "Формат\nдат",
-                    self._quick_fix_dates,
-                    False,
-                ),
-                (
-                    "Создать resolutions.json из conflicts — вариант с большинством модулей",
-                    "Шаблон\nконфл.",
-                    self._quick_init_conflicts,
-                    False,
-                ),
-                ("Поиск хардкода", "Скан\nlayout", self._quick_layout_scan, False),
-                ("Перенести хардкод в strings", "В\nstrings", self._quick_layout_inject, False),
-                (
-                    "Поиск непереведённого CJK/unicode в const-string по всем smali; "
-                    "можно сохранить отчёт с путями и номерами строк",
-                    "Хардкод\nsmali",
-                    self._open_smali_hardcode_search,
-                    False,
-                ),
-            ],
             parent=self,
         )
-        self._action_buttons.extend(self._overview_panel.quick_buttons)
         return self._overview_panel
 
     def _build_actions_tab(self) -> QWidget:
@@ -403,8 +407,6 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(14)
 
-        layout.addWidget(self._layout_panel)
-
         self._apk_panel = ApkPanel(
             run_cli=self._run_apk_cli,
             decompile_apk=self._decompile_apk_file,
@@ -413,74 +415,47 @@ class MainWindow(QMainWindow):
             runner=self._runner,
             parent=self,
         )
-        for btn in self._apk_panel.findChildren(QPushButton):
-            self._action_buttons.append(btn)
-        layout.addWidget(self._apk_panel)
+        self._action_buttons.extend(self._apk_panel.all_buttons())
+        # Настройки APK (инструменты/framework/подпись) — во вкладке «Настройки»,
+        # «Хардкод в layout» — в «Обзоре» рядом с переводом,
+        # «Обслуживание словаря» — во вкладке «Словарь».
+        layout.addWidget(self._apk_panel.actions_box)
 
-        # ── Хардкод в smali ─────────────────────────────────────────────
-        smali_group = QGroupBox("Хардкод в smali")
-        smali_form = QVBoxLayout(smali_group)
-        smali_hint = QLabel(
-            "Ищет непереведённый CJK и любые не-ASCII/unicode-строки в "
-            "<code>const-string</code> по всем модулям. Только поиск и отчёт, "
-            "ничего не меняет."
+        layout.addStretch()
+        scroll.setWidget(w)
+        return scroll
+
+    def _build_settings_tab(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
+        layout.addWidget(self._apk_panel.settings_box)
+
+        layout_box = QGroupBox("Хардкод в layout")
+        lay = QVBoxLayout(layout_box)
+        lay.setSpacing(8)
+        lay_hint = QLabel(
+            "При выносе захардкоженных текстов из layout в "
+            "<code>res/values/strings.xml</code> новым строкам даются имена с этим "
+            "префиксом. Сам вынос включается галочкой «Сначала вынести хардкод из "
+            "layout» в «Быстрых действиях» на вкладке <b>Обзор</b>."
         )
-        smali_hint.setObjectName("hintLabel")
-        smali_hint.setWordWrap(True)
-        smali_form.addWidget(smali_hint)
-        smali_row = QHBoxLayout()
-        btn_smali_hardcode = QPushButton("Поиск хардкода в smali…")
-        btn_smali_hardcode.clicked.connect(self._open_smali_hardcode_search)
-        self._action_buttons.append(btn_smali_hardcode)
-        smali_row.addWidget(btn_smali_hardcode)
-        smali_row.addStretch()
-        smali_form.addLayout(smali_row)
-        layout.addWidget(smali_group)
-
-        # ── 4. Обслуживание словаря ───────────────────────────────────────
-        dict_group = QGroupBox("4.  Обслуживание словаря")
-        dict_form = QVBoxLayout(dict_group)
-        dict_form.setSpacing(10)
-
-        dict_hint = QLabel(
-            "<b>Сортировать</b> — расставляет ключи A–Z, заглушки переносит в конец. "
-            "Запускайте после массовых правок JSON.<br>"
-            "<b>Аудит</b> — ищет подозрительные строки (Win→Победа, незакрытые теги). "
-            "Только отчёт, ничего не меняет.<br>"
-            "<b>Исправить даты</b> — заменяет «ММ месяц» на d.M.y и аналогичные шаблоны."
-        )
-        dict_hint.setObjectName("hintLabel")
-        dict_hint.setWordWrap(True)
-        dict_hint.setTextFormat(Qt.TextFormat.RichText)
-        dict_form.addWidget(dict_hint)
-
-        util_row = QHBoxLayout()
-        btn_dict_search = QPushButton("Поиск в словаре…")
-        btn_dict_search.setToolTip("Поиск по исходнику, переводу и модулям с правкой JSON")
-        btn_dict_search.clicked.connect(self._open_dictionary_search)
-        self._action_buttons.append(btn_dict_search)
-
-        btn_sort = QPushButton("Сортировать словарь")
-        btn_sort.setToolTip("sort_translation_libraries.py")
-        btn_sort.clicked.connect(self._quick_sort)
-        self._action_buttons.append(btn_sort)
-
-        btn_audit = QPushButton("Аудит переводов")
-        btn_audit.setToolTip("audit_translation_library.py --min-severity medium")
-        btn_audit.clicked.connect(self._quick_audit)
-        self._action_buttons.append(btn_audit)
-
-        btn_fix = QPushButton("Исправить даты")
-        btn_fix.setToolTip("fix_library_date_formats.py")
-        btn_fix.clicked.connect(self._quick_fix_dates)
-        self._action_buttons.append(btn_fix)
-
-        for btn in (btn_dict_search, btn_sort, btn_audit, btn_fix):
-            util_row.addWidget(btn)
-        util_row.addStretch()
-        dict_form.addLayout(util_row)
-
-        layout.addWidget(dict_group)
+        lay_hint.setObjectName("hintLabel")
+        lay_hint.setWordWrap(True)
+        lay.addWidget(lay_hint)
+        prefix_row = QHBoxLayout()
+        prefix_row.addWidget(QLabel("Префикс новых ключей:"))
+        prefix_row.addWidget(self._layout_prefix_edit)
+        example = QLabel("→ hw_settings, hw_0001…")
+        example.setObjectName("hintLabel")
+        prefix_row.addWidget(example)
+        prefix_row.addStretch()
+        lay.addLayout(prefix_row)
+        layout.addWidget(layout_box)
 
         layout.addStretch()
         scroll.setWidget(w)
@@ -585,7 +560,8 @@ class MainWindow(QMainWindow):
             self._conflicts_panel.reload()
             self._conflicts_panel.refresh_badges_from_cache()
         if self._tabs and self._tabs.currentIndex() == TAB_LOG:
-            self._tabs.setCurrentIndex(TAB_CONFLICTS)
+            self._tabs.setCurrentIndex(TAB_DICTIONARY)
+            self._dictionary_panel.show_conflicts()
 
     def _show_log_tab(self) -> None:
         self._tabs.setCurrentIndex(TAB_LOG)
@@ -685,21 +661,31 @@ class MainWindow(QMainWindow):
             )
             return
         try:
-            dlg = ValuesRuEditorDialog(
+            self._open_module_editor(
                 info,
-                theme=self._theme,
+                mode=EditorMode.ALL,
                 initial_filter=initial_filter,
                 focus_row_id=focus_row_id,
-                parent=self,
             )
-            dlg.module_saved.connect(self._refresh_module_stats)
-            dlg.exec()
         except Exception as exc:
             QMessageBox.critical(
                 self,
                 "values-ru",
                 f"Не удалось открыть редактор:\n{exc}",
             )
+
+    def _open_values_editor(self, info: ModuleInfo, dir_name: str) -> None:
+        values_dir = info.path / "res" / dir_name
+        if not values_dir.is_dir():
+            QMessageBox.warning(
+                self,
+                dir_name,
+                f"У модуля «{info.display}» нет папки res/{dir_name}.",
+            )
+            return
+        dlg = ValuesEditorDialog(info, dir_name, theme=self._theme, parent=self)
+        dlg.files_saved.connect(self._refresh_module_stats)
+        dlg.exec()
 
     def _open_apk_string_search(self) -> None:
         if not self._modules:
@@ -709,36 +695,37 @@ class MainWindow(QMainWindow):
                 "Сначала выберите папку проекта и нажмите «Обновить».",
             )
             return
-        dlg = ApkStringSearchDialog(
+        dlg = self._apk_search_dialog
+        if dlg is not None:
+            # Уже открывали — показать тот же экземпляр со всем состоянием.
+            dlg.show()
+            dlg.raise_()
+            dlg.activateWindow()
+            return
+        dlg = SearchDialog(
             session=self._session,
             theme=self._theme,
+            root=self._current_root(),
+            current_module_name=self._current_module_name(),
             parent=self,
         )
         dlg.hit_opened.connect(self._open_apk_search_hit)
-        dlg.exec()
+        dlg.modules_written.connect(self._refresh_module_stats_by_names)
+        self._apk_search_dialog = dlg
+        # Немодально (show, не exec) — главное окно остаётся доступным.
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
-    def _open_deep_search(self) -> None:
-        if not self._modules:
-            QMessageBox.information(
-                self,
-                "Глубокий поиск",
-                "Сначала выберите папку проекта и нажмите «Обновить».",
-            )
-            return
-        current = None
+    def _current_module_name(self) -> str | None:
         if self._session is not None:
-            current = self._session.current_module_name
-        elif self._module_sidebar:
-            current = self._module_sidebar.current_module_name()
-        dlg = DeepSearchDialog(
-            session=self._session,
-            current_module_name=current,
-            theme=self._theme,
-            parent=self,
-        )
-        dlg.exec()
+            return self._session.current_module_name
+        if self._module_sidebar:
+            return self._module_sidebar.current_module_name()
+        return None
 
     def _open_smali_hardcode_search(self, *, only_module: ModuleInfo | None = None) -> None:
+        """Из контекстного меню модуля — тот же поиск, сразу в области smali."""
         if not self._modules:
             QMessageBox.information(
                 self,
@@ -746,11 +733,13 @@ class MainWindow(QMainWindow):
                 "Сначала выберите папку проекта и нажмите «Обновить».",
             )
             return
-        dlg = SmaliHardcodeDialog(
+        dlg = SearchDialog(
             modules={only_module.name: only_module} if only_module else None,
             session=None if only_module else self._session,
             theme=self._theme,
             root=self._current_root(),
+            area=AREA_SMALI,
+            current_module_name=only_module.name if only_module else self._current_module_name(),
             parent=self,
         )
         dlg.exec()
@@ -793,7 +782,9 @@ class MainWindow(QMainWindow):
         self._btn_theme.setText(self._theme_mgr.toggle_button_icon())
         self._btn_theme.setToolTip(self._theme_mgr.toggle_button_tooltip())
         self._refresh_theme_styles()
-        if self._tabs.currentIndex() == TAB_CONFLICTS and self._conflicts_panel:
+        # Конфликты теперь страница внутри «Словаря» — перечитываем, только
+        # если выбран именно этот вид.
+        if self._conflicts_panel and self._dictionary_panel.conflicts_visible():
             self._conflicts_panel.reload()
 
     def _refresh_theme_styles(self) -> None:
@@ -971,9 +962,9 @@ class MainWindow(QMainWindow):
         event.ignore()
 
     def _on_tab_changed(self, index: int) -> None:
-        if index == TAB_CONFLICTS and self._conflicts_panel:
-            self._conflicts_panel.reload()
-        if index == TAB_PENDING and hasattr(self, "_dictionary_panel"):
+        # Словарь, pending и конфликты — одна вкладка; DictionaryPanel.reload()
+        # обновляет активный вид сам.
+        if index == TAB_DICTIONARY and hasattr(self, "_dictionary_panel"):
             self._dictionary_panel.reload()
 
     def _browse_root(self) -> None:
@@ -1095,6 +1086,56 @@ class MainWindow(QMainWindow):
             return None
         return self._modules.get(name)
 
+    def _open_module_editor(
+        self,
+        info: ModuleInfo,
+        *,
+        mode: EditorMode,
+        find_next_module: Callable[[str | None], ModuleInfo | None] | None = None,
+        initial_filter: str = "",
+        focus_row_id: str | None = None,
+    ) -> None:
+        """Открыть/переиспользовать окно редактора для заданного режима.
+
+        Немодально: modal QDialog на Linux/Windows часто не появляется в
+        панели задач и Alt-Tab отдельной записью — им неудобно переключаться.
+        На каждый режим — один живой экземпляр, второй клик по тому же
+        модулю просто поднимает окно.
+        """
+        dlg = self._module_editor_dialogs.get(mode)
+        if dlg is not None and dlg.isVisible():
+            if dlg.current_module().name == info.name:
+                if focus_row_id:
+                    dlg.focus_row(focus_row_id, filter_text=initial_filter or None)
+                dlg.raise_()
+                dlg.activateWindow()
+                return
+            if not dlg.load_module(
+                info, initial_filter=initial_filter or None, focus_row_id=focus_row_id
+            ):
+                return
+            dlg.raise_()
+            dlg.activateWindow()
+            return
+
+        dlg = ModuleEditorDialog(
+            info,
+            mode=mode,
+            theme=self._theme,
+            initial_filter=initial_filter,
+            focus_row_id=focus_row_id,
+            find_next_module=find_next_module,
+            parent=self,
+        )
+        dlg.module_saved.connect(self._refresh_module_stats)
+        dlg.module_changed.connect(self._on_module_editor_module_changed)
+        dlg.finished.connect(lambda: self._module_editor_dialogs.pop(mode, None))
+        self._module_editor_dialogs[mode] = dlg
+        self._on_module_editor_module_changed(info)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
     def _open_placeholders_dialog(self, info: ModuleInfo) -> None:
         if not info.is_src:
             return
@@ -1104,38 +1145,13 @@ class MainWindow(QMainWindow):
             self._session.update_stats(info.name, dict(stats or {}))
         elif self._module_sidebar:
             self._module_sidebar.update_list_item(info.name)
-
-        dlg = self._placeholders_dialog
-        if dlg is not None and dlg.isVisible():
-            if dlg.current_module().name == info.name:
-                dlg.raise_()
-                dlg.activateWindow()
-                return
-            if not dlg.load_module(info):
-                return
-            dlg.raise_()
-            dlg.activateWindow()
-            return
-
-        dlg = PlaceholdersDialog(
+        self._open_module_editor(
             info,
-            theme=self._theme,
+            mode=EditorMode.PLACEHOLDERS,
             find_next_module=self._find_next_module_with_placeholders,
-            parent=self,
         )
-        dlg.module_saved.connect(self._refresh_module_stats)
-        dlg.module_changed.connect(self._on_placeholders_module_changed)
-        dlg.finished.connect(self._on_placeholders_dialog_closed)
-        self._placeholders_dialog = dlg
-        self._on_placeholders_module_changed(info)
-        dlg.show()
-        dlg.raise_()
-        dlg.activateWindow()
 
-    def _on_placeholders_dialog_closed(self) -> None:
-        self._placeholders_dialog = None
-
-    def _on_placeholders_module_changed(self, info: ModuleInfo) -> None:
+    def _on_module_editor_module_changed(self, info: ModuleInfo) -> None:
         # Drive selection through session; overview/sidebar react via selection_changed (P3)
         if self._session is not None:
             self._session.set_current_module(info.name)
@@ -1159,7 +1175,10 @@ class MainWindow(QMainWindow):
             info = self._get_module(name)
             if not info or not info.is_src:
                 continue
-            stats = scan_module(info.path)
+            # Берём уже посчитанную статистику: раньше здесь сканировался с диска
+            # весь проект, причём в UI-потоке и при каждом открытии окна заглушек
+            # (кнопка «Следующий модуль» проверяет так свою доступность).
+            stats = info.stats or scan_module(info.path)
             info.stats = stats
             ph = int(stats.get("placeholders", 0))
             if ph > 0:
@@ -1173,7 +1192,11 @@ class MainWindow(QMainWindow):
         if info.is_apk_only:
             self._decompile_apk_entry(info)
             return
-        self._open_placeholders_dialog(info)
+        stats = info.stats or scan_module(info.path)
+        if int(stats.get("placeholders", 0) or 0) > 0:
+            self._open_placeholders_dialog(info)
+            return
+        self._open_module_align_dialog(info)
 
     def _on_sidebar_context_menu(self, pos, item: QListWidgetItem) -> None:
         self._on_module_context_menu(pos, item)
@@ -1185,23 +1208,15 @@ class MainWindow(QMainWindow):
         return info.path / "res" / "values"
 
     def _open_module_align_dialog(self, info: ModuleInfo) -> None:
-        mismatches = collect_module_dict_mismatches(info.path)
-        if not mismatches:
+        if not collect_module_dict_mismatches(info.path):
             QMessageBox.information(
                 self,
                 "Подстановка из словаря",
                 "Расхождений нет: values-ru совпадает со словарём или в словаре нет перевода.",
             )
             return
-        backup_module_values_ru(info.path)
-        dlg = ModuleAlignDialog(
-            info,
-            mismatches,
-            theme=self._theme,
-            parent=self,
-        )
-        dlg.module_saved.connect(self._refresh_module_stats)
-        dlg.exec()
+        # Бэкап делает сама модель перед каждой записью — заранее не нужен.
+        self._open_module_editor(info, mode=EditorMode.DRIFT)
 
     def _fill_single_module(self, info: ModuleInfo) -> None:
         panel = self._translate_panel
@@ -1282,8 +1297,10 @@ class MainWindow(QMainWindow):
         act_push_apk = menu.addAction("Push APK на устройство…")
         act_push_apk.setToolTip("adb root/remount/push (как push_common.sh)")
         menu.addSeparator()
-        act_values = menu.addAction("Открыть values")
-        act_values_ru = menu.addAction("Открыть values-ru")
+        act_values = menu.addAction("Открыть values…")
+        act_values.setToolTip("Файлы исходной папки values в окне программы, с правкой")
+        act_values_ru = menu.addAction("Открыть values-ru…")
+        act_values_ru.setToolTip("Файлы res/values-ru в окне программы, с правкой")
         act_explorer = menu.addAction("Открыть в проводнике")
         chosen = menu.exec(self._module_list.mapToGlobal(pos))
         if chosen == act_placeholders:
@@ -1303,9 +1320,9 @@ class MainWindow(QMainWindow):
         elif chosen == act_push_apk:
             self._push_apk_module(info)
         elif chosen == act_values:
-            self._open_path_in_explorer(self._locale_values_dir(info))
+            self._open_values_editor(info, self._locale_values_dir(info).name)
         elif chosen == act_values_ru:
-            self._open_path_in_explorer(info.path / "res" / "values-ru")
+            self._open_values_editor(info, "values-ru")
         elif chosen == act_explorer:
             self._open_module_in_explorer(info)
 
@@ -1336,6 +1353,10 @@ class MainWindow(QMainWindow):
 
     def _refresh_module_stats(self, info: ModuleInfo) -> None:
         self._session.refresh_stats([info.name])
+
+    def _refresh_module_stats_by_names(self, names: list[str]) -> None:
+        if names:
+            self._session.refresh_stats(list(names))
 
     def _set_commands_enabled(self, enabled: bool) -> None:
         for btn in self._action_buttons:
@@ -1402,6 +1423,10 @@ class MainWindow(QMainWindow):
     def _handle_prog(self, data: dict[str, Any]) -> None:
         """Update UI from machine [prog] lines emitted by fill/collect scripts."""
         self._last_prog = data
+        if not self._runner.is_running:
+            # Хвост stdout может прийти уже после finished(): без этой проверки
+            # строка [prog] снова показывала прогресс, и он крутился бесконечно.
+            return
         phase = data.get("phase")
         if phase == "start":
             total = int(data.get("total", 0) or 0)
@@ -1611,28 +1636,37 @@ class MainWindow(QMainWindow):
         if not args:
             return
         self._cmd_coord.request_refresh_after_command(reload_modules=True)
-        label = "fill"
-        if panel.wants_dictionary_collect_chain():
+
+        # Вынос хардкода из layout — подготовительный шаг: тексты сначала должны
+        # попасть в strings.xml, иначе переводить в них нечего.
+        steps: list[tuple[list[str], str]] = []
+        if panel.wants_layout_hardcode():
+            layout_args = self._layout_hardcode.build_args()
+            if layout_args is None:
+                QMessageBox.warning(
+                    self,
+                    "Хардкод в layout",
+                    "Выберите модуль слева, отметьте модули чекбоксом "
+                    "или включите «Все в папке».",
+                )
+                return
+            steps.append((layout_args, "layout inject"))
+        steps.append((args, "fill"))
+
+        wants_collect = panel.wants_dictionary_collect_chain() or (
+            panel.wants_auto_collect() and self._current_root() is not None
+        )
+        if wants_collect:
             collect_steps = self._collect_steps()
             if not collect_steps:
                 return
-            self._runner.enqueue(args, label)
-            for collect_args, collect_label in collect_steps:
-                self._runner.enqueue(collect_args, collect_label)
-            self._show_log_tab()
-            return
-        if panel.wants_auto_collect():
-            root = self._current_root()
-            if root:
-                collect_steps = self._collect_steps()
-                if not collect_steps:
-                    return
-                self._runner.enqueue(args, label)
-                for collect_args, collect_label in collect_steps:
-                    self._runner.enqueue(collect_args, collect_label)
-                self._show_log_tab()
-                return
-        self._runner.run_single(args, label)
+            steps.extend(collect_steps)
+
+        if len(steps) == 1:
+            self._runner.run_single(steps[0][0], steps[0][1])
+        else:
+            for step_args, step_label in steps:
+                self._runner.enqueue(step_args, step_label)
         self._show_log_tab()
 
     def _run_ensure_dictionary_only(self) -> None:
@@ -1729,48 +1763,10 @@ class MainWindow(QMainWindow):
         self._runner.run_single(args, "fix date formats")
         self._show_log_tab()
 
-    def _run_layout(self) -> None:
-        panel = self._layout_panel
-        if not panel:
-            return
-        args = panel.build_args(parent=self)
-        if not args:
-            return
-        self._cmd_coord.request_refresh_after_command(reload_modules=True)
-        self._runner.run_single(args, panel.mode_label())
-        self._show_log_tab()
-
     def _run_layout_for_module(self, info: ModuleInfo) -> None:
-        panel = self._layout_panel
-        if not panel:
-            return
-        args = panel.build_args_for_module(info)
+        args = self._layout_hardcode.build_args_for_module(info)
         self._cmd_coord.request_refresh_after_command(reload_modules=True)
-        self._runner.run_single(args, f"{panel.mode_label()} {info.display}")
-        self._show_log_tab()
-
-    def _quick_layout_scan(self) -> None:
-        panel = self._layout_panel
-        if not panel:
-            return
-        panel.prepare_report()
-        args = panel.build_args(parent=self, mode="report")
-        if not args:
-            return
-        self._cmd_coord.request_refresh_after_command(reload_modules=True)
-        self._runner.run_single(args, "layout scan")
-        self._show_log_tab()
-
-    def _quick_layout_inject(self) -> None:
-        panel = self._layout_panel
-        if not panel:
-            return
-        panel.prepare_inject(dry_run=False)
-        args = panel.build_args(parent=self, mode="inject")
-        if not args:
-            return
-        self._cmd_coord.request_refresh_after_command(reload_modules=True)
-        self._runner.run_single(args, "layout inject")
+        self._runner.run_single(args, f"layout inject {info.display}")
         self._show_log_tab()
 
     def _quick_init_conflicts(self) -> None:

@@ -48,7 +48,7 @@ class FillModuleOptions:
         return cls(
             mode=mode,
             no_overwrite=panel._chk_no_overwrite.isChecked(),
-            dry_run=panel._chk_dry_run.isChecked(),
+            # dry_run — только в этом диалоге; в «Быстрых действиях» его нет.
             strings_only=panel._chk_strings_only.isChecked(),
             auto_collect=panel._chk_auto_collect.isChecked(),
         )

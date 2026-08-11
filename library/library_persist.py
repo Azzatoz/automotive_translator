@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import time
 from pathlib import Path
 
@@ -43,6 +45,36 @@ def load_track_map(path: Path) -> dict[str, str]:
     return {str(k): str(v) for k, v in sm.items()}
 
 
+def atomic_write_text(path: Path, text: str) -> None:
+    """Запись через уникальный временный файл в той же папке + fsync + rename.
+
+    Раньше tmp назывался «<файл>.json.tmp» — одно имя на всех. Два писателя
+    одновременно (несколько окон программы + CLI-скрипты) писали в один и тот
+    же tmp, и в словарь уезжал обрезанный файл: у последней записи пропадала
+    кавычка, JSON переставал читаться целиком.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # mkstemp даёт 0600 — без этого файл словаря после записи терял права на чтение
+    try:
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def save_track_map(
     path: Path,
     track: Track,
@@ -72,6 +104,4 @@ def save_track_map(
     }
     if merged_meta:
         payload["meta"] = merged_meta
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")

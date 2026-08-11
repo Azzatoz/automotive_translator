@@ -1,0 +1,32 @@
+{
+  "en": {
+    "language and input type": "Язык и способ ввода",
+    "unlock": "Разблокировать",
+    "update": "Обновить",
+    "update success": "Обновление выполнено",
+    "usermode": "Пользовательский режим",
+    "value(h):": "Значение (ч):",
+    "vehicle parking charging mode, please set SOC on the drive page": "Режим зарядки на стоянке: задайте уровень заряда на странице движения",
+    "version %1s": "Версия %1s",
+    "version number": "Номер версии",
+    "vibrate control": "Управление вибрацией",
+    "virtual": "Виртуальный",
+    "vocabulary": "Словарь",
+    "voice": "Голос",
+    "volume control": "Управление громкостью",
+    "wait": "Подождите",
+    "width": "Ширина",
+    "you are not the inner test one!": "Вы не участник внутреннего тестирования!",
+    "your system version is too low to support voice recognization": "Версия системы слишком старая, распознавание речи не поддерживается",
+    "° C": "°C",
+    "“Gateway”": "«Шлюз»",
+    "【Shift+enter】Change the input type": "【Shift+Enter】Смена способа ввода",
+    "【Shift+enter】Choose the English mode": "【Shift+Enter】Переход в английский режим",
+    "【U、I、O、J、K】Match the Bihua": "【U, I, O, J, K】Подбор по чертам",
+    "【shift+space】Switch the language；【ALT+space】Change to the input of symbol": "【Shift+Space】Смена языка; 【Alt+Space】Переход к вводу символов",
+    "：Restore successfully": ": восстановление выполнено",
+    "：Successful backup": ": резервная копия создана",
+    "：no user dictionary to backup": ": нет пользовательского словаря для резервного копирования",
+    "：no user dictionary to restore": ": нет пользовательского словаря для восстановления"
+  }
+}

@@ -8,5 +8,11 @@ from __future__ import annotations
 from .command_coordinator import CommandCoordinator
 from .module_registry import ModuleRegistry
 from .project_session import ProjectSession
+from .session_scope import SessionScopeMixin
 
-__all__ = ["CommandCoordinator", "ModuleRegistry", "ProjectSession"]
+__all__ = [
+    "CommandCoordinator",
+    "ModuleRegistry",
+    "ProjectSession",
+    "SessionScopeMixin",
+]

@@ -1,16 +1,232 @@
 {
   "schema_version": 1,
   "resolutions": {
+    "\"当前零重力座椅靠背⻆度过大\n行⻋过程中存在安全⻛险\"": {
+      "chosen": "Слишком большой угол спинки zero-G. Риск при движении.",
+      "variants": {
+        "\"Текущий угол наклона спинки кресла с эффектом нулевой гравитации\nслишком велик, что может представлять опасность во время движения\"": [
+          "WT_VisualizationService_src"
+        ],
+        "Слишком большой угол спинки zero-G. Риск при движении.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=-1.1 gap=8.7 (mods=1, len=54, trailing_dot)"
+    },
     "%d 条新通知": {
       "chosen": "%d новое уведомление",
       "variants": {
         "%d новое уведомление": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "trackmode_src",
           "vehiclecenter_src"
         ],
         "%d нового уведомления": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "dvr_src",
+          "parking_apa_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "trackmode_src",
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=197.0 gap=70.2 (mods=20, len=20)"
+    },
+    "%tY年%tm月": {
+      "chosen": "Год:%tY,месяц:%tm",
+      "variants": {
+        "Год:%tY,месяц:%tm": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "%tY г. %tm мес.": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=177.4 gap=172.7 (mods=18, len=17)"
+    },
+    "*场景名称重复": {
+      "chosen": "*Имя сценария уже есть",
+      "variants": {
+        "*Имя сценария повторяется": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "*Имя сценария уже есть": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "Delete 键": {
+      "chosen": "Delete",
+      "variants": {
+        "Delete": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "sceneengine_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Клавиша Delete": [
+          "WT_IncallPersonalCenter_src",
+          "camera_hmi_src"
+        ]
+      },
+      "note": "auto: score=209.1 gap=191.2 (mods=21, len=6)"
+    },
+    "HIFI原声": {
+      "chosen": "HIFI",
+      "variants": {
+        "HIFI": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "HIFI оригинал": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "MTP（媒体传输协议）": {
+      "chosen": "MTP (протокол передачи мультимедиа)",
+      "variants": {
+        "MTP (протокол передачи мультимедиа)": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "MTP": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=14.8 gap=5.2 (mods=2, len=35)"
+    },
+    "PTP（图片传输协议）": {
+      "chosen": "PTP (протокол передачи изображений)",
+      "variants": {
+        "PTP (протокол передачи изображений)": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "PTP": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=14.8 gap=5.2 (mods=2, len=35)"
+    },
+    "P挡故障，请检查维修": {
+      "chosen": "Неисправность P, обратитесь в сервис",
+      "variants": {
+        "Неисправность P, обратитесь в сервис": [
+          "WT_VisualizationService_src"
+        ],
+        "Неисправность передачи P. Требуется обслуживание": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "USB无音乐": {
+      "chosen": "Музыки на USB нет",
+      "variants": {
+        "Музыки на USB нет": [
+          "launcher_src"
+        ],
+        "НаUSB-накопителе нет музыкальных файлов": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=7.5 gap=3.3 (mods=1, len=17)"
+    },
+    "U盘上传": {
+      "chosen": "Загрузка с USB",
+      "variants": {
+        "Загрузка с USB-накопителя": [
+          "vehiclecenter_src"
+        ],
+        "USB": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "manual correction"
+    },
+    "U盘已拔出": {
+      "chosen": "USB извлечён",
+      "variants": {
+        "USB извлечён": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "USB-флеш-накопитель был извлечен": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "U盘未连接": {
+      "chosen": "USB не подключён",
+      "variants": {
+        "USB-накопитель не подключён": [
+          "player_mediacenter_src"
+        ],
+        "Флешка не подключена": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "《隐私政策》": {
       "chosen": "Политика конфиденциальности",
@@ -18,32 +234,478 @@
         "《Политика конфиденциальности》": [
           "vehiclecenter_src"
         ],
-        "Политика конфиденциальности": [
+        "Политики конфиденциальности": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "一档": {
+      "chosen": "Уровень 1",
+      "variants": {
+        "Первая передача": [
+          "WT_VisualizationService_src"
+        ],
+        "Уровень 1": [
+          "airconditioner_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "上一页": {
+      "chosen": "Предыдущая страница",
+      "variants": {
+        "Назад": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Предыдущая страница": [
+          "camera_hmi_src",
+          "launcher_src"
+        ]
+      },
+      "note": "auto: score=17.1 gap=7.9 (mods=2, len=19)"
+    },
+    "上一首": {
+      "chosen": "Предыдущая",
+      "variants": {
+        "Предыдущий трек": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Предыдущая": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "上传失败": {
+      "chosen": "Загрузка не удалась",
+      "variants": {
+        "Загрузка не удалась": [
+          "camera_hmi_src",
+          "vehiclecenter_src"
+        ],
+        "Ошибка загрузки": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=17.1 gap=9.4 (mods=2, len=19)"
+    },
+    "上传成功": {
+      "chosen": "Загрузка успешна",
+      "variants": {
+        "Загрузка успешна": [
+          "camera_hmi_src",
+          "vehiclecenter_src"
+        ],
+        "Загружено": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=17.6 gap=9.0 (mods=2, len=16)"
+    },
+    "上午": {
+      "chosen": "Утро",
+      "variants": {
+        "Утро": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "AM": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=209.4 gap=179.7 (mods=21, len=4)"
+    },
+    "上车问候音": {
+      "chosen": "Звук приветствия при посадке",
+      "variants": {
+        "Звук приветствия при посадке": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Приветствие": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=15.8 gap=7.5 (mods=2, len=28)"
     },
     "下一步": {
       "chosen": "Далее",
       "variants": {
+        "Далее": [
+          "WT_SmartSoundEffect_src",
+          "camera_hmi_src",
+          "settings_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
         "Следующий": [
           "vehiclecenter_src"
-        ],
-        "Далее": [
-          "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=49.2 gap=40.6 (mods=5, len=5)"
     },
-    "优雅": {
-      "chosen": "Элегантный",
+    "下一页": {
+      "chosen": "Следующая страница",
       "variants": {
-        "Элегантность": [
-          "vehiclecenter_src"
+        "Далее": [
+          "WT_SmartSoundEffect_src"
         ],
-        "Элегантный": [
+        "Следующая страница": [
+          "camera_hmi_src",
+          "launcher_src"
+        ]
+      },
+      "note": "auto: score=17.3 gap=8.1 (mods=2, len=18)"
+    },
+    "下一首": {
+      "chosen": "Следующий трек",
+      "variants": {
+        "Следующий трек": [
+          "WT_SmartSoundEffect_src",
+          "trackmode_src"
+        ],
+        "Следующая": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=17.9 gap=9.2 (mods=2, len=14)"
+    },
+    "下午": {
+      "chosen": "После полудня",
+      "variants": {
+        "После полудня": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "PM": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=208.1 gap=178.4 (mods=21, len=13)"
+    },
+    "下车欢送音": {
+      "chosen": "Прощание",
+      "variants": {
+        "Прощание": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Прощальный звук при выходе": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "下载": {
+      "chosen": "Скачивание",
+      "variants": {
+        "Скачивание": [
+          "WT_AppStore_src",
+          "filemanager_src",
+          "launcher_src",
+          "settings_src",
+          "vehiclecenter_src"
+        ],
+        "Скачать": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=48.5 gap=39.5 (mods=5, len=10)"
+    },
+    "下载中": {
+      "chosen": "Загрузка",
+      "variants": {
+        "Загрузка": [
+          "WT_AppStore_src",
+          "launcher_src"
+        ],
+        "Загрузка…": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=18.8 gap=10.2 (mods=2, len=8)"
+    },
+    "下载内容": {
+      "chosen": "Скачанные",
+      "variants": {
+        "Скачанные": [
+          "filemanager_src",
+          "settings_src"
+        ],
+        "Скачивания": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=18.6 gap=10.1 (mods=2, len=9)"
+    },
+    "不允许": {
+      "chosen": "Нет",
+      "variants": {
+        "Нет": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Запрещено": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=19.6 gap=10.9 (mods=2, len=3)"
+    },
+    "不再提示": {
+      "chosen": "Больше не показывать",
+      "variants": {
+        "Больше не показывать": [
+          "WT_AISceneMode_src-signed_src",
+          "parking_apa_src"
+        ],
+        "Не показывать": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=17.0 gap=8.9 (mods=2, len=20)"
+    },
+    "不再提醒": {
+      "chosen": "Больше не напоминать",
+      "variants": {
+        "Больше не напоминать": [
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_VisualizationService_src",
+          "launcher_src",
+          "scenarios_scenemode_src"
+        ],
+        "Больше никаких напоминаний": [
+          "player_mediacenter_src",
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=47.0 gap=30.9 (mods=5, len=20)"
+    },
+    "不用了": {
+      "chosen": "Не нужно",
+      "variants": {
+        "НЕТ": [
+          "settings_src"
+        ],
+        "Нет необходимости": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "且提前满足(选填)": {
+      "chosen": "И заранее (необяз.)",
+      "variants": {
+        "И заранее выполнено (необязательно)": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "И заранее (необяз.)": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "个性化": {
+      "chosen": "Индивидуальный",
+      "variants": {
+        "Индивидуальный": [
+          "WT_VisualizationService_src",
+          "launcher_src"
+        ],
+        "Индивид.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=17.9 gap=12.1 (mods=2, len=14)"
+    },
+    "个性化声效": {
+      "chosen": "Индив. звук",
+      "variants": {
+        "Индив. звук": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Звуковое эффекты": [
+          "launcher_src"
+        ],
+        "Пользовательский звуковой эффект": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "为保证K歌体验，头枕模式暂不可用": {
+      "chosen": "Для караоке подголовники недоступны",
+      "variants": {
+        "Для караоке подголовники недоступны": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Для караоке подголовник временно недоступен": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "主题": {
+      "chosen": "Тема",
+      "variants": {
+        "Настр. темы": [
+          "vehiclecenter_src"
+        ],
+        "Название темы": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual correction"
+    },
+    "主驾位置": {
+      "chosen": "Положение водителя",
+      "variants": {
+        "Водительская позиция": [
+          "WT_VisualizationService_src"
+        ],
+        "Положение сиденья": [
+          "WT_VisualizationService_src"
+        ],
+        "Водительское положение": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "二维码加载失败，请重试": {
+      "chosen": "Ошибка QR-кода, повторите",
+      "variants": {
+        "Ошибка QR-кода, повторите": [
+          "WT_IncallPersonalCenter_src"
+        ],
+        "Ошибка загрузки, повторите позже": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "互联网连接": {
+      "chosen": "Подключение к Интернету",
+      "variants": {
+        "Подключение к Интернету": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Доступ к Интернету": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=16.6 gap=9.2 (mods=2, len=23)"
+    },
+    "仍要播放": {
+      "chosen": "Всё равно играть",
+      "variants": {
+        "Все еще воспроизводится": [
+          "filemanager_src"
+        ],
+        "Включить": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "伴随关机的欢送音效": {
+      "chosen": "Прощальный звук при выключении",
+      "variants": {
+        "Прощальный звук при выключении": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "\"Прощальный звуковой\nэффект при выключении\"": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "伴随开机的问候音效": {
+      "chosen": "Приветствие при включении",
+      "variants": {
+        "Приветствие при включении": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "\"Приветственный звуковой\nэффект при включении\"": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=6.2 gap=3.1 (mods=1, len=25)"
+    },
+    "位置": {
+      "chosen": "Местоположение",
+      "variants": {
+        "Местоположение": [
+          "camera_hmi_src",
+          "launcher_src",
+          "settings_src"
+        ],
+        "Геолокация": [
+          "WT_VisualizationService_src"
+        ],
+        "Местоположение испытания": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=27.9 gap=19.4 (mods=3, len=14)"
+    },
+    "位置调用失败": {
+      "chosen": "Ошибка вызова позиции",
+      "variants": {
+        "Ошибка геолокации": [
+          "WT_VisualizationService_src"
+        ],
+        "Не удалось определить местоположение": [
+          "WT_VisualizationService_src"
+        ],
+        "Ошибка вызова позиции": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual correction"
     },
     "你好，我是小安，很高兴认识你": {
       "chosen": "Привет, я Сяо Ань, рад знакомству",
@@ -54,49 +716,248 @@
         "Привет, я Сяо Ань, рад знакомству": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=5.0 gap=4.9 (mods=1, len=33)"
+    },
+    "使用": {
+      "chosen": "Использовать",
+      "variants": {
+        "Применить": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Использовать": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual correction"
     },
     "使用系统语言": {
       "chosen": "Язык системы",
       "variants": {
+        "Языки системы": [
+          "settings_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
         "Язык системы": [
           "vehiclecenter_src"
-        ],
-        "Языки системы": [
-          "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual correction"
     },
-    "关于%1$s": {
-      "chosen": "О функции \\\"%1$s\\\"",
+    "保存": {
+      "chosen": "Сохранить",
       "variants": {
-        "О %s": [
+        "Сохранить": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "dvr_src",
+          "parking_apa_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "trackmode_src",
           "vehiclecenter_src"
         ],
-        "О функции \\\"%1$s\\\"": [
+        "Готово": [
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "carplay_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "phone_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src"
+        ]
+      },
+      "note": "auto: score=128.7 gap=19.6 (mods=13, len=9)"
+    },
+    "保存场景卡片": {
+      "chosen": "Сохранить карточку сценария",
+      "variants": {
+        "Сохранить карточку сценария": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Сохранить карточку сцены": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "保存失败": {
+      "chosen": "Не удалось сохранить",
+      "variants": {
+        "Не удалось сохранить": [
+          "WT_AISceneMode_src-signed_src",
+          "dvr_src"
+        ],
+        "Ошибка сохранения": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=17.0 gap=9.6 (mods=2, len=20)"
+    },
+    "保存已编辑内容": {
+      "chosen": "Сохранить правки",
+      "variants": {
+        "Сохранить изменения": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Сохранить правки": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "保存成功": {
+      "chosen": "Сохранено",
+      "variants": {
+        "Сохранено": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Сохранено успешно": [
+          "trackmode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "允许": {
+      "chosen": "Да",
+      "variants": {
+        "Да": [
+          "WT_CarLink_src",
+          "settings_src",
+          "systemui_src"
+        ],
+        "Разрешено": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=29.7 gap=21.0 (mods=3, len=2)"
+    },
+    "全开": {
+      "chosen": "Макс",
+      "variants": {
+        "Открыть": [
+          "vehiclecenter_src"
+        ],
+        "Макс": [
+          "carlauncher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "全车": {
+      "chosen": "Весь салон",
+      "variants": {
+        "Весь салон": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Вся машина": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "全选": {
+      "chosen": "Выбрать всё",
+      "variants": {
+        "Выбрать все": [
+          "camera_hmi_src",
+          "filemanager_src",
+          "sceneengine_src",
+          "settings_src"
+        ],
+        "выбрать все": [
+          "WT_VisualizationService_src",
+          "dvr_src",
+          "player_mediacenter_src"
+        ],
+        "Выбрать всё": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "公里": {
+      "chosen": "km",
+      "variants": {
+        "Км": [
+          "launcher_src"
+        ],
+        "km": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "关于": {
+      "chosen": "О системе",
+      "variants": {
+        "О системе": [
+          "WT_AppStore_src",
+          "launcher_src"
+        ],
+        "О сайте": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=18.6 gap=24.7 (mods=2, len=9)"
     },
     "关闭": {
-      "chosen": "Выкл.",
+      "chosen": "ВЫКЛ",
       "variants": {
-        "Отключено": [
+        "ВЫКЛ": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "sceneengine_src",
+          "settings_src",
+          "trackmode_src",
           "vehiclecenter_src"
         ],
         "Выкл.": [
+          "WT_VisualizationService_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
-        "ВЫКЛ": [
-          "vehiclecenter_src"
-        ],
-        "Выключить": [
+        "Отключено": [
+          "airconditioner_src",
           "vehiclecenter_src"
         ],
         "Закрыть": [
+          "WT_VisualizationService_src",
+          "carlauncher_src",
+          "parking_apa_src",
           "vehiclecenter_src"
+        ],
+        "Выкл": [
+          "WT_VisualizationService_src"
         ]
-      }
+      },
+      "note": "auto: score=219.4 gap=180.4 (mods=22, len=4)"
     },
     "关闭头枕": {
       "chosen": "Выкл. подголовник",
@@ -107,29 +968,379 @@
         "Выкл. подголовник": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "再次输入": {
+      "chosen": "Повторный ввод",
+      "variants": {
+        "Повторный ввод": [
+          "systemui_src"
+        ],
+        "Ввод": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "切换设备": {
+      "chosen": "Сменить устройство",
+      "variants": {
+        "Переключить устройство": [
+          "player_mediacenter_src"
+        ],
+        "Сменить устройство": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "切换账号": {
+      "chosen": "Сменить пользователя",
+      "variants": {
+        "Сменить пользователя": [
+          "WT_IncallPersonalCenter_src"
+        ],
+        "Отмена": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "创建": {
+      "chosen": "Создать",
+      "variants": {
+        "Создать": [
+          "WT_AISceneMode_src-signed_src",
+          "settings_src"
+        ],
+        "Создавать": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=18.9 gap=10.3 (mods=2, len=7)"
+    },
+    "删除": {
+      "chosen": "Удалить",
+      "variants": {
+        "Удалить": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "camera_hmi_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "phone_src",
+          "settings_src",
+          "vehiclecenter_src"
+        ],
+        "Delete": [
+          "player_mediacenter_src"
+        ],
+        "Клавиша удаления": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=109.0 gap=99.9 (mods=11, len=7)"
+    },
+    "删除场景卡": {
+      "chosen": "Удалить карточку сценария",
+      "variants": {
+        "Удалить карточку сценария": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Удалить карточку сцены": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "删除成功": {
+      "chosen": "успешно удалено",
+      "variants": {
+        "успешно удалено": [
+          "dvr_src",
+          "filemanager_src"
+        ],
+        "Удаление завершено": [
+          "scenarios_scenemode_src"
+        ],
+        "Успешно удалено": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=17.8 gap=10.0 (mods=2, len=15)"
+    },
+    "刷新": {
+      "chosen": "Обновить",
+      "variants": {
+        "Обновить": [
+          "WT_SmartSoundEffect_src",
+          "sceneengine_src",
+          "settings_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Сбросить настройки": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=48.8 gap=41.5 (mods=5, len=8)"
+    },
+    "前往": {
+      "chosen": "Перейти",
+      "variants": {
+        "Перейти": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Перейти к": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "前除霜": {
+      "chosen": "Обогрев лобового стекла",
+      "variants": {
+        "Обогрев лобового стекла": [
+          "camera_hmi_src",
+          "launcher_src"
+        ],
+        "Передний обогрев": [
+          "airconditioner_src"
+        ]
+      },
+      "note": "auto: score=16.6 gap=9.0 (mods=2, len=23)"
+    },
+    "剩余充电时间": {
+      "chosen": "До полной зарядки",
+      "variants": {
+        "До полной зарядки": [
+          "settings_src"
+        ],
+        "Оставшееся время зарядки": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "副驾零重力座椅": {
+      "chosen": "Пассаж. zero-G",
+      "variants": {
+        "Нулевая гравитация п.": [
+          "WT_VisualizationService_src"
+        ],
+        "Пассажирское сиденье в режиме Невесомость": [
+          "WT_VisualizationService_src"
+        ],
+        "Пассажирское сиденье zero-G": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "加载中": {
+      "chosen": "Загрузка…",
+      "variants": {
+        "Загрузка не удалась. Проверьте сеть и попробуйте снова.": [
+          "launcher_src",
+          "trackmode_src"
+        ],
+        "Загрузка…": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Идет загрузка": [
+          "dvr_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "加载失败": {
+      "chosen": "Не удалось загрузить",
+      "variants": {
+        "Не удалось загрузить": [
+          "WT_AppStore_src",
+          "WT_IncallPersonalCenter_src",
+          "launcher_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src"
+        ],
+        "Ошибка загрузки": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=47.0 gap=19.2 (mods=5, len=20)"
+    },
+    "加载失败，请检查网络或重试": {
+      "chosen": "Ошибка загрузки. Проверьте сеть или повторите",
+      "variants": {
+        "Ошибка загрузки, проверьте сеть или повторите попытку": [
+          "player_mediacenter_src"
+        ],
+        "Ошибка загрузки. Проверьте сеть или повторите": [
+          "WT_AppStore_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "加载失败，请点我重试": {
+      "chosen": "Ошибка загрузки, нажмите для повтора",
+      "variants": {
+        "Ошибка загрузки, нажмите для повтора": [
+          "WT_AppStore_src",
+          "camera_hmi_src",
+          "dvr_src",
+          "launcher_src",
+          "trackmode_src"
+        ],
+        "Ошибка. Нажмите для повтора": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=44.6 gap=38.6 (mods=5, len=36)"
+    },
+    "动态": {
+      "chosen": "Динам.",
+      "variants": {
+        "Динам.": [
+          "WT_SmartSoundEffect_src",
+          "vehiclecenter_src"
+        ],
+        "Обстановка": [
+          "camera_hmi_src"
+        ]
+      },
+      "note": "auto: score=16.1 gap=7.6 (mods=2, len=6, trailing_dot)"
+    },
+    "去设置": {
+      "chosen": "Перейти в настройки",
+      "variants": {
+        "Перейти в настройки": [
+          "WT_VisualizationService_src",
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Перейти к настройкам": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=27.1 gap=20.1 (mods=3, len=19)"
+    },
+    "发现新的可用设备": {
+      "chosen": "Найдено новое устройство",
+      "variants": {
+        "Обнаружить новое доступное оборудование": [
+          "systemui_src"
+        ],
+        "Поиск новых устройств": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "取消": {
+      "chosen": "Отмена",
+      "variants": {
+        "Отмена": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "sceneengine_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Отменить": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=209.1 gap=200.3 (mods=21, len=6)"
+    },
+    "取消%ds": {
+      "chosen": "Отмена %ds",
+      "variants": {
+        "Отмена %dс": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Отмена %ds": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "取消保存": {
       "chosen": "Удалить",
       "variants": {
         "Удалить": [
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
         "Отмена сохранения": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=28.9 gap=21.5 (mods=3, len=7)"
+    },
+    "取消全选": {
+      "chosen": "Снять выделение всех",
+      "variants": {
+        "Снять выделение всех": [
+          "camera_hmi_src",
+          "dvr_src",
+          "filemanager_src"
+        ],
+        "Отменить все выборы": [
+          "player_mediacenter_src"
+        ],
+        "Снять выделение со всех": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=27.0 gap=19.9 (mods=3, len=20)"
     },
     "取消（%1$sS）": {
       "chosen": "Отмена（%1$sS）",
       "variants": {
-        "Отмена(%4$sS)": [
+        "Отмена（%1$sS）": [
+          "WT_VisualizationService_src",
           "vehiclecenter_src"
         ],
-        "Отмена（%1$sS）": [
+        "Отмена(%4$sS)": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=18.1 gap=10.0 (mods=2, len=13)"
+    },
+    "只有头枕扬声器发声，其余扬声器静音": {
+      "chosen": "Звук только из подголовников",
+      "variants": {
+        "Звучат только динамики в подголовниках, остальные динамики отключены.": [
+          "vehiclecenter_src"
+        ],
+        "Звук только из подголовников": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=5.8 gap=9.1 (mods=1, len=28)"
     },
     "可用设备": {
       "chosen": "Доступные устройства",
@@ -140,45 +1351,356 @@
         "Доступные устройства": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "可通过“%1$s”使用": {
+      "chosen": "Доступно через приложение \\\"%1$s\\\"",
+      "variants": {
+        "Доступно через приложение \\\"%1$s\\\"": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Доступно через %1$s": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=14.9 gap=7.8 (mods=2, len=34)"
+    },
+    "右后": {
+      "chosen": "Справа сзади",
+      "variants": {
+        "Справа сзади": [
+          "WT_VisualizationService_src"
+        ],
+        "Правый задний": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "右后视镜": {
+      "chosen": "Правое зеркало",
+      "variants": {
+        "Правое зеркало заднего вида": [
+          "WT_VisualizationService_src"
+        ],
+        "Правое зеркало": [
+          "camera_hmi_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "同步": {
+      "chosen": "Синхронизация",
+      "variants": {
+        "Синхронизация": [
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "settings_src"
+        ],
+        "Синхр.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=28.1 gap=22.0 (mods=3, len=13)"
+    },
+    "后视图": {
+      "chosen": "Сзади",
+      "variants": {
+        "Вид сзади": [
+          "dvr_src"
+        ],
+        "Сзади": [
+          "parking_apa_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "后视镜展开": {
+      "chosen": "Зеркала разложены",
+      "variants": {
+        "Зеркала разложены": [
+          "camera_hmi_src"
+        ],
+        "Развернуть зеркала": [
+          "carlauncher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "后视镜折叠": {
+      "chosen": "Зеркала складываются",
+      "variants": {
+        "Складывание зеркал заднего вида": [
+          "camera_hmi_src"
+        ],
+        "Зеркала складываются": [
+          "carlauncher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "后视镜调节": {
+      "chosen": "Рег. Зеркал",
+      "variants": {
+        "Рег. Зеркал": [
+          "carlauncher_src"
+        ],
+        "Регулировка": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "后雾灯": {
+      "chosen": "Задние ПТФ",
+      "variants": {
+        "Задние противотуманные фары": [
+          "camera_hmi_src"
+        ],
+        "Задние ПТФ": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "周日": {
+      "chosen": "Вс",
+      "variants": {
+        "Воскресенье": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Вс": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "哨兵模式": {
-      "chosen": "Режим охраны",
+      "chosen": "Охрана",
       "variants": {
-        "Караул": [
+        "Охрана": [
+          "WT_VisualizationService_src",
           "vehiclecenter_src"
         ],
         "Режим охраны": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=19.1 gap=18.9 (mods=2, len=6)"
+    },
+    "四川话": {
+      "chosen": "Сычуаньский",
+      "variants": {
+        "Сычуаньский диалект": [
+          "vehiclecenter_src"
+        ],
+        "Сычуаньский": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "地图": {
+      "chosen": "Карта",
+      "variants": {
+        "Стол": [
+          "launcher_src"
+        ],
+        "Карта": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "场景一": {
+      "chosen": "Сцена 1",
+      "variants": {
+        "Сцена 1": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Сценарий 1": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "场景名称": {
+      "chosen": "Имя сценария",
+      "variants": {
+        "Имя сценария": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Название сценария": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "场景数量已达上限，请删除部分场景后再试": {
+      "chosen": "Лимит сценариев, удалите часть и повторите",
+      "variants": {
+        "Достигнут лимит количества сценариев, удалите часть сценариев и попробуйте снова": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Лимит сценариев, удалите часть и повторите": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=3.7 gap=5.7 (mods=1, len=42)"
+    },
+    "场景魔方": {
+      "chosen": "Кубик сценариев",
+      "variants": {
+        "Кубик сценариев": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Сценарии": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=17.8 gap=8.9 (mods=2, len=15)"
+    },
+    "均衡器": {
+      "chosen": "Эквалайзер",
+      "variants": {
+        "Звук": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Эквалайзер": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "备用": {
+      "chosen": "Запасной",
+      "variants": {
+        "запасной": [
+          "WT_VisualizationService_src"
+        ],
+        "Нет": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "复位": {
-      "chosen": "Сбросить",
+      "chosen": "Сброс",
       "variants": {
-        "Сбр.": [
-          "vehiclecenter_src"
+        "Сброс": [
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src"
         ],
         "Сбросить": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=19.2 gap=10.4 (mods=2, len=5)"
+    },
+    "外后视镜": {
+      "chosen": "Наружные зеркала",
+      "variants": {
+        "Наружные зеркала": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ],
+        "Регул. Зеркал": [
+          "carlauncher_src"
+        ]
+      },
+      "note": "auto: score=17.6 gap=9.6 (mods=2, len=16)"
     },
     "外后视镜调节": {
-      "chosen": "Регулировка зеркала заднего вида",
+      "chosen": "Регулировка зеркал",
       "variants": {
-        "Регулировка наружного зеркала": [
+        "Регулировка зеркал": [
+          "carlauncher_src",
           "vehiclecenter_src"
         ],
         "Регулировка зеркала заднего вида": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=17.3 gap=12.1 (mods=2, len=18)"
+    },
+    "大灯调节": {
+      "chosen": "Регулировка фар",
+      "variants": {
+        "Регулировка фар": [
+          "carlauncher_src",
+          "vehiclecenter_src"
+        ],
+        "Рег. Фар": [
+          "carlauncher_src"
+        ]
+      },
+      "note": "auto: score=17.8 gap=8.9 (mods=2, len=15)"
+    },
+    "天窗": {
+      "chosen": "световой люк",
+      "variants": {
+        "световой люк": [
+          "carlauncher_src",
+          "vehiclecenter_src"
+        ],
+        "Люк": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=18.2 gap=8.6 (mods=2, len=12)"
+    },
+    "天窗已处于通风位置": {
+      "chosen": "Люк уже на проветривании",
+      "variants": {
+        "Люк находится в положении проветривания": [
+          "carlauncher_src"
+        ],
+        "Люк уже на проветривании": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "失败": {
+      "chosen": "Сбой",
+      "variants": {
+        "Сбой": [
+          "camera_hmi_src",
+          "settings_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Ошибка подключения.": [
+          "launcher_src"
+        ]
+      },
+      "note": "auto: score=39.4 gap=35.2 (mods=4, len=4)"
+    },
+    "头枕关闭": {
+      "chosen": "Подголовн. ВЫКЛ",
+      "variants": {
+        "Подголовн. ВЫКЛ": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "все кроме подголовника": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "头枕模式": {
-      "chosen": "Режим подголовника",
+      "chosen": "Подголовник",
       "variants": {
-        "Режим подголовника водителя": [
+        "Подголовник": [
+          "WT_VisualizationService_src"
+        ],
+        "Подголовники": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "\"Режим подголовника водителя\"": [
           "vehiclecenter_src"
         ],
         "только подголовник": [
@@ -187,79 +1709,423 @@
         "Режим подголовника": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "头枕辅助": {
       "chosen": "Помощь подголовника",
       "variants": {
+        "Помощь подголовника": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ],
+        "Помощь подголовн.": [
+          "WT_SmartSoundEffect_src"
+        ],
         "Режим помощи подголовника": [
           "vehiclecenter_src"
         ],
         "все динамики": [
           "vehiclecenter_src"
-        ],
-        "Помощь подголовника": [
-          "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=17.1 gap=8.9 (mods=2, len=19)"
     },
-    "宇宙": {
-      "chosen": "Космос",
+    "好的": {
+      "chosen": "Хорошо",
       "variants": {
-        "Космос": [
+        "Хорошо": [
+          "WT_IncallPersonalCenter_src",
+          "carplay_src",
+          "launcher_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
           "vehiclecenter_src"
         ],
-        "Вселенная": [
+        "Нормально": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=59.1 gap=50.5 (mods=6, len=6)"
+    },
+    "如果": {
+      "chosen": "Если",
+      "variants": {
+        "Условие": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Если": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "媒体音效": {
+      "chosen": "Звук мультимедиа",
+      "variants": {
+        "Медиазвук": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Звук мультимедиа": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Звуковые эффекты СМИ": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=17.6 gap=9.0 (mods=2, len=16)"
+    },
+    "媒体音量": {
+      "chosen": "Громкость мультимедиа",
+      "variants": {
+        "громкость мультимедиа": [
+          "launcher_src",
+          "settings_src"
+        ],
+        "Громкость мультимедиа": [
+          "WT_VisualizationService_src",
+          "systemui_src",
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "存储空间": {
+      "chosen": "Объем памяти",
+      "variants": {
+        "Объем памяти": [
+          "camera_hmi_src"
+        ],
+        "Условия эксплуатации": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "完成": {
+      "chosen": "Готово",
+      "variants": {
+        "Готово": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "sceneengine_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Завершено": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=229.1 gap=220.4 (mods=23, len=6)"
+    },
+    "对外放电": {
+      "chosen": "Разрядка",
+      "variants": {
+        "Разрядить": [
+          "WT_VisualizationService_src"
+        ],
+        "Разрядка": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "导航": {
+      "chosen": "В путь",
+      "variants": {
+        "Навигация": [
+          "launcher_src"
+        ],
+        "В путь": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "尾翼": {
+      "chosen": "Задний спойлер",
+      "variants": {
+        "Электрический задний спойлер": [
+          "trackmode_src"
+        ],
+        "Задний спойлер": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "尾翼正在调节中": {
+      "chosen": "Регулировка спойлера…",
+      "variants": {
+        "Спойлер настраивается": [
+          "carlauncher_src"
+        ],
+        "Регулировка спойлера…": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "展开": {
+      "chosen": "Развернуть",
+      "variants": {
+        "Развернуть": [
+          "WT_VisualizationService_src",
+          "carlauncher_src",
+          "vehiclecenter_src"
+        ],
+        "развернуть": [
+          "settings_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "左后": {
+      "chosen": "Левый задний",
+      "variants": {
+        "Слева сзади": [
+          "WT_VisualizationService_src"
+        ],
+        "Левый задний": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "左后视镜": {
+      "chosen": "Левое зеркало",
+      "variants": {
+        "Левое зеркало заднего вида": [
+          "WT_VisualizationService_src"
+        ],
+        "Левое зеркало": [
+          "camera_hmi_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "已停用": {
-      "chosen": "Отключено",
+      "chosen": "Заблокировано",
       "variants": {
-        "Отключено": [
+        "Заблокировано": [
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
-        "Заблокировано": [
+        "Отключено": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=28.1 gap=19.4 (mods=3, len=13)"
+    },
+    "已关闭": {
+      "chosen": "Уведомления отключены",
+      "variants": {
+        "Уведомления отключены": [
+          "WT_AppStore_src",
+          "WT_VisualizationService_src",
+          "settings_src",
+          "systemui_src"
+        ],
+        "Отключено": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=36.9 gap=28.2 (mods=4, len=21)"
+    },
+    "已切换到手机端，网络通话请在手机端操作": {
+      "chosen": "Переключено на телефон; звонки — на телефоне",
+      "variants": {
+        "Переключитесь на мобильный телефон, пожалуйста, используйте мобильный телефон для звонков по сети.": [
+          "WT_VisualizationService_src"
+        ],
+        "Переключено на телефон; звонки — на телефоне": [
+          "phone_src"
+        ]
+      },
+      "note": "auto: score=3.4 gap=11.1 (mods=1, len=44)"
+    },
+    "已开启": {
+      "chosen": "ВКЛ.",
+      "variants": {
+        "ВКЛ.": [
+          "WT_VisualizationService_src",
+          "systemui_src"
+        ],
+        "Включено": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=16.4 gap=7.6 (mods=2, len=4, trailing_dot)"
+    },
+    "已开启超级省电模式，该功能不可用": {
+      "chosen": "Супер-экономия вкл., функция недоступна",
+      "variants": {
+        "Супер-экономия вкл., функция недоступна": [
+          "WT_VisualizationService_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Режим сверхэкономии энергии включен. Эта функция недоступна": [
+          "airconditioner_src"
+        ]
+      },
+      "note": "auto: score=24.1 gap=31.0 (mods=3, len=39)"
+    },
+    "已添加到我的场景，是否立即运行该场景卡片": {
+      "chosen": "Добавлено в мои сценарии. Запустить сейчас?",
+      "variants": {
+        "Добавлено в мои сценарии. Запустить эту карточку сейчас?": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Добавлено в мои сценарии. Запустить сейчас?": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "已经打开了哦": {
+      "chosen": "Уже вкл.",
+      "variants": {
+        "Уже вкл.": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Уже включено": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "已连接 %1$d 个设备": {
-      "chosen": "Подключено %1$d устройства",
+      "chosen": "Подключено %1$d устройство",
       "variants": {
         "Подключено %1$d устройство": [
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
         "Подключено %1$d устройства": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=26.1 gap=20.0 (mods=3, len=26)"
+    },
+    "已通过%1$s连接到网络": {
+      "chosen": "Подключено через приложение \\\"%1$s\\\".",
+      "variants": {
+        "Подключено через приложение \\\"%1$s\\\".": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Подключено к %1$s": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=11.4 gap=4.0 (mods=2, len=37, trailing_dot)"
     },
     "已配对的设备": {
-      "chosen": "Сопряжённые устройства",
+      "chosen": "Подключенное устройство",
       "variants": {
+        "Подключенное устройство": [
+          "settings_src",
+          "systemui_src"
+        ],
         "Подключенные устройства": [
           "vehiclecenter_src"
         ],
         "Сопряжённые устройства": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=16.6 gap=9.9 (mods=2, len=23)"
+    },
+    "常用": {
+      "chosen": "Общее",
+      "variants": {
+        "Стандарт": [
+          "WT_VisualizationService_src"
+        ],
+        "Общее": [
+          "WT_VisualizationService_src"
+        ],
+        "Общие функции": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "常用位置": {
+      "chosen": "Частая позиция",
+      "variants": {
+        "Частая позиция": [
+          "WT_VisualizationService_src"
+        ],
+        "Обычное положение": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "广播": {
+      "chosen": "Радио",
+      "variants": {
+        "Радио": [
+          "player_mediacenter_src"
+        ],
+        "Передача данных": [
+          "settings_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "应用": {
       "chosen": "Приложения",
       "variants": {
-        "Применить": [
+        "Приложения": [
+          "launcher_src",
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
-        "Приложения": [
+        "Применить": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=38.5 gap=29.9 (mods=4, len=10)"
+    },
+    "应用关联": {
+      "chosen": "Связь приложений",
+      "variants": {
+        "Связь приложений": [
+          "WT_IncallPersonalCenter_src"
+        ],
+        "App-Association": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "应用流量统计": {
-      "chosen": "Управление трафиком",
+      "chosen": "Статистика трафика приложений",
       "variants": {
         "Статистика трафика приложений": [
           "vehiclecenter_src"
@@ -267,32 +2133,443 @@
         "Управление трафиком": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "开关已经关闭了哦": {
+      "chosen": "Уже выкл.",
+      "variants": {
+        "Уже выкл.": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Уже выключено": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "开启": {
       "chosen": "ВКЛ",
       "variants": {
         "ВКЛ": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "sceneengine_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Открыть": [
+          "WT_VisualizationService_src",
+          "carlauncher_src",
           "vehiclecenter_src"
         ],
         "Включить": [
           "vehiclecenter_src"
-        ],
-        "Открыть": [
-          "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=229.6 gap=200.6 (mods=23, len=3)"
     },
-    "当前无需停止": {
-      "chosen": "Остановка не требуется",
+    "开启后，自动匹配均衡效果": {
+      "chosen": "Автоматическая настройка частот под музыку",
       "variants": {
-        "Остановка не требуется": [
-          "vehiclecenter_src"
+        "Автоматическая настройка частот под музыку": [
+          "WT_SmartSoundEffect_src"
         ],
-        "Останавливать не нужно": [
+        "Автоматически подбирает эффект эквализации при включении": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "开始体验": {
+      "chosen": "Начать использование",
+      "variants": {
+        "Начать использование": [
+          "launcher_src",
+          "scenarios_scenemode_src"
+        ],
+        "Начать": [
+          "WT_AISceneMode_src-signed_src"
+        ]
+      },
+      "note": "auto: score=17.0 gap=7.9 (mods=2, len=20)"
+    },
+    "当前位置无数据，请先保存座椅位置": {
+      "chosen": "Для текущего положения нет данных, сначала сохраните положение сиденья.",
+      "variants": {
+        "Нет данных для текущего местоположения, пожалуйста, сначала сохраните местоположение": [
+          "WT_VisualizationService_src"
+        ],
+        "Для текущего положения нет данных, сначала сохраните положение сиденья.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "当前流派：%s": {
+      "chosen": "Жанр: %s",
+      "variants": {
+        "Жанр: %s": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Стиль:%s": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "当前状态下，电动尾翼不可调节": {
+      "chosen": "Эл. спойлер фикс.",
+      "variants": {
+        "Эл. спойлер фикс.": [
+          "carlauncher_src"
+        ],
+        "Функция еще не доступна.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "当前网络不佳,请稍后重试": {
+      "chosen": "Сеть слабая, повторите позже",
+      "variants": {
+        "Слабое соединение, повторите попытку позже": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Сеть слабая, повторите позже": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "当前网络不佳，请稍后重试": {
+      "chosen": "Сеть слабая, повторите позже",
+      "variants": {
+        "Текущая сеть плоха, попробуйте позже": [
+          "player_mediacenter_src"
+        ],
+        "Сеть слабая, повторите позже": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "当前车窗已处于通风位置": {
+      "chosen": "Стекло уже в положении вентиляции",
+      "variants": {
+        "Окно находится в режиме вентиляции": [
+          "carlauncher_src"
+        ],
+        "Стекло уже в положении вентиляции": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "当前音效模式是关闭的哦": {
+      "chosen": "Эффект выкл.",
+      "variants": {
+        "Эффект выкл.": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Звуковой эффект выключен": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "录音": {
+      "chosen": "Запись",
+      "variants": {
+        "Аудиозапись": [
+          "dvr_src"
+        ],
+        "Запись": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "微信": {
+      "chosen": "WeChat",
+      "variants": {
+        "WeChat": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Wechat": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "快捷场景编辑": {
+      "chosen": "Ред. быстрых сцен",
+      "variants": {
+        "Ред. быстрых сцен": [
+          "launcher_src",
+          "scenarios_scenemode_src"
+        ],
+        "Редактирование быстрых сценариев": [
+          "WT_AISceneMode_src-signed_src"
+        ]
+      },
+      "note": "auto: score=17.4 gap=12.2 (mods=2, len=17)"
+    },
+    "快进 %d 秒": {
+      "chosen": "Перемотать на %d секунду вперед",
+      "variants": {
+        "Перемотать на %d секунду вперед": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Перемотать на %d секунды вперед": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "快退 %d 秒": {
+      "chosen": "Перемотать на %d секунду назад",
+      "variants": {
+        "Перемотать на %d секунду назад": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Перемотать на %d секунды назад": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "忽略": {
+      "chosen": "Откл. звук",
+      "variants": {
+        "Откл. звук": [
+          "WT_AppStore_src",
+          "launcher_src",
+          "scenarios_scenemode_src",
+          "systemui_src"
+        ],
+        "Игнорировать": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Пропустить": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=38.5 gap=30.0 (mods=4, len=10)"
+    },
+    "总计": {
+      "chosen": "Всего",
+      "variants": {
+        "всего": [
+          "settings_src",
+          "trackmode_src"
+        ],
+        "Всего": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "恢复": {
+      "chosen": "Возобновить",
+      "variants": {
+        "Возобновить": [
+          "camera_hmi_src",
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Восстановить": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Восст": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=28.4 gap=19.1 (mods=3, len=11)"
+    },
+    "您是要清空所有搜索历史吗？": {
+      "chosen": "Очистить всю историю поиска?",
+      "variants": {
+        "Очистить всю историю поиска?": [
+          "WT_AppStore_src"
+        ],
+        "Вы хотите очистить всю историю поиска?": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "成功": {
+      "chosen": "Успешно",
+      "variants": {
+        "Успешно": [
+          "camera_hmi_src",
+          "sceneengine_src"
+        ],
+        "Подключено": [
+          "launcher_src"
+        ]
+      },
+      "note": "auto: score=18.9 gap=10.4 (mods=2, len=7)"
+    },
+    "我的": {
+      "chosen": "Пользователь",
+      "variants": {
+        "Пользователь": [
+          "WT_AppStore_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src"
+        ],
+        "Мои": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Моё": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=28.2 gap=18.6 (mods=3, len=12)"
+    },
+    "我知道了": {
+      "chosen": "Получите",
+      "variants": {
+        "Получите": [
+          "launcher_src",
+          "phone_src",
+          "settings_src",
+          "systemui_src"
+        ],
+        "ОК": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=38.8 gap=29.1 (mods=4, len=8)"
+    },
+    "手动": {
+      "chosen": "Ручная настройка",
+      "variants": {
+        "Ручная настройка": [
+          "camera_hmi_src",
+          "settings_src"
+        ],
+        "Вручную": [
+          "scenarios_scenemode_src"
+        ],
+        "Вручн.": [
+          "WT_AISceneMode_src-signed_src"
+        ]
+      },
+      "note": "auto: score=17.6 gap=8.7 (mods=2, len=16)"
+    },
+    "手动触发": {
+      "chosen": "Ручной запуск",
+      "variants": {
+        "Запуск вручную": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Ручной запуск": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "手机": {
+      "chosen": "На телефоне",
+      "variants": {
+        "На телефоне": [
+          "launcher_src",
+          "phone_src",
+          "settings_src",
+          "systemui_src"
+        ],
+        "Телефон": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=38.4 gap=29.4 (mods=4, len=11)"
+    },
+    "手机互联": {
+      "chosen": "Подключение к телефону",
+      "variants": {
+        "Подключение к телефону": [
+          "WT_CarLink_src",
+          "vehiclecenter_src"
+        ],
+        "Подключение телефона": [
+          "launcher_src"
+        ]
+      },
+      "note": "auto: score=16.7 gap=9.7 (mods=2, len=22)"
+    },
+    "手机号": {
+      "chosen": "Номер мобильного телефона",
+      "variants": {
+        "Номер мобильного телефона": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Телефон": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=176.2 gap=167.3 (mods=18, len=25)"
+    },
+    "手机接听": {
+      "chosen": "Принять",
+      "variants": {
+        "Ответ на телефоне": [
+          "phone_src"
+        ],
+        "Принять": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "打开失败": {
+      "chosen": "Не удалось включить",
+      "variants": {
+        "Не удалось вкл.": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Не удалось включить": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "打开音乐律动后，亮度不可调": {
       "chosen": "При ритме музыки яркость не настраивается",
@@ -303,18 +2580,351 @@
         "При ритме музыки яркость не настраивается": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "执行成功": {
+      "chosen": "Выполнено успешно",
+      "variants": {
+        "Выполнено успешно": [
+          "camera_hmi_src",
+          "vehiclecenter_src"
+        ],
+        "Готово": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=17.4 gap=8.3 (mods=2, len=17)"
+    },
+    "护眼模式": {
+      "chosen": "Защита глаз",
+      "variants": {
+        "Ночная подсветка": [
+          "settings_src"
+        ],
+        "Защита глаз": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "拍照": {
+      "chosen": "Сделать снимок",
+      "variants": {
+        "Сделать снимок": [
+          "launcher_src",
+          "settings_src"
+        ],
+        "Фото": [
+          "dvr_src"
+        ]
+      },
+      "note": "auto: score=17.9 gap=8.5 (mods=2, len=14)"
+    },
+    "拖车模式": {
+      "chosen": "Буксировка автомобиля",
+      "variants": {
+        "Режим буксировки": [
+          "camera_hmi_src"
+        ],
+        "Буксировка автомобиля": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=6.8 gap=7.2 (mods=1, len=21)"
+    },
+    "拨号": {
+      "chosen": "Набор",
+      "variants": {
+        "Набор": [
+          "WT_VisualizationService_src",
+          "carplay_src",
+          "phone_src"
+        ],
+        "Набор номера": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=29.2 gap=21.1 (mods=3, len=5)"
     },
     "挂断": {
       "chosen": "Завершить",
       "variants": {
         "Завершить": [
+          "WT_VisualizationService_src",
+          "carplay_src",
+          "phone_src",
           "vehiclecenter_src"
         ],
         "Завершить звонок": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=38.6 gap=31.0 (mods=4, len=9)"
+    },
+    "挂起中": {
+      "chosen": "В процессе",
+      "variants": {
+        "В процессе": [
+          "carplay_src",
+          "phone_src"
+        ],
+        "Висит": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=18.5 gap=9.2 (mods=2, len=10)"
+    },
+    "按住键盘任意位置可拖动": {
+      "chosen": "Нажмите и удерживайте любое место на клавиатуре, чтобы перетащить",
+      "variants": {
+        "Нажмите и удерживайте любое место на клавиатуре, чтобы перетащить": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Удерживайте, чтобы перетащить": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=170.2 gap=164.6 (mods=18, len=65)"
+    },
+    "按住键盘任意位置可拖动（包括候选字区域）": {
+      "chosen": "Удерживайте любую часть клавиатуры, чтобы перетаскивать (включая область предложений)",
+      "variants": {
+        "Удерживайте любую часть клавиатуры, чтобы перетаскивать (включая область предложений)": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Удерживайте клавиатуру, чтобы перетащить": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=167.2 gap=163.2 (mods=18, len=85)"
+    },
+    "振动": {
+      "chosen": "Вибрация",
+      "variants": {
+        "вибросигнал": [
+          "settings_src"
+        ],
+        "Вибрация": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "换一批": {
+      "chosen": "Другие",
+      "variants": {
+        "Другие": [
+          "launcher_src",
+          "scenarios_scenemode_src"
+        ],
+        "Показать другие": [
+          "WT_AISceneMode_src-signed_src"
+        ]
+      },
+      "note": "auto: score=19.1 gap=11.4 (mods=2, len=6)"
+    },
+    "换挡器故障，请检查维修": {
+      "chosen": "Неисправность селектора — требуется сервис",
+      "variants": {
+        "Неисправность селектора — проверьте в сервисе": [
+          "WT_VisualizationService_src"
+        ],
+        "Неисправность селектора — требуется сервис": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "推荐": {
+      "chosen": "Рекомендации",
+      "variants": {
+        "Рекомендации": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Рекоменд.": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=18.2 gap=12.5 (mods=2, len=12)"
+    },
+    "推荐：": {
+      "chosen": "Рекомендации:",
+      "variants": {
+        "Рекомендации:": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Рекоменд.:": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=178.1 gap=169.6 (mods=18, len=13)"
+    },
+    "提示文字": {
+      "chosen": "Текст подсказки",
+      "variants": {
+        "Текст подсказки": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Подсказка": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=177.8 gap=169.1 (mods=18, len=15)"
+    },
+    "提示音": {
+      "chosen": "Звук",
+      "variants": {
+        "Звук": [
+          "settings_src"
+        ],
+        "Звуковой сигнал": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "提示音主题": {
+      "chosen": "Тема сигналов",
+      "variants": {
+        "Темы уведомлений": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Тема сигналов": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "搜索历史:": {
+      "chosen": "История поиска:",
+      "variants": {
+        "История поиска:": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "История:": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=177.8 gap=168.9 (mods=18, len=15)"
+    },
+    "摄像头": {
+      "chosen": "Камера",
+      "variants": {
+        "Камера.": [
+          "camera_hmi_src",
+          "launcher_src",
+          "systemui_src"
+        ],
+        "Камера": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "播放": {
+      "chosen": "Воспроизвести",
+      "variants": {
+        "Воспроизвести": [
+          "WT_SmartSoundEffect_src",
+          "filemanager_src",
+          "player_mediacenter_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src"
+        ],
+        "Играть": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=58.0 gap=48.9 (mods=6, len=13)"
     },
     "操作过于频繁，请稍后再试": {
       "chosen": "Слишком часто, повторите позже",
@@ -325,87 +2935,457 @@
         "Слишком часто, повторите позже": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "放弃": {
+      "chosen": "Отменить",
+      "variants": {
+        "Уклоняться": [
+          "scenarios_scenemode_src"
+        ],
+        "Отменить": [
+          "settings_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "整车P挡故障": {
+      "chosen": "Неисправность парковочной передачи",
+      "variants": {
+        "Неисправность P — проверьте в сервисе": [
+          "WT_VisualizationService_src"
+        ],
+        "Неисправность парковочной передачи": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "新建": {
+      "chosen": "Новый",
+      "variants": {
+        "Новый": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Создать": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "新建场景": {
+      "chosen": "Новый сценарий",
+      "variants": {
+        "Новый сценарий": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Создать сценарий": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "无法获取": {
+      "chosen": "Недоступно",
+      "variants": {
+        "Недоступно": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Недоступен": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=18.5 gap=10.0 (mods=2, len=10)"
     },
     "无法访问互联网": {
       "chosen": "Нет подключения к Интернету",
       "variants": {
         "Нет подключения к Интернету": [
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
         "Без доступа к Интернету": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=25.9 gap=19.4 (mods=3, len=27)"
     },
     "无法连接": {
       "chosen": "Ошибка подключения",
       "variants": {
         "Ошибка подключения": [
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
         "Не удалось подключиться.": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=27.3 gap=23.9 (mods=3, len=18)"
+    },
+    "无网络连接": {
+      "chosen": "Сеть недоступна",
+      "variants": {
+        "Сеть недоступна": [
+          "WT_AppStore_src",
+          "camera_hmi_src",
+          "launcher_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src"
+        ],
+        "Нет подключения к сети": [
+          "WT_AISceneMode_src-signed_src"
+        ]
+      },
+      "note": "auto: score=47.8 gap=41.0 (mods=5, len=15)"
+    },
+    "无网络连接，请检查网络设置": {
+      "chosen": "Нет сети. Проверьте настройки",
+      "variants": {
+        "Без сетевого подключения проверьте настройки сети": [
+          "player_mediacenter_src"
+        ],
+        "Нет сети. Проверьте настройки": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=5.7 gap=3.0 (mods=1, len=29)"
+    },
+    "无网，请检查网络连接": {
+      "chosen": "Нет сети, проверьте подключение",
+      "variants": {
+        "Нет сети — проверьте подключение": [
+          "WT_IncallPersonalCenter_src"
+        ],
+        "Нет сети, проверьте подключение": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "时间：%1$s": {
+      "chosen": "Время: %1$s",
+      "variants": {
+        "Время: %1$s": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "%1$s": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=18.4 gap=9.0 (mods=2, len=11)"
+    },
+    "昼锦之光": {
+      "chosen": "Динам. свет",
+      "variants": {
+        "Динам. свет": [
+          "vehiclecenter_src"
+        ],
+        "Динамичный свет": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "显示": {
-      "chosen": "Показать",
+      "chosen": "Экран",
       "variants": {
         "Экран": [
+          "camera_hmi_src",
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
         "Показать": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=39.2 gap=30.4 (mods=4, len=5)"
     },
-    "普通话": {
-      "chosen": "Мандарин",
+    "显示模式": {
+      "chosen": "Тема",
       "variants": {
-        "Мандаринский": [
-          "vehiclecenter_src"
+        "Режим": [
+          "WT_VisualizationService_src"
         ],
-        "Мандарин": [
+        "Тема": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "智慧场景": {
+      "chosen": "Режимы",
+      "variants": {
+        "Умные сценарии": [
+          "sceneengine_src"
+        ],
+        "Режимы": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "智能均衡": {
+      "chosen": "Умный EQ",
+      "variants": {
+        "Умный EQ": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Интеллектуальное выравнивание": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=8.8 gap=3.2 (mods=1, len=8)"
+    },
+    "暂停": {
+      "chosen": "Пауза",
+      "variants": {
+        "Пауза": [
+          "WT_AppStore_src",
+          "WT_SmartSoundEffect_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "filemanager_src",
+          "launcher_src",
+          "player_mediacenter_src",
+          "sceneengine_src",
+          "settings_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Приостановить": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=109.2 gap=101.2 (mods=11, len=5)"
+    },
+    "暂无场景": {
+      "chosen": "Нет сценариев",
+      "variants": {
+        "Пока нет сценариев": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Нет сценариев": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "暂无网络": {
+      "chosen": "Сеть недоступна",
+      "variants": {
+        "Нет сети.": [
+          "launcher_src"
+        ],
+        "Сеть недоступна": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "更多": {
+      "chosen": "Ещё",
+      "variants": {
+        "Ещё": [
+          "WT_AppStore_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "launcher_src",
+          "settings_src"
+        ],
+        "Показать еще": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=49.5 gap=41.3 (mods=5, len=3)"
     },
     "更多设置": {
       "chosen": "Дополнительные настройки",
       "variants": {
         "Дополнительные настройки": [
+          "WT_VisualizationService_src",
           "vehiclecenter_src"
         ],
         "Показать еще": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=16.4 gap=8.2 (mods=2, len=24)"
+    },
+    "最近使用": {
+      "chosen": "Недавно",
+      "variants": {
+        "Использованное недавно": [
+          "launcher_src"
+        ],
+        "Недавно": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "最高车速": {
+      "chosen": "Максимальная",
+      "variants": {
+        "Максимальная": [
+          "trackmode_src"
+        ],
+        "Максимальная скорость": [
+          "trackmode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "未安装该应用，请在应用市场安装该应用": {
+      "chosen": "Установите из магазина приложений",
+      "variants": {
+        "Установите из магазина приложений": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Приложение не установлено. Установите из магазина": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "未知": {
+      "chosen": "Неизвестно",
+      "variants": {
+        "Неизвестно": [
+          "filemanager_src",
+          "launcher_src",
+          "settings_src",
+          "systemui_src"
+        ],
+        "Неизвестен": [
+          "player_mediacenter_src",
+          "vehiclecenter_src"
+        ],
+        "Неизвестный трек": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=38.5 gap=20.0 (mods=4, len=10)"
     },
     "未设置": {
       "chosen": "Не настроено",
       "variants": {
-        "Название": [
+        "Не настроено": [
+          "settings_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Имя": [
           "vehiclecenter_src"
         ],
         "Не указано": [
           "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=28.2 gap=18.6 (mods=3, len=12)"
+    },
+    "本地音乐": {
+      "chosen": "Музыка",
+      "variants": {
+        "Музыка": [
+          "launcher_src"
         ],
-        "Не настроено": [
+        "Локальная музыка": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "本机名称": {
+      "chosen": "Имя устройства",
+      "variants": {
+        "Данное устройство": [
+          "phone_src"
+        ],
+        "Имя устройства": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "本次更新 %d 个声效，欢迎试用": {
+      "chosen": "Обновлено %d эффектов",
+      "variants": {
+        "Обновлено %d эффектов": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Обновлено %d эффектов. Попробуйте": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "来电": {
+      "chosen": "Входящий вызов",
+      "variants": {
+        "Входящий вызов": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ],
+        "Вызовы": [
+          "settings_src"
+        ]
+      },
+      "note": "auto: score=17.9 gap=8.8 (mods=2, len=14)"
+    },
+    "查看": {
+      "chosen": "Просмотр",
+      "variants": {
+        "Просмотр": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "launcher_src",
+          "scenarios_scenemode_src"
+        ],
+        "Смотреть": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=48.8 gap=40.0 (mods=5, len=8)"
+    },
+    "查看详情": {
+      "chosen": "Подробнее",
+      "variants": {
+        "Подробнее": [
+          "camera_hmi_src",
+          "settings_src",
+          "vehiclecenter_src"
+        ],
+        "Проверьте детали": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=28.6 gap=21.0 (mods=3, len=9)"
     },
     "标准": {
       "chosen": "Стандарт",
       "variants": {
         "Стандарт": [
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "launcher_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
           "vehiclecenter_src"
         ],
         "Обычная": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=68.8 gap=59.8 (mods=7, len=8)"
     },
     "根据道路限速对车辆进行智能调速": {
       "chosen": "Умная скорость по лимитам дороги",
@@ -416,10 +3396,105 @@
         "Умная скорость по лимитам дороги": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=5.2 gap=5.0 (mods=1, len=32)"
+    },
+    "正在充电": {
+      "chosen": "Идет зарядка",
+      "variants": {
+        "Идет зарядка": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Зарядка": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=18.2 gap=9.2 (mods=2, len=12)"
+    },
+    "正在切换主题，请稍后": {
+      "chosen": "Смена темы… Подождите",
+      "variants": {
+        "Смена темы… Подождите": [
+          "WT_VisualizationService_src"
+        ],
+        "Смена темы… Подождите.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "正在刷新": {
+      "chosen": "Обновление",
+      "variants": {
+        "Обновление": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Обновление…": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "正在加载中...": {
+      "chosen": "Загрузка...",
+      "variants": {
+        "Загрузка...": [
+          "WT_AppStore_src",
+          "camera_hmi_src",
+          "dvr_src",
+          "launcher_src",
+          "trackmode_src"
+        ],
+        "Загрузка…": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=45.4 gap=36.7 (mods=5, len=11, trailing_dot)"
+    },
+    "正在解锁油箱门，请等待": {
+      "chosen": "Разблокировка лючка бака, подождите",
+      "variants": {
+        "Разблокировка лючка топлива… Подождите": [
+          "WT_VisualizationService_src"
+        ],
+        "Разблокировка лючка бака, подождите": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "正在调用": {
+      "chosen": "Вызов",
+      "variants": {
+        "Вызов": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ],
+        "Вызовы": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=19.2 gap=10.2 (mods=2, len=5)"
+    },
+    "正常": {
+      "chosen": "Обычная",
+      "variants": {
+        "Обычная": [
+          "WT_SmartSoundEffect_src",
+          "camera_hmi_src",
+          "settings_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Норма": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=49.0 gap=39.7 (mods=5, len=7)"
     },
     "氛围灯": {
-      "chosen": "Атмосферная подсветка",
+      "chosen": "Окружающее освещение",
       "variants": {
         "Окружающее освещение": [
           "vehiclecenter_src"
@@ -427,21 +3502,323 @@
         "Атмосферная подсветка": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "汉语": {
+      "chosen": "Английский",
+      "variants": {
+        "Английский": [
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "俄语": [
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "scenarios_scenemode_src"
+        ],
+        "Сценарии": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Русский": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=138.5 gap=108.8 (mods=14, len=10)"
+    },
+    "沉浸式环绕": {
+      "chosen": "Объемное звучание",
+      "variants": {
+        "Объемное звучание": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Объём": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=17.4 gap=8.2 (mods=2, len=17)"
+    },
+    "沉稳": {
+      "chosen": "Спокойный",
+      "variants": {
+        "Спокойный": [
+          "camera_hmi_src"
+        ],
+        "Тяжелый": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "没有更多数据": {
+      "chosen": "Больше данных нет",
+      "variants": {
+        "Больше данных нет": [
+          "WT_AppStore_src",
+          "camera_hmi_src",
+          "dvr_src",
+          "launcher_src",
+          "trackmode_src"
+        ],
+        "Больше нет": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=47.5 gap=39.0 (mods=5, len=17)"
+    },
+    "油箱门解锁失败，请检查维修": {
+      "chosen": "Неисправность люка бака — требуется сервис",
+      "variants": {
+        "Не удалось открыть лючок — проверьте в сервисе": [
+          "WT_VisualizationService_src"
+        ],
+        "Неисправность люка бака — требуется сервис": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "油箱门解锁完成，请加注燃油": {
+      "chosen": "Люк бака открыт — заправьтесь",
+      "variants": {
+        "Лючок открыт, можно заправлять": [
+          "WT_VisualizationService_src"
+        ],
+        "Люк бака открыт — заправьтесь": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "泊车辅助": {
       "chosen": "Интеллектуальная парковка",
       "variants": {
+        "Сист.пом.при парк.": [
+          "parking_apa_src"
+        ],
         "Система помощи при парковке": [
           "vehiclecenter_src"
         ],
         "Интеллектуальная парковка": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "浅色": {
+      "chosen": "Светл.",
+      "variants": {
+        "Светл.": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ],
+        "Светлая": [
+          "settings_src"
+        ]
+      },
+      "note": "auto: score=16.1 gap=7.2 (mods=2, len=6, trailing_dot)"
+    },
+    "深色": {
+      "chosen": "Тёмн.",
+      "variants": {
+        "Тёмн.": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ],
+        "Темная": [
+          "settings_src"
+        ]
+      },
+      "note": "auto: score=16.2 gap=7.2 (mods=2, len=5, trailing_dot)"
+    },
+    "深色模式": {
+      "chosen": "Тёмная тема",
+      "variants": {
+        "Тёмный режим": [
+          "WT_VisualizationService_src"
+        ],
+        "Тёмная тема": [
+          "settings_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "添加": {
+      "chosen": "Добавить",
+      "variants": {
+        "Добавить": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Выберите тип пользователя": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=208.8 gap=202.6 (mods=21, len=8)"
+    },
+    "添加个数已达上限": {
+      "chosen": "Количество добавлений достигло предела.",
+      "variants": {
+        "Количество добавлений достигло предела.": [
+          "launcher_src",
+          "systemui_src"
+        ],
+        "Достигнут лимит добавления": [
+          "WT_AISceneMode_src-signed_src"
+        ]
+      },
+      "note": "auto: score=11.2 gap=5.1 (mods=2, len=39, trailing_dot)"
+    },
+    "添加场景": {
+      "chosen": "Добавить сценарий",
+      "variants": {
+        "Добавить сценарий": [
+          "scenarios_scenemode_src"
+        ],
+        "Добавление сценария": [
+          "WT_AISceneMode_src-signed_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "添加快捷场景": {
+      "chosen": "Добавить быстрый сценарий",
+      "variants": {
+        "Добавление быстрого сценария": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Добавить быстрый сценарий": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "清空": {
+      "chosen": "Очистить",
+      "variants": {
+        "Очистить": [
+          "player_mediacenter_src",
+          "vehiclecenter_src"
+        ],
+        "Сбросить": [
+          "WT_AppStore_src"
+        ]
+      },
+      "note": "auto: score=18.8 gap=10.0 (mods=2, len=8)"
+    },
+    "清空历史": {
+      "chosen": "Очистить историю",
+      "variants": {
+        "Очистить историю": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Очистить": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=177.6 gap=168.8 (mods=18, len=16)"
+    },
+    "清除历史": {
+      "chosen": "Очистить историю",
+      "variants": {
+        "Очистить историю": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Очистить": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=177.6 gap=168.8 (mods=18, len=16)"
+    },
+    "温馨提示": {
+      "chosen": "Подсказка",
+      "variants": {
+        "Подсказка": [
+          "WT_CarLink_src",
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "carplay_src",
+          "dvr_src",
+          "parking_apa_src",
+          "systemui_src"
+        ],
+        "Полезный совет": [
+          "vehiclecenter_src"
+        ],
+        "Советы": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=68.7 gap=59.6 (mods=7, len=9)"
     },
     "温馨提示：应用数据为本地统计，可能存在误差，请以运营商数据为准": {
-      "chosen": "Полезный совет: данные приложения является местной статистики, могут быть ошибки, пожалуйста, обратитесь к данным оператора должны преобладать!",
+      "chosen": "\"Советы: Данные приложений являются локальной статистикой, возможны ошибки, \nпожалуйста, обращайтесь к данным оператора\"",
       "variants": {
         "\"Советы: Данные приложений являются локальной статистикой, возможны ошибки, \nпожалуйста, обращайтесь к данным оператора\"": [
           "vehiclecenter_src"
@@ -449,7 +3826,49 @@
         "Полезный совет: данные приложения является местной статистики, могут быть ошибки, пожалуйста, обратитесь к данным оператора должны преобладать!": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=-8.0 gap=3.4 (mods=1, len=120)"
+    },
+    "澎湃音效": {
+      "chosen": "Бурный звук",
+      "variants": {
+        "Бурный звук": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Мощный звук": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=18.4 gap=10.0 (mods=2, len=11)"
+    },
+    "点击加载更多": {
+      "chosen": "Нажмите, чтобы загрузить еще",
+      "variants": {
+        "Нажмите, чтобы загрузить еще": [
+          "WT_AppStore_src",
+          "camera_hmi_src",
+          "dvr_src",
+          "launcher_src",
+          "trackmode_src"
+        ],
+        "Загрузить ещё": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=45.8 gap=37.8 (mods=5, len=28)"
+    },
+    "热点密码": {
+      "chosen": "Пароль",
+      "variants": {
+        "Пароль точки доступа": [
+          "settings_src"
+        ],
+        "Пароль": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "燃油续航里程": {
       "chosen": "Запас на топливе",
@@ -460,98 +3879,686 @@
         "Запас на топливе": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
     },
-    "知道了": {
-      "chosen": "ОК",
+    "电动尾翼已关闭": {
+      "chosen": "Электроспойлер закрыт",
       "variants": {
-        "ОК": [
-          "vehiclecenter_src"
+        "Электрический спойлер отключён": [
+          "carlauncher_src"
         ],
-        "Получено": [
+        "Электроспойлер закрыт": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
     },
-    "确定": {
-      "chosen": "Уверен",
+    "电动尾翼已开启": {
+      "chosen": "Электроспойлер открыт",
       "variants": {
-        "Уверен": [
-          "vehiclecenter_src"
+        "Электрический задний спойлер включен": [
+          "carlauncher_src"
         ],
-        "Нормально": [
+        "Электроспойлер открыт": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "电话音量已调至最低": {
+      "chosen": "Громкость звонка на минимуме",
+      "variants": {
+        "Громкость звонка на минимуме": [
+          "launcher_src"
+        ],
+        "Громкость телефона сведена к минимуму": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "登录": {
+      "chosen": "Войти",
+      "variants": {
+        "Войти": [
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "player_mediacenter_src",
+          "settings_src"
+        ],
+        "Вход": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=39.2 gap=29.9 (mods=4, len=5)"
+    },
+    "相机": {
+      "chosen": "Камера",
+      "variants": {
+        "камера": [
+          "settings_src"
+        ],
+        "Камера": [
+          "dvr_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "知道了": {
+      "chosen": "Получено",
+      "variants": {
+        "Получено": [
+          "WT_IncallPersonalCenter_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src"
+        ],
+        "ОК": [
+          "WT_VisualizationService_src",
           "vehiclecenter_src"
         ],
         "Хорошо": [
           "vehiclecenter_src"
+        ],
+        "Нормально": [
+          "airconditioner_src",
+          "parking_apa_src"
+        ],
+        "Закрепить": [
+          "scenarios_scenemode_src"
         ]
-      }
+      },
+      "note": "auto: score=68.8 gap=49.1 (mods=7, len=8)"
     },
-    "确认": {
-      "chosen": "Уверен",
+    "短信": {
+      "chosen": "Текстовые сообщения",
       "variants": {
-        "Уверен": [
+        "Текстовые сообщения": [
+          "settings_src",
           "vehiclecenter_src"
+        ],
+        "SMS": [
+          "systemui_src"
+        ]
+      },
+      "note": "auto: score=17.1 gap=7.6 (mods=2, len=19)"
+    },
+    "确定": {
+      "chosen": "OK",
+      "variants": {
+        "Нормально": [
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "filemanager_src",
+          "launcher_src",
+          "phone_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src"
+        ],
+        "Уверен": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "airconditioner_src",
+          "dvr_src",
+          "parking_apa_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Подтвердить": [
+          "WT_AppStore_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "carlauncher_src"
         ],
         "ОК": [
-          "vehiclecenter_src"
-        ]
-      }
-    },
-    "空灵": {
-      "chosen": "Воздух",
-      "variants": {
-        "неуловимый": [
+          "WT_AISceneMode_src-signed_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src"
+        ],
+        "OK": [
+          "WT_AppStore_src",
+          "WT_IncallPersonalCenter_src"
+        ],
+        "Хорошо": [
+          "scenarios_scenemode_src",
           "vehiclecenter_src"
         ],
-        "Воздух": [
+        "Понятно": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual correction"
+    },
+    "确认": {
+      "chosen": "ОК",
+      "variants": {
+        "ОК": [
+          "WT_AppStore_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "camera_hmi_src",
+          "launcher_src",
+          "phone_src",
+          "settings_src",
+          "trackmode_src"
+        ],
+        "Уверен": [
+          "dvr_src",
+          "parking_apa_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Подтвердить": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_VisualizationService_src",
+          "scenarios_scenemode_src"
+        ],
+        "Нормально": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=79.7 gap=40.6 (mods=8, len=2)"
+    },
+    "确认安全": {
+      "chosen": "Безопасно",
+      "variants": {
+        "Безопасно": [
+          "WT_IncallPersonalCenter_src"
+        ],
+        "Подтвердите безопасность": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "移动数据": {
+      "chosen": "Мобильный Интернет",
+      "variants": {
+        "Мобильный Интернет": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Мобильные данные": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=17.3 gap=9.7 (mods=2, len=18)"
+    },
+    "移动网络": {
+      "chosen": "Мобильная сеть",
+      "variants": {
+        "Мобильная сеть": [
+          "settings_src"
+        ],
+        "Мобильный интернет": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "空调": {
+      "chosen": "Климат",
+      "variants": {
+        "Климат": [
+          "camera_hmi_src",
+          "vehiclecenter_src"
+        ],
+        "Кондиционер": [
+          "airconditioner_src"
+        ]
+      },
+      "note": "auto: score=19.1 gap=10.8 (mods=2, len=6)"
+    },
+    "空调控制": {
+      "chosen": "A/C",
+      "variants": {
+        "Управление климатом": [
+          "airconditioner_src"
+        ],
+        "Кондиц управл": [
+          "camera_hmi_src"
+        ],
+        "A/C": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "立即关闭": {
+      "chosen": "Отключить",
+      "variants": {
+        "Отключить": [
+          "settings_src"
+        ],
+        "Cerrar inmediatamente": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "经典": {
+      "chosen": "Классика",
+      "variants": {
+        "Классический": [
+          "vehiclecenter_src"
+        ],
+        "Классика": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "经济": {
       "chosen": "Экономичность",
       "variants": {
         "Экономичность": [
+          "camera_hmi_src",
+          "launcher_src",
           "vehiclecenter_src"
         ],
         "ЭКО": [
+          "WT_VisualizationService_src",
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=28.1 gap=8.5 (mods=3, len=13)"
+    },
+    "给场景起个名字吧~": {
+      "chosen": "Назовите сценарий~",
+      "variants": {
+        "Придумайте имя для сценария~": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Назовите сценарий~": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "继续": {
+      "chosen": "ДАЛЕЕ",
+      "variants": {
+        "ДАЛЕЕ": [
+          "WT_AppStore_src",
+          "launcher_src",
+          "settings_src"
+        ],
+        "Продолжить": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=29.2 gap=20.8 (mods=3, len=5)"
+    },
+    "编辑": {
+      "chosen": "Изменить",
+      "variants": {
+        "Изменить": [
+          "camera_hmi_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "settings_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Редактировать": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Редактор": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=68.8 gap=60.0 (mods=7, len=8)"
+    },
+    "缩小大弹窗": {
+      "chosen": "Свернуть большое окно",
+      "variants": {
+        "Свернуть большое окно": [
+          "WT_VisualizationService_src",
+          "phone_src"
+        ],
+        "Уменьшить большое всплывающее окно": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=16.9 gap=12.0 (mods=2, len=21)"
     },
     "网络": {
       "chosen": "Сеть",
       "variants": {
+        "Сеть": [
+          "camera_hmi_src",
+          "settings_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
         "Сети": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=39.4 gap=30.0 (mods=4, len=4)"
+    },
+    "网络接口返回错误": {
+      "chosen": "Ошибка сетевого API",
+      "variants": {
+        "Ошибка сетевого API": [
+          "WT_IncallPersonalCenter_src"
+        ],
+        "Ошибка сетевого интерфейса": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "网络未连接": {
+      "chosen": "Сеть не подключена",
+      "variants": {
+        "Нет подключения к сети": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Сеть не подключена": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "网络未连接，请检查网络设置": {
+      "chosen": "Нет подключения к сети. Проверьте сеть.",
+      "variants": {
+        "Нет подключения к сети. Проверьте сеть.": [
+          "WT_AppStore_src",
+          "launcher_src"
+        ],
+        "Сеть не подключена, проверьте настройки сети": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=11.2 gap=7.8 (mods=2, len=39, trailing_dot)"
+    },
+    "网络设置": {
+      "chosen": "Настройка",
+      "variants": {
+        "Настройка": [
+          "WT_AppStore_src",
+          "launcher_src",
+          "scenarios_scenemode_src"
+        ],
+        "Настройки сети": [
+          "WT_AISceneMode_src-signed_src",
           "vehiclecenter_src"
         ],
         "Сеть": [
-          "vehiclecenter_src"
+          "WT_SmartSoundEffect_src"
         ]
-      }
+      },
+      "note": "auto: score=28.6 gap=10.8 (mods=3, len=9)"
+    },
+    "胎压监测系统故障，请检查维修": {
+      "chosen": "Неисправность контроля давления в шинах — проверьте и отремонтируйте",
+      "variants": {
+        "Неисправность контроля давления в шинах — проверьте и отремонтируйте": [
+          "WT_VisualizationService_src"
+        ],
+        "Неисправность системы контроля давления в шинах, обратитесь в сервис": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "自动": {
       "chosen": "Авто",
       "variants": {
         "Автоматически": [
+          "camera_hmi_src",
+          "filemanager_src",
+          "launcher_src",
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
         "Авто": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "scenarios_scenemode_src",
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "自动场景": {
+      "chosen": "Автосценарий",
+      "variants": {
+        "Автоматический сценарий": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Автосценарий": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "自动调节": {
+      "chosen": "Автоматическая регулировка",
+      "variants": {
+        "Адаптивная регулировка": [
+          "settings_src"
+        ],
+        "Автоматическая регулировка": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "自动雨刮灵敏度": {
+      "chosen": "Чувств. дворников",
+      "variants": {
+        "Чувств. дворников": [
+          "WT_VisualizationService_src"
+        ],
+        "Чувствительность стеклоочистителей в автоматическом режиме": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=7.5 gap=6.1 (mods=1, len=17)"
+    },
+    "自动驻车": {
+      "chosen": "Автоудержание",
+      "variants": {
+        "Автоматическая блокировка": [
+          "WT_VisualizationService_src"
+        ],
+        "автоматическая парковка": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "自定义": {
       "chosen": "Настраивать",
       "variants": {
+        "Настраивать": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
         "Настроить": [
           "vehiclecenter_src"
         ],
-        "Настраивать": [
+        "Свой": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=198.3 gap=188.9 (mods=20, len=11)"
+    },
+    "良好": {
+      "chosen": "Хороший",
+      "variants": {
+        "Хороший": [
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "settings_src",
+          "systemui_src"
+        ],
+        "Нормально": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=39.0 gap=30.3 (mods=4, len=7)"
+    },
+    "节能": {
+      "chosen": "ЭКО",
+      "variants": {
+        "ЭКО": [
+          "WT_VisualizationService_src",
+          "airconditioner_src"
+        ],
+        "Энергосбережение": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "英语": {
+      "chosen": "Английский",
+      "variants": {
+        "Английский": [
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "俄语": [
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "scenarios_scenemode_src"
+        ],
+        "Сценарии": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Русский": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=138.5 gap=108.8 (mods=14, len=10)"
+    },
+    "荣耀车联": {
+      "chosen": "Honor CarLink",
+      "variants": {
+        "Honor Car+": [
+          "WT_CarLink_src"
+        ],
+        "Honor CarLink": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=18.1 gap=9.6 (mods=2, len=13)"
+    },
+    "蓝牙已关闭": {
+      "chosen": "Bluetooth выключен",
+      "variants": {
+        "Модуль Bluetooth отключен": [
+          "settings_src"
+        ],
+        "Bluetooth выключен": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "蓝牙已连接": {
+      "chosen": "Bluetooth подключён",
+      "variants": {
+        "Bluetooth подключен": [
+          "WT_VisualizationService_src"
+        ],
+        "Bluetooth подключён": [
+          "phone_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "蓝牙未开启": {
+      "chosen": "Bluetooth не включен",
+      "variants": {
+        "Bluetooth не включен": [
+          "phone_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Модуль Bluetooth отключен": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=27.0 gap=20.8 (mods=3, len=20)"
+    },
+    "行车中无法操作背门": {
+      "chosen": "Задняя дверь не открывается во время движения",
+      "variants": {
+        "Задняя дверь не открывается во время движения": [
+          "WT_VisualizationService_src",
+          "carlauncher_src"
+        ],
+        "В движении багажник недоступен": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=13.2 gap=7.8 (mods=2, len=45)"
+    },
+    "行车记录仪": {
+      "chosen": "DVR",
+      "variants": {
+        "DVR": [
+          "dvr_src"
+        ],
+        "Иконка видеорегистратора": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=9.6 gap=3.2 (mods=1, len=3)"
     },
     "行驶里程": {
       "chosen": "Пробег",
@@ -562,24 +4569,82 @@
         "Пробег": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "裁剪": {
-      "chosen": "Обрезка",
+      "chosen": "Обрезать",
       "variants": {
         "Обрезать": [
+          "WT_VisualizationService_src",
           "vehiclecenter_src"
         ],
         "Редактировать фото": [
+          "WT_VisualizationService_src",
           "vehiclecenter_src"
         ],
         "Обрезка": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "触摸提示音": {
+      "chosen": "Звук касания",
+      "variants": {
+        "Звук нажатия на экран": [
+          "settings_src"
+        ],
+        "Касание": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Звук касания": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "设备名称": {
+      "chosen": "Имя устройства",
+      "variants": {
+        "Название устройства": [
+          "settings_src"
+        ],
+        "Имя устройства": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "设置": {
+      "chosen": "Настройки",
+      "variants": {
+        "Настройки": [
+          "WT_AppStore_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Настроить": [
+          "airconditioner_src"
+        ]
+      },
+      "note": "auto: score=158.7 gap=150.0 (mods=16, len=9)"
     },
     "设置预约充电时间": {
-      "chosen": "Установите запланированное время зарядки",
+      "chosen": "Установка времени зарядки",
       "variants": {
         "Установка времени зарядки": [
           "vehiclecenter_src"
@@ -587,18 +4652,32 @@
         "Установите запланированное время зарядки": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "语音": {
       "chosen": "Голос",
       "variants": {
-        "Голоса": [
-          "vehiclecenter_src"
-        ],
         "Голос": [
           "vehiclecenter_src"
+        ],
+        "Голоса": [
+          "settings_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "语音唤醒": {
+      "chosen": "Обращение к голосовому помощнику",
+      "variants": {
+        "Выход из состояния сна по голосу": [
+          "settings_src"
+        ],
+        "Обращение к голосовому помощнику": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "语音提示": {
       "chosen": "Голосовые подсказки",
@@ -609,10 +4688,50 @@
         "Голосовое уведомление": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "语音音量": {
+      "chosen": "Громкость голоса",
+      "variants": {
+        "Громкость голоса": [
+          "WT_VisualizationService_src",
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "громкость голоса": [
+          "launcher_src",
+          "settings_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "语音音量已调至最低": {
+      "chosen": "语言音量已调至最小",
+      "variants": {
+        "语言音量已调至最小": [
+          "launcher_src"
+        ],
+        "Громкость голоса сведена к минимуму": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=8.7 gap=3.9 (mods=1, len=9)"
+    },
+    "请使用引力域APP扫码登录": {
+      "chosen": "Сканируйте QR в приложении Deepal",
+      "variants": {
+        "Сканируйте QR в приложении Deepal": [
+          "WT_IncallPersonalCenter_src"
+        ],
+        "Войдите через приложение «引力域»": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual fix"
     },
     "请关闭拖车模式后操作": {
-      "chosen": "Сначала выключите режим эвакуатора",
+      "chosen": "Сначала выключите прицеп",
       "variants": {
         "Пожалуйста, выключите режим прицепа": [
           "vehiclecenter_src"
@@ -620,7 +4739,8 @@
         "Сначала выключите режим эвакуатора": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "请切换至P挡后操作": {
       "chosen": "Переключите на P",
@@ -631,7 +4751,297 @@
         "Переключите на P": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请将车辆上电": {
+      "chosen": "Включите питание авто",
+      "variants": {
+        "Пожалуйста, включите транспортное средство.": [
+          "dvr_src"
+        ],
+        "Включите питание авто": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=6.8 gap=6.3 (mods=1, len=21)"
+    },
+    "请将车辆停稳后再切换挡位": {
+      "chosen": "Остановите авто перед переключением передачи",
+      "variants": {
+        "Остановите авто перед переключением передачи": [
+          "WT_VisualizationService_src"
+        ],
+        "Остановите автомобиль перед переключением передач": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请将车辆停稳后再切换至P挡": {
+      "chosen": "Остановите авто перед переключением на P",
+      "variants": {
+        "Остановите авто перед переключением на P": [
+          "WT_VisualizationService_src"
+        ],
+        "Полностью остановитесь перед переключением на P": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请将车辆静止后进行加油": {
+      "chosen": "Остановите автомобиль перед заправкой",
+      "variants": {
+        "Остановите автомобиль перед заправкой": [
+          "WT_VisualizationService_src"
+        ],
+        "Заправляйтесь только на неподвижном авто": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请您重新授权": {
+      "chosen": "Повторите авторизацию",
+      "variants": {
+        "Попробуйте ещё раз": [
+          "WT_VisualizationService_src"
+        ],
+        "Повторите авторизацию": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请按下解锁按钮以切换挡位": {
+      "chosen": "Нажмите «Разблокировать» для переключения передачи",
+      "variants": {
+        "Нажмите «Разблокировать» для переключения передачи": [
+          "WT_VisualizationService_src"
+        ],
+        "Нажмите кнопку разблокировки для переключения передач": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请插入U盘": {
+      "chosen": "Подключите USB",
+      "variants": {
+        "Подключите USB": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Пожалуйста, вставьте USB-накопитель": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=7.9 gap=3.2 (mods=1, len=14)"
+    },
+    "请插入容量为8GB-128GB，速度CLASS10以上的存储卡": {
+      "chosen": "Вставьте TF-карту емкостью 8-128GB, скоростью CLASS10 или выше",
+      "variants": {
+        "Нет TF-карты или она недоступна. Вставьте TF-карту емкостью 8-128GB, скоростью CLASS10 или выше": [
+          "dvr_src"
+        ],
+        "Вставьте TF-карту емкостью 8-128GB, скоростью CLASS10 или выше": [
+          "dvr_src"
+        ]
+      },
+      "note": "auto: score=0.7 gap=5.0 (mods=1, len=62)"
+    },
+    "请携带手机": {
+      "chosen": "Возьмите телефон",
+      "variants": {
+        "Возьмите с собой телефон": [
+          "WT_VisualizationService_src"
+        ],
+        "Возьмите телефон": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请检查密码，然后重试": {
+      "chosen": "Проверьте пароль и повторите попытку.",
+      "variants": {
+        "Проверьте пароль и повторите попытку.": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Возможно, вы указали неверный пароль. Повторите попытку.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=11.4 gap=12.8 (mods=2, len=37, trailing_dot)"
+    },
+    "请检查网络设置或重试": {
+      "chosen": "Проверьте сеть или повторите",
+      "variants": {
+        "Проверьте сеть": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Проверьте сеть или повторите": [
+          "launcher_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请确保充电区域无金属异物，并将手机置于核心充电区域": {
+      "chosen": "Убедитесь, что в зоне зарядки нет металлических предметов. И поместите телефон в основную зону зарядки",
+      "variants": {
+        "Убедитесь, что в зоне зарядки нет металлических предметов. И поместите телефон в основную зону зарядки": [
+          "systemui_src",
+          "vehiclecenter_src"
+        ],
+        "Убедитесь, что в зоне зарядки нет металлических предметов, и поместите телефон в основную зону зарядки": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=4.7 gap=10.0 (mods=2, len=102)"
+    },
+    "请等待发动机启动完成后切换挡位": {
+      "chosen": "Дождитесь запуска двигателя перед переключением передачи",
+      "variants": {
+        "Дождитесь запуска двигателя перед переключением передачи": [
+          "WT_VisualizationService_src"
+        ],
+        "Дождитесь полного запуска двигателя перед переключением передач": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请踩下制动踏板以切换挡位": {
+      "chosen": "Нажмите тормоз для переключения передач",
+      "variants": {
+        "Нажмите педаль тормоза для переключения передачи": [
+          "WT_VisualizationService_src"
+        ],
+        "Нажмите тормоз для переключения передач": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请输入": {
+      "chosen": "Введите данные",
+      "variants": {
+        "Введите данные": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Введите": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=177.9 gap=169.0 (mods=18, len=14)"
+    },
+    "请输入场景描述": {
+      "chosen": "Введите описание сценария",
+      "variants": {
+        "Введите описание сценария": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Введите описание сцены": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请输入搜索内容": {
+      "chosen": "Введите текст для поиска",
+      "variants": {
+        "Введите содержимое поиска": [
+          "player_mediacenter_src"
+        ],
+        "Введите текст для поиска": [
+          "phone_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "请进入赛道模式进行调节": {
+      "chosen": "Для настройки войдите в трек-режим",
+      "variants": {
+        "Для настройки войдите в трек-режим": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ],
+        "Настр. в трек-режиме": [
+          "carlauncher_src"
+        ]
+      },
+      "note": "auto: score=14.9 gap=7.9 (mods=2, len=34)"
+    },
+    "调试": {
+      "chosen": "Сведения об отладке",
+      "variants": {
+        "Сведения об отладке": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Отладка": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=17.1 gap=8.2 (mods=2, len=19)"
+    },
+    "购买": {
+      "chosen": "Купить",
+      "variants": {
+        "Купить": [
+          "WT_AppStore_src",
+          "WT_SmartSoundEffect_src",
+          "launcher_src"
+        ],
+        "Приобрести": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=29.1 gap=20.6 (mods=3, len=6)"
+    },
+    "超重低音": {
+      "chosen": "Усиленный бас",
+      "variants": {
+        "Усиленный бас": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Супербас": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=18.1 gap=9.2 (mods=2, len=13)"
+    },
+    "跳过": {
+      "chosen": "Не устанавливать",
+      "variants": {
+        "Не устанавливать": [
+          "camera_hmi_src",
+          "settings_src"
+        ],
+        "Пропустить": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "auto: score=17.6 gap=9.1 (mods=2, len=16)"
     },
     "车内摄像头": {
       "chosen": "Камера в салоне",
@@ -642,21 +5052,86 @@
         "Камера в салоне": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "车外低速提示音已关闭": {
-      "chosen": "Нет файлов, соответствующих требуемому формату",
+      "chosen": "Закрыть",
       "variants": {
-        "Звуковой сигнал для пешеходов отключен": [
+        "Закрыть": [
           "vehiclecenter_src"
         ],
         "Нет файлов, соответствующих требуемому формату": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=8.9 gap=5.8 (mods=1, len=7)"
+    },
+    "车控": {
+      "chosen": "Авто",
+      "variants": {
+        "Авто": [
+          "launcher_src"
+        ],
+        "Управление а/м": [
+          "systemui_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "车窗": {
+      "chosen": "Окна",
+      "variants": {
+        "Окна": [
+          "WT_SmartSoundEffect_src",
+          "scenarios_scenemode_src"
+        ],
+        "Окна автомобиля": [
+          "carlauncher_src",
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "车载热点": {
+      "chosen": "Точка доступа",
+      "variants": {
+        "Горячая точка автомобиля.": [
+          "systemui_src"
+        ],
+        "Точка доступа": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=8.1 gap=4.8 (mods=1, len=13)"
+    },
+    "车辆有严重故障，请远离车辆并联系服务站": {
+      "chosen": "Критическая неисправность, покиньте авто и свяжитесь с сервисом",
+      "variants": {
+        "Серьёзная неисправность — отойдите от авто и свяжитесь с сервисом": [
+          "WT_VisualizationService_src"
+        ],
+        "Критическая неисправность, покиньте авто и свяжитесь с сервисом": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "车辆未处于P挡，位置调用失败": {
+      "chosen": "Автомобиль не находится на передаче P, вызов положения не удался",
+      "variants": {
+        "Автомобиль не находится на передаче P, вызов положения не удался": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ],
+        "Автомобиль не находится на передаче P, вызов положения не удался.": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
     },
     "转向风格": {
-      "chosen": "Усилитель руля",
+      "chosen": "Стиль руления",
       "variants": {
         "Стиль руления": [
           "vehiclecenter_src"
@@ -664,18 +5139,60 @@
         "Усилитель руля": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "轻巧": {
+      "chosen": "Лёгкий",
+      "variants": {
+        "свет": [
+          "camera_hmi_src"
+        ],
+        "Легкий": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "较低": {
+      "chosen": "Ниже",
+      "variants": {
+        "Ниже": [
+          "camera_hmi_src",
+          "vehiclecenter_src"
+        ],
+        "Мало": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=19.4 gap=10.0 (mods=2, len=4)"
     },
     "较快": {
       "chosen": "Быстрая",
       "variants": {
-        "Ускоренная": [
+        "Быстрая": [
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
-        "Быстрая": [
+        "Ускоренная": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=28.9 gap=20.4 (mods=3, len=7)"
+    },
+    "较高": {
+      "chosen": "Выше",
+      "variants": {
+        "Выше": [
+          "camera_hmi_src",
+          "vehiclecenter_src"
+        ],
+        "Высоко": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=19.4 gap=10.3 (mods=2, len=4)"
     },
     "辅助实现加减速行驶，有车跟车，无车定速": {
       "chosen": "Помогает разгоняться/тормозить: с машиной — следование, без — круиз",
@@ -686,79 +5203,580 @@
         "Помогает разгоняться/тормозить: с машиной — следование, без — круиз": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=-0.0 gap=10.5 (mods=1, len=67)"
     },
     "辅助驾驶": {
-      "chosen": "Интеллектуальное вождение",
+      "chosen": "Вождение",
       "variants": {
-        "Вождение": [
+        "Интеллектуальное вождение": [
           "vehiclecenter_src"
         ],
         "Помощь при вождении": [
           "vehiclecenter_src"
         ],
-        "Интеллектуальное вождение": [
+        "Вождение": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "输入场景名称": {
+      "chosen": "Введите имя сценария",
+      "variants": {
+        "Введите имя сценария": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "Ввод имени сцены": [
+          "scenarios_scenemode_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "返回": {
+      "chosen": "возврат",
+      "variants": {
+        "возврат": [
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Назад": [
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_SmartSoundEffect_src",
+          "scenarios_scenemode_src"
+        ],
+        "Возврат": [
+          "WT_AISceneMode_src-signed_src"
+        ],
+        "назад": [
+          "trackmode_src"
+        ]
+      },
+      "note": "auto: score=168.9 gap=129.7 (mods=17, len=7)"
+    },
+    "还没有打开上车问候音开关哦": {
+      "chosen": "Приветствие ещё выкл.",
+      "variants": {
+        "Приветствие ещё выкл.": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Звук приветствия при посадке ещё выкл.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "还没有打开下车欢送音开关哦": {
+      "chosen": "Прощание ещё выкл.",
+      "variants": {
+        "Прощание ещё выкл.": [
+          "WT_SmartSoundEffect_src"
+        ],
+        "Звук прощания при высадке ещё выкл.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "还需 %1$s": {
+      "chosen": "Осталось %1$s",
+      "variants": {
+        "Осталось %1$s": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Осталось времени: %1$s": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=18.1 gap=11.4 (mods=2, len=13)"
+    },
+    "这个应用已经在副驾屏上打开，要移动过来吗？": {
+      "chosen": "Приложение открыто на пассажирском экране. Перенести?",
+      "variants": {
+        "Приложение открыто на пассажирском экране. Перенести?": [
+          "WT_AppStore_src",
+          "launcher_src",
+          "scenarios_scenemode_src"
+        ],
+        "Это приложение уже открыто на экране пассажира. Переместить его сюда?": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=22.1 gap=22.4 (mods=3, len=53)"
+    },
+    "连接": {
+      "chosen": "ПОДКЛЮЧИТЬСЯ",
+      "variants": {
+        "ПОДКЛЮЧИТЬСЯ": [
+          "WT_CarLink_src",
+          "camera_hmi_src",
+          "settings_src",
+          "systemui_src"
+        ],
+        "Подключение": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=38.2 gap=29.9 (mods=4, len=12)"
+    },
+    "连接中": {
+      "chosen": "Подключение…",
+      "variants": {
+        "Соединение": [
+          "systemui_src"
+        ],
+        "Подключение…": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "连接失败": {
       "chosen": "Ошибка подключения.",
       "variants": {
-        "Не удалось установить подключение": [
+        "Ошибка подключения.": [
+          "WT_CarLink_src",
+          "launcher_src",
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
-        "Ошибка подключения.": [
+        "Не удалось установить подключение": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=44.1 gap=39.1 (mods=5, len=19, trailing_dot)"
+    },
+    "连接蓝牙将会断开当前Apple CarPlay，确定连接吗？": {
+      "chosen": "Подключение Bluetooth отключит Apple CarPlay. Подключить?",
+      "variants": {
+        "Подключение Bluetooth разорвет текущее соединение Apple CarPlay. Подключить?": [
+          "systemui_src"
+        ],
+        "Подключение Bluetooth отключит Apple CarPlay. Подключить?": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "退出": {
+      "chosen": "Выйти",
+      "variants": {
+        "Выйти": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "camera_hmi_src",
+          "carplay_src",
+          "launcher_src",
+          "sceneengine_src",
+          "trackmode_src"
+        ],
+        "Выход": [
+          "scenarios_scenemode_src",
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=89.2 gap=70.0 (mods=9, len=5)"
+    },
+    "退出前，是否需要为您保存调节后的零重力位置？": {
+      "chosen": "Перед выходом сохранить настроенное положение zero-G?",
+      "variants": {
+        "Сохранить настроенное положение Zero-G перед выходом?": [
+          "WT_VisualizationService_src"
+        ],
+        "Перед выходом сохранить настроенное положение zero-G?": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "退出登录": {
+      "chosen": "Выйти из аккаунта",
+      "variants": {
+        "Выйти из аккаунта": [
+          "WT_IncallPersonalCenter_src",
+          "camera_hmi_src",
+          "systemui_src"
+        ],
+        "Выйти": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=27.4 gap=18.2 (mods=3, len=17)"
     },
     "适中": {
       "chosen": "Средняя",
       "variants": {
-        "Пока хватает": [
+        "Средняя": [
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
-        "Средняя": [
+        "Пока хватает": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=28.9 gap=20.8 (mods=3, len=7)"
     },
     "选择应用": {
-      "chosen": "Выбор приложения",
+      "chosen": "Выберите приложение",
       "variants": {
         "Выберите приложение": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_SmartSoundEffect_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "camera_hmi_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "evs_camera_mgr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "sceneengine_src",
+          "settings_src",
+          "systemui_src",
+          "trackmode_src",
           "vehiclecenter_src"
         ],
         "Выбор приложения": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: score=227.2 gap=219.6 (mods=23, len=19)"
+    },
+    "通话": {
+      "chosen": "Вызовы",
+      "variants": {
+        "Вызовы": [
+          "settings_src",
+          "systemui_src"
+        ],
+        "Звонки": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=19.1 gap=10.0 (mods=2, len=6)"
+    },
+    "通话中": {
+      "chosen": "Разговор",
+      "variants": {
+        "Разговор": [
+          "carplay_src",
+          "phone_src"
+        ],
+        "Входящий вызов": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=18.8 gap=10.9 (mods=2, len=8)"
+    },
+    "通话中，暂不支持操作": {
+      "chosen": "Воспроизведение недоступно во время вызова.",
+      "variants": {
+        "Воспроизведение недоступно во время вызова.": [
+          "filemanager_src",
+          "player_mediacenter_src"
+        ],
+        "Во время звонка недоступно": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=10.6 gap=4.5 (mods=2, len=43, trailing_dot)"
+    },
+    "通话结束": {
+      "chosen": "Вызов окончен",
+      "variants": {
+        "Вызов окончен": [
+          "WT_VisualizationService_src"
+        ],
+        "Завершение вызова": [
+          "phone_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "通风": {
+      "chosen": "Вентил.",
+      "variants": {
+        "Вентиляция": [
+          "airconditioner_src"
+        ],
+        "Вентил.": [
+          "carlauncher_src"
+        ],
+        "Проветр.": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "遮阳帘已处于全开位置": {
+      "chosen": "Шторка полностью открыта",
+      "variants": {
+        "Люк открыт": [
+          "carlauncher_src"
+        ],
+        "Солнцезащитная шторка открыта": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "配对": {
       "chosen": "ДОБАВИТЬ",
       "variants": {
-        "Добавить": [
+        "ДОБАВИТЬ": [
+          "phone_src",
+          "settings_src",
+          "systemui_src",
           "vehiclecenter_src"
         ],
-        "ДОБАВИТЬ": [
+        "Добавить": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "酷狗音乐": {
+      "chosen": "KuGou",
+      "variants": {
+        "KuGou": [
+          "WT_IncallPersonalCenter_src"
+        ],
+        "Классная собачья музыка.": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=9.2 gap=5.8 (mods=1, len=5)"
+    },
+    "重新开始": {
+      "chosen": "Перезапуск",
+      "variants": {
+        "Загрузка...": [
+          "settings_src"
+        ],
+        "Перезапуск": [
+          "settings_src"
+        ]
+      },
+      "note": "auto: score=8.5 gap=3.2 (mods=1, len=10)"
+    },
+    "重试": {
+      "chosen": "Повторить",
+      "variants": {
+        "Повторить": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "camera_hmi_src",
+          "launcher_src",
+          "scenarios_scenemode_src",
+          "settings_src",
+          "trackmode_src"
+        ],
+        "Повторить попытку": [
+          "player_mediacenter_src"
+        ]
+      },
+      "note": "auto: score=88.7 gap=81.2 (mods=9, len=9)"
+    },
+    "铃声": {
+      "chosen": "Рингтоны",
+      "variants": {
+        "Рингтоны": [
+          "phone_src",
+          "settings_src"
+        ],
+        "Звонок": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=18.8 gap=9.7 (mods=2, len=8)"
+    },
+    "铃声音量": {
+      "chosen": "Громкость звонка",
+      "variants": {
+        "громкость звонка": [
+          "launcher_src",
+          "settings_src"
+        ],
+        "Громкость звонка": [
+          "WT_VisualizationService_src",
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: near-duplicate spelling"
+    },
+    "铃声音量已调至最低": {
+      "chosen": "Громкость звонка мин.",
+      "variants": {
+        "Громкость звонка мин.": [
+          "launcher_src"
+        ],
+        "Громкость звонка установлена на минимальное значение": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "长按退出": {
+      "chosen": "Удерживайте для выхода",
+      "variants": {
+        "Длительное нажатие в течение 3 секунд для выхода": [
+          "WT_VisualizationService_src"
+        ],
+        "Удерживайте для выхода": [
+          "systemui_src"
+        ]
+      },
+      "note": "auto: score=6.7 gap=3.9 (mods=1, len=22)"
+    },
+    "闭锁音": {
+      "chosen": "Сигнал блокировки",
+      "variants": {
+        "Сигнал блокировки": [
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Блокировка": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=17.4 gap=8.9 (mods=2, len=17)"
+    },
+    "陡坡缓降": {
+      "chosen": "Контроль спуска со склона",
+      "variants": {
+        "Система контроля спуска": [
+          "WT_VisualizationService_src"
+        ],
+        "Контроль спуска со склона": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "隐私协议": {
+      "chosen": "Политика конфиденциальности",
+      "variants": {
+        "«Основное соглашение о конфиденциальности»": [
+          "WT_AppStore_src"
+        ],
+        "Политика конфиденциальности": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "隐私设置": {
+      "chosen": "Конфиденциальность",
+      "variants": {
+        "Конфиденциальность": [
+          "settings_src"
+        ],
+        "Настройка приватности": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "雨刮间歇挡位": {
+      "chosen": "Чувствительность дворников",
+      "variants": {
+        "Дворники": [
+          "WT_VisualizationService_src"
+        ],
+        "Чувствительность дворников": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "零重力模式": {
+      "chosen": "Невесомость",
+      "variants": {
+        "Невесомость": [
+          "WT_VisualizationService_src"
+        ],
+        "Нулевая гравитация": [
+          "WT_VisualizationService_src"
+        ],
+        "Режим невесомости": [
+          "WT_VisualizationService_src"
+        ],
+        "Режим zero-G": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "雾灯": {
+      "chosen": "Передние ПТФ",
+      "variants": {
+        "Противотуманные фары": [
+          "WT_VisualizationService_src"
+        ],
+        "Передние ПТФ": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "静态": {
+      "chosen": "Статический IP-адрес",
+      "variants": {
+        "Статический IP-адрес": [
+          "launcher_src",
+          "settings_src"
+        ],
+        "Статичный": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=17.0 gap=8.3 (mods=2, len=20)"
     },
     "预警+制动": {
       "chosen": "Раннее предупреждение + торможение",
       "variants": {
-        "Предвар. предупр. + тормоз": [
+        "Предварительное предупреждение": [
           "vehiclecenter_src"
         ],
         "Раннее предупреждение + торможение": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
     },
     "驻车发电": {
-      "chosen": "Парковочный заряд",
+      "chosen": "Зарядка на стоянке",
       "variants": {
         "Зарядка на стоянке": [
           "vehiclecenter_src"
@@ -766,11 +5784,94 @@
         "Парковочный заряд": [
           "vehiclecenter_src"
         ]
-      }
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "驾驶位置": {
+      "chosen": "Положение водителя",
+      "variants": {
+        "Водительская позиция": [
+          "WT_VisualizationService_src"
+        ],
+        "Положение водителя": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "驾驶模式": {
+      "chosen": "Режим вождения",
+      "variants": {
+        "Режим вождения": [
+          "camera_hmi_src",
+          "launcher_src",
+          "vehiclecenter_src"
+        ],
+        "Вождение": [
+          "WT_VisualizationService_src"
+        ]
+      },
+      "note": "auto: score=19.9 gap=11.1 (mods=3, len=14, rezhim_prefix)"
+    },
+    "驾驶模式场换为“经济标准模式”，且不可调节;": {
+      "chosen": "Вождение · → «Эко стандарт», без регулировки;",
+      "variants": {
+        "Вождение · → «Эко стандарт», без регулировки;": [
+          "WT_VisualizationService_src"
+        ],
+        "Режим вождения → «Эко стандарт», без регулировки;": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "auto: score=3.2 gap=8.6 (mods=1, len=45)"
+    },
+    "高级设置": {
+      "chosen": "Доп. настройки",
+      "variants": {
+        "Расширенные настройки": [
+          "settings_src"
+        ],
+        "Доп. настройки": [
+          "vehiclecenter_src"
+        ]
+      },
+      "note": "manual/agent: suitable or neutral"
+    },
+    "默认文字": {
+      "chosen": "Текст по умолчанию",
+      "variants": {
+        "Текст по умолчанию": [
+          "WT_AISceneMode_src-signed_src",
+          "WT_AppStore_src",
+          "WT_CarLink_src",
+          "WT_IncallPersonalCenter_src",
+          "WT_VisualizationService_src",
+          "airconditioner_src",
+          "carlauncher_src",
+          "carplay_src",
+          "dvr_src",
+          "filemanager_src",
+          "launcher_src",
+          "parking_apa_src",
+          "phone_src",
+          "player_mediacenter_src",
+          "scenarios_scenemode_src",
+          "systemui_src",
+          "trackmode_src",
+          "vehiclecenter_src"
+        ],
+        "Текст": [
+          "WT_SmartSoundEffect_src"
+        ]
+      },
+      "note": "auto: score=177.3 gap=168.1 (mods=18, len=18)"
     }
   },
   "meta": {
-    "from_gui": true,
-    "track": "zh-CN"
+    "updated_at": "2026-07-24T08:26:29Z",
+    "count": 399,
+    "from_conflicts": "reports/translation_library_ru_zh-rCN_conflicts.json",
+    "agent_picks": 189,
+    "updated_vs_draft": 40
   }
 }

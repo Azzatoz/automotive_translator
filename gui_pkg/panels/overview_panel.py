@@ -1,13 +1,10 @@
-"""Вкладка «Обзор»: сводка проекта, статистика модуля, быстрые действия."""
+"""Вкладка «Обзор»: сводка проекта и статистика модуля (дашборд)."""
 
 from __future__ import annotations
-
-from collections.abc import Callable
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -16,10 +13,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from gui_pkg.responsive import BREAKPOINT_NARROW, relayout_action_grid, relayout_grid
+from gui_pkg.responsive import BREAKPOINT_NARROW, relayout_grid
 from gui_pkg.scanner import ModuleInfo, aggregate_project_stats, scan_module
 from gui_pkg.theme import AppTheme
-from gui_pkg.widgets import ActionButton, StatCard
+from gui_pkg.widgets import StatCard
 
 try:
     from gui_pkg.core import ProjectSession  # type: ignore
@@ -34,13 +31,11 @@ class OverviewPanel(QScrollArea):
         theme: AppTheme,
         session: "ProjectSession | None" = None,
         translate_panel: QWidget | None = None,
-        quick_actions: list[tuple[str, str, Callable[[], None], bool]] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._theme = theme
         self._session = session
-        self._quick_buttons: list[ActionButton] = []
         self._stats_cards: list[StatCard] = []
 
         self.setWidgetResizable(True)
@@ -99,17 +94,6 @@ class OverviewPanel(QScrollArea):
         if translate_panel is not None:
             layout.addWidget(translate_panel)
 
-        maint_label = QLabel("БЫСТРЫЕ ДЕЙСТВИЯ")
-        maint_label.setObjectName("sectionLabel")
-        layout.addWidget(maint_label)
-        quick = QGroupBox()
-        self._quick_grid = QGridLayout(quick)
-        self._quick_grid.setSpacing(8)
-        for full_label, short_label, handler, primary in quick_actions or []:
-            btn = ActionButton(full_label, short_label, primary=primary)
-            btn.clicked.connect(handler)
-            self._quick_buttons.append(btn)
-        layout.addWidget(quick)
         layout.addStretch()
         self.setWidget(content)
 
@@ -119,10 +103,6 @@ class OverviewPanel(QScrollArea):
             self._session.selection_changed.connect(self._on_selection_changed)
 
         self.relayout(1200)
-
-    @property
-    def quick_buttons(self) -> list[ActionButton]:
-        return self._quick_buttons
 
     @property
     def content_widget(self) -> QWidget:
@@ -136,12 +116,6 @@ class OverviewPanel(QScrollArea):
             wide_columns=4,
             narrow_columns=2,
             breakpoint=BREAKPOINT_NARROW,
-        )
-        relayout_action_grid(
-            self._quick_grid,
-            self._quick_buttons,
-            container_width=container_width,
-            max_columns=4,
         )
 
     def apply_theme(self, theme: AppTheme) -> None:

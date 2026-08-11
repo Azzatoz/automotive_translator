@@ -142,6 +142,12 @@ def filter_hits(
 
 
 def save_dictionary_translation(hit: DictSearchHit, new_ru: str) -> None:
+    if new_ru.strip() and new_ru.strip() == (hit.source or "").strip():
+        # «Оставить как оригинал» из окна словаря: без записи решения
+        # apply_ru_to_track_maps отвергает ru = исходник как «не перевод».
+        from keep_as_is import remember_keep_as_is
+
+        remember_keep_as_is([hit.source])
     path = dictionary_path_for_track_key(hit.track)
     track_maps: dict[Track, dict[str, str]] = {hit.track_key: load_track_map(path) if path.is_file() else {}}
     if hit.source not in track_maps[hit.track_key]:

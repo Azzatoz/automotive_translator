@@ -1,4 +1,11 @@
-"""Вкладка «Действия»: распаковка, сборка и push APK."""
+"""APK: распаковка, сборка и push (вкладка «Действия») + инструменты,
+framework-res и ключи подписи (вкладка «Настройки»).
+
+Панель остаётся одним объектом: команды сборки/распаковки читают выбранный
+framework и подпись, поэтому состояние не разрывается. Наружу отдаются два
+готовых блока — actions_box и settings_box, которые MainWindow кладёт в
+разные вкладки.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +29,7 @@ from PyQt6.QtWidgets import (
 )
 
 from gui_pkg.config import REPO_ROOT, SCRIPTS_DIR, SETTINGS_APP, SETTINGS_ORG
+from gui_pkg.core.session_scope import SessionScopeMixin
 from gui_pkg.confirm import confirm_dangerous_action
 from gui_pkg.process import ProcessController
 from gui_pkg.scanner import ModuleInfo
@@ -47,13 +55,10 @@ _CUSTOM_FRAMEWORK_DIR = REPO_ROOT / "framework-res-custom"
 _FATAL_PUSH_MARKERS = (*_FATAL_ADB_MARKERS, "read-only file system", "недостаточно места")
 
 
-class ApkPanel(QGroupBox):
+class ApkPanel(SessionScopeMixin, QWidget):
     def __init__(
         self,
         *,
-        get_root: Callable[[], Path | None] | None = None,  # legacy; prefer session (P3)
-        get_current_module: Callable[[], ModuleInfo | None] | None = None,
-        get_modules: Callable[[], dict[str, ModuleInfo]] | None = None,
         get_checked_modules: Callable[[], list[ModuleInfo]] | None = None,
         run_cli: Callable[[list[str], str], None],
         decompile_apk: Callable[[str], None],
@@ -62,10 +67,7 @@ class ApkPanel(QGroupBox):
         runner: ProcessController | None = None,
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__("3.  APK: распаковка, сборка, push", parent)
-        self._get_root = get_root
-        self._get_current_module = get_current_module
-        self._get_modules = get_modules
+        super().__init__(parent)
         self._get_checked_modules = get_checked_modules
         self._run_cli = run_cli
         self._decompile_apk = decompile_apk
@@ -79,18 +81,15 @@ class ApkPanel(QGroupBox):
             self._runner.finished.connect(self._on_runner_finished)
         self._settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
 
-        root = QVBoxLayout(self)
+        # ── НАСТРОЙКИ: инструменты, framework-res, ключи подписи ─────────
+        self.settings_box = QGroupBox("APK: инструменты, framework и подпись")
+        root = QVBoxLayout(self.settings_box)
         root.setSpacing(10)
 
         self._status_label = QLabel()
         self._status_label.setObjectName("hintLabel")
         self._status_label.setWordWrap(True)
         root.addWidget(self._status_label)
-
-        self._project_hint = QLabel("Загрузите папку проекта — в списке слева появятся *_src и .apk")
-        self._project_hint.setObjectName("hintLabel")
-        self._project_hint.setWordWrap(True)
-        root.addWidget(self._project_hint)
 
         setup_row = QHBoxLayout()
         self._btn_setup = QPushButton("Установить инструменты")
@@ -133,33 +132,7 @@ class ApkPanel(QGroupBox):
         framework_custom_row.addWidget(self._btn_framework_pull)
         root.addLayout(framework_custom_row)
 
-        hint = QLabel(
-            "Список модулей слева синхронизирован с папкой проекта: "
-            "<b>распакованные *_src</b> и <b>APK без *_src</b> (бейдж «не распакован»). "
-            "Чекбокс слева от модуля — отметить для массовой сборки/push. "
-            "Двойной щелчок по APK — распаковка."
-        )
-        hint.setObjectName("hintLabel")
-        hint.setWordWrap(True)
-        root.addWidget(hint)
-
-        # ── Decompile ───────────────────────────────────────────────────
-        dec_row = QHBoxLayout()
-        self._btn_decompile_all = QPushButton("Распаковать все APK")
-        self._btn_decompile_all.setObjectName("primaryBtn")
-        self._btn_decompile_all.setToolTip("Все APK без *_src в папке проекта (--no-force)")
-        self._btn_decompile_all.clicked.connect(self._decompile_all)
-        self._btn_decompile_selected = QPushButton("Распаковать выбранный APK")
-        self._btn_decompile_selected.clicked.connect(self._decompile_selected)
-        self._btn_decompile_other = QPushButton("Другой APK…")
-        self._btn_decompile_other.clicked.connect(self._decompile_other_apk)
-        dec_row.addWidget(self._btn_decompile_all)
-        dec_row.addWidget(self._btn_decompile_selected)
-        dec_row.addWidget(self._btn_decompile_other)
-        dec_row.addStretch()
-        root.addLayout(dec_row)
-
-        # ── Build ───────────────────────────────────────────────────────
+        # ── Подпись (настройка) ─────────────────────────────────────────
         sign_row = QHBoxLayout()
         sign_row.addWidget(QLabel("Подпись:"))
         self._sign_combo = QComboBox()
@@ -187,83 +160,195 @@ class ApkPanel(QGroupBox):
         custom_row.addWidget(btn_x509)
         root.addLayout(custom_row)
 
-        build_row = QHBoxLayout()
-        self._btn_build_all = QPushButton("Собрать все модули")
-        self._btn_build_all.setObjectName("primaryBtn")
-        self._btn_build_all.setToolTip("Все папки *_src в проекте")
-        self._btn_build_all.clicked.connect(self._build_all)
+        # ── ДЕЙСТВИЯ ─────────────────────────────────────────────────────
+        # Три этапа реального цикла работы, каждый — своя группа с одним
+        # заметным действием и убранными в «Ещё» вариантами. Раньше это были
+        # 13 кнопок подряд с четырьмя «primary», в которых тонул порядок шагов.
+        self.actions_box = QWidget()
+        root = QVBoxLayout(self.actions_box)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(14)
+
+        self._project_hint = QLabel("Загрузите папку проекта — в списке слева появятся *_src и .apk")
+        self._project_hint.setObjectName("hintLabel")
+        self._project_hint.setWordWrap(True)
+        root.addWidget(self._project_hint)
+
+        # ── 1. Распаковка ───────────────────────────────────────────────
+        dec_box = QGroupBox("1 · Распаковка")
+        dec_lay = QVBoxLayout(dec_box)
+        dec_lay.setSpacing(8)
+        dec_lay.addWidget(
+            self._step_hint(
+                "APK → папка <b>*_src</b>, в ней правятся ресурсы. "
+                "Двойной щелчок по APK в списке слева — то же самое."
+            )
+        )
+        self._btn_decompile_all = QPushButton("Распаковать все APK")
+        self._btn_decompile_all.setObjectName("primaryBtn")
+        self._btn_decompile_all.setToolTip("Все APK без *_src в папке проекта (--no-force)")
+        self._btn_decompile_all.clicked.connect(self._decompile_all)
+        dec_lay.addLayout(self._primary_row(self._btn_decompile_all))
+
+        self._btn_decompile_selected = QPushButton("Выбранный")
+        self._btn_decompile_selected.setToolTip("Распаковать APK, выделенный в списке слева")
+        self._btn_decompile_selected.clicked.connect(self._decompile_selected)
+        self._btn_decompile_other = QPushButton("Другой APK…")
+        self._btn_decompile_other.setToolTip("Выбрать APK-файл вне папки проекта")
+        self._btn_decompile_other.clicked.connect(self._decompile_other_apk)
+        dec_lay.addLayout(
+            self._more_row(self._btn_decompile_selected, self._btn_decompile_other)
+        )
+        root.addWidget(dec_box)
+
+        # ── 2. Сборка ───────────────────────────────────────────────────
+        build_box = QGroupBox("2 · Сборка")
+        build_lay = QVBoxLayout(build_box)
+        build_lay.setSpacing(8)
+        build_lay.addWidget(
+            self._step_hint(
+                "<b>*_src</b> → подписанный APK. Ключи и framework — во вкладке "
+                "<b>Настройки</b>. Отметить модули — чекбоксами в списке слева."
+            )
+        )
         self._btn_build_module = QPushButton("Собрать отмеченные")
+        self._btn_build_module.setObjectName("primaryBtn")
         self._btn_build_module.setToolTip(
             "Отмеченные чекбоксом слева; если никого — текущий модуль"
         )
         self._btn_build_module.clicked.connect(self._build_target_modules)
-        self._btn_build_push = QPushButton("Собрать и запушить отмеченные")
-        self._btn_build_push.setObjectName("primaryBtn")
-        self._btn_build_push.setToolTip("Сборка + adb push для каждого отмеченного модуля")
-        self._btn_build_push.clicked.connect(self._build_and_push_target_modules)
-        self._btn_build_folder = QPushButton("Собрать папку…")
-        self._btn_build_folder.clicked.connect(self._build_folder)
-        build_row.addWidget(self._btn_build_all)
-        build_row.addWidget(self._btn_build_module)
-        build_row.addWidget(self._btn_build_push)
-        build_row.addWidget(self._btn_build_folder)
-        build_row.addStretch()
-        root.addLayout(build_row)
+        build_lay.addLayout(self._primary_row(self._btn_build_module))
 
-        # ── Push ────────────────────────────────────────────────────────
-        push_row = QHBoxLayout()
-        self._package_edit = QLineEdit()
-        self._package_edit.setPlaceholderText("package (com.example.app) — из AndroidManifest")
-        self._btn_pkg_from_module = QPushButton("Из модуля")
-        self._btn_pkg_from_module.clicked.connect(self._fill_package_from_module)
-        push_row.addWidget(self._package_edit, stretch=1)
-        push_row.addWidget(self._btn_pkg_from_module)
-        root.addLayout(push_row)
+        self._btn_build_all = QPushButton("Все модули")
+        self._btn_build_all.setToolTip("Все папки *_src в проекте")
+        self._btn_build_all.clicked.connect(self._build_all)
+        self._btn_build_folder = QPushButton("Папку…")
+        self._btn_build_folder.setToolTip("Собрать произвольную папку *_src вне проекта")
+        self._btn_build_folder.clicked.connect(self._build_folder)
+        build_lay.addLayout(self._more_row(self._btn_build_all, self._btn_build_folder))
+        root.addWidget(build_box)
+
+        # ── 3. Установка на устройство ──────────────────────────────────
+        push_box = QGroupBox("3 · Установка на устройство")
+        push_lay = QVBoxLayout(push_box)
+        push_lay.setSpacing(8)
 
         backup_hint = QLabel(
-            "⚠️ Push перезаписывает APK на устройстве. Сначала скачайте резервную копию "
-            "текущего установленного APK (adb pull) — на случай отката. "
-            "Бэкапы сохраняются в backup/original_apk/ внутри самой программы, не в папке проекта."
+            "⚠️ Push <b>перезаписывает</b> APK на устройстве. Сначала скачайте резервную "
+            "копию установленного APK — на случай отката. "
+            "Бэкапы: <code>backup/original_apk/</code> внутри программы, не в папке проекта."
         )
         backup_hint.setObjectName("hintLabel")
         backup_hint.setWordWrap(True)
-        root.addWidget(backup_hint)
+        push_lay.addWidget(backup_hint)
 
-        backup_row = QHBoxLayout()
-        self._btn_pull_backup = QPushButton("Скачать резервный APK (модуль)")
+        self._btn_pull_backup = QPushButton("Бэкап модуля")
         self._btn_pull_backup.clicked.connect(self._pull_backup_current_module)
-        self._btn_pull_backup_all = QPushButton("Скачать резервные APK (все)")
+        self._btn_pull_backup_all = QPushButton("Бэкап всех")
         self._btn_pull_backup_all.clicked.connect(self._pull_backup_all_modules)
-        backup_row.addWidget(self._btn_pull_backup)
-        backup_row.addWidget(self._btn_pull_backup_all)
-        backup_row.addStretch()
-        root.addLayout(backup_row)
+        self._btn_scan_device_apks = QPushButton("APK на устройстве…")
+        self._btn_scan_device_apks.setToolTip(
+            "Найти все APK на устройстве и выбрать галочками (папкой или поштучно), "
+            "что скачать в backup/device_apk/"
+        )
+        self._btn_scan_device_apks.clicked.connect(self._open_device_apk_dialog)
+        push_lay.addLayout(
+            self._more_row(
+                self._btn_pull_backup,
+                self._btn_pull_backup_all,
+                self._btn_scan_device_apks,
+                label="Сначала бэкап:",
+            )
+        )
+
+        pkg_row = QHBoxLayout()
+        pkg_lbl = QLabel("package:")
+        pkg_lbl.setObjectName("hintLabel")
+        pkg_row.addWidget(pkg_lbl)
+        self._package_edit = QLineEdit()
+        self._package_edit.setPlaceholderText("com.example.app — из AndroidManifest")
+        self._btn_pkg_from_module = QPushButton("Из модуля")
+        self._btn_pkg_from_module.clicked.connect(self._fill_package_from_module)
+        pkg_row.addWidget(self._package_edit, stretch=1)
+        pkg_row.addWidget(self._btn_pkg_from_module)
+        push_lay.addLayout(pkg_row)
 
         self._chk_backup_ack = QCheckBox(
             "Я сделал резервную копию APK и осознаю риски перезаписи на устройстве"
         )
-        root.addWidget(self._chk_backup_ack)
+        push_lay.addWidget(self._chk_backup_ack)
 
-        push_btn_row = QHBoxLayout()
-        self._btn_push_module = QPushButton("Push выбранного модуля")
-        self._btn_push_module.setObjectName("primaryBtn")
-        self._btn_push_module.clicked.connect(self._push_current_module)
+        # Сборка+push — это установка на устройство, а не отдельный шаг сборки:
+        # держим её здесь, под тем же подтверждением бэкапа.
+        self._btn_build_push = QPushButton("Собрать и запушить отмеченные")
+        self._btn_build_push.setObjectName("primaryBtn")
+        self._btn_build_push.setToolTip("Сборка + adb push для каждого отмеченного модуля")
+        self._btn_build_push.clicked.connect(self._build_and_push_target_modules)
+        push_lay.addLayout(self._primary_row(self._btn_build_push))
+
+        # Push уже собранного (без пересборки)
         self._btn_push_target = QPushButton("Push отмеченные")
         self._btn_push_target.setToolTip(
-            "Отмеченные чекбоксом слева; если никого — текущий модуль"
+            "Без пересборки. Отмеченные чекбоксом слева; если никого — текущий модуль"
         )
         self._btn_push_target.clicked.connect(self._push_target_modules)
+        self._btn_push_module = QPushButton("Push текущего")
+        self._btn_push_module.setToolTip("Без пересборки, только выделенный модуль")
+        self._btn_push_module.clicked.connect(self._push_current_module)
         self._btn_push_apk = QPushButton("Push APK…")
+        self._btn_push_apk.setToolTip("Отправить произвольный APK-файл")
         self._btn_push_apk.clicked.connect(self._push_apk_file)
-        push_btn_row.addWidget(self._btn_push_module)
-        push_btn_row.addWidget(self._btn_push_target)
-        push_btn_row.addWidget(self._btn_push_apk)
-        push_btn_row.addStretch()
-        root.addLayout(push_btn_row)
+        push_lay.addLayout(
+            self._more_row(
+                self._btn_push_target,
+                self._btn_push_module,
+                self._btn_push_apk,
+                label="Без пересборки:",
+            )
+        )
+        root.addWidget(push_box)
 
         self._load_settings()
         self.refresh_status()
         self.refresh_project_hint()
+
+    def all_buttons(self) -> list[QPushButton]:
+        """Кнопки обоих блоков — для блокировки на время выполнения команды.
+
+        Спрашиваем сами блоки, а не панель: после addWidget() во вкладку они
+        меняют родителя, и findChildren(self) вернул бы пусто.
+        """
+        return [
+            *self.actions_box.findChildren(QPushButton),
+            *self.settings_box.findChildren(QPushButton),
+        ]
+
+    # ── мелкие помощники вёрстки этапов ──────────────────────────────────
+    @staticmethod
+    def _step_hint(html: str) -> QLabel:
+        lbl = QLabel(html)
+        lbl.setObjectName("hintLabel")
+        lbl.setWordWrap(True)
+        return lbl
+
+    @staticmethod
+    def _primary_row(btn: QPushButton) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.addWidget(btn)
+        row.addStretch()
+        return row
+
+    @staticmethod
+    def _more_row(*buttons: QPushButton, label: str = "Ещё:") -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        lbl = QLabel(label)
+        lbl.setObjectName("hintLabel")
+        row.addWidget(lbl)
+        for b in buttons:
+            row.addWidget(b)
+        row.addStretch()
+        return row
 
     def _load_settings(self) -> None:
         pk8 = self._settings.value("apk/custom_pk8", "", str)
@@ -285,37 +370,6 @@ class ApkPanel(QGroupBox):
     def _save_custom_keys(self) -> None:
         self._settings.setValue("apk/custom_pk8", self._pk8_edit.text().strip())
         self._settings.setValue("apk/custom_x509", self._x509_edit.text().strip())
-
-    def _effective_modules(self):
-        if self._session is not None:
-            return self._session.modules()
-        if self._get_modules is not None:
-            return self._get_modules()
-        return {}
-
-    def _effective_current_module(self):
-        if self._session is not None:
-            m = self._session.current_module()
-            if m is not None:
-                return m
-        if self._get_current_module is not None:
-            return self._get_current_module()
-        return None
-
-    def _effective_root(self) -> Path | None:
-        if self._session is not None:
-            try:
-                r = getattr(self._session, "root", None)
-                if r:
-                    return r
-            except Exception:
-                pass
-        if self._get_root is not None:
-            try:
-                return self._get_root()
-            except Exception:
-                pass
-        return None
 
     def _effective_checked_modules(self) -> list[ModuleInfo]:
         if self._get_checked_modules is not None:
@@ -633,6 +687,19 @@ class ApkPanel(QGroupBox):
         ]
         self._enqueue_cli_steps(steps)
 
+    def _open_device_apk_dialog(self) -> None:
+        from gui_pkg.dialogs.device_apk_dialog import DeviceApkDialog
+
+        dlg = DeviceApkDialog(self)
+        dlg.pull_requested.connect(self._pull_device_apks)
+        dlg.exec()
+
+    def _pull_device_apks(self, remotes: list) -> None:
+        if not remotes:
+            return
+        args = [str(_CLI), "pull-apks", *[str(p) for p in remotes]]
+        self._run_cli(args, f"apk pull-apks ({len(remotes)})")
+
     def _check_backup_ack(self) -> bool:
         if self._chk_backup_ack.isChecked():
             return True
@@ -830,6 +897,10 @@ class ApkPanel(QGroupBox):
             self.refresh_project_hint()
         if label.startswith("apk pull-framework"):
             self._refresh_framework_path_label()
+        if label.startswith("apk build") or label.startswith("apk push"):
+            # после сборки signed APK свежее исходников — бейдж «нужна пересборка»
+            # должен погаснуть сам, без ручного «Обновить»
+            self._refresh_stats_for_label(label)
         root = self._effective_root()
         if root:
             modules = self._effective_modules()
@@ -837,6 +908,22 @@ class ApkPanel(QGroupBox):
                 self._record_apk_op(root, modules, label, "build")
             elif label.startswith("apk push "):
                 self._record_apk_op(root, modules, label, "push")
+
+    def _refresh_stats_for_label(self, label: str) -> None:
+        """Пересчитать бейджи модуля из метки вида «apk build <модуль>»."""
+        if self._session is None:
+            return
+        target = label.split(" ", 2)[-1].strip()
+        names = [
+            m.name
+            for m in self._effective_modules().values()
+            if target in (m.display, m.name, m.path.name)
+        ]
+        if not names:
+            current = self._effective_current_module()
+            names = [current.name] if current is not None else []
+        if names:
+            self._session.refresh_stats(names)
 
     def _record_apk_op(self, root: Path, modules, label: str, op: str) -> None:
         try:

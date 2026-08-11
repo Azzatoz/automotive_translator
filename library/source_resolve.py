@@ -109,13 +109,24 @@ def is_real_translation(source: str, ru: str | None) -> bool:
         return False
     if is_placeholder_ru(ru):
         return False
-    # en-ключ с «переводом»-иероглифами из zh-модулей — не русский
-    if has_cjk(ru_s) and not has_cjk(src):
-        return False
-    # zh→zh (другой знак препинания) — не перевод
-    if has_cjk(src) and not CYRILLIC_RE.search(ru_s):
+    # Текст «всё ещё по-китайски» — не перевод. Считаем долю иероглифов, а не
+    # факт их наличия:
+    #   «Значок «雷石»», ««雷石 Karaoke» дарит вам %s дн.» — перевод с китайским
+    #   брендом внутри, его нельзя терять;
+    #   «当前网络异常，是否连接WIFI и Wi-Fi？», «请输入вин号» — обрывок машинного
+    #   перевода, остался китайским.
+    # Требовать кириллицу нельзя: «华为» → «Huawei», «yyyy年MM月dd日» →
+    # «dd.MM.yyyy» — полноценные переводы.
+    if has_cjk(ru_s) and _cjk_share_dominates(ru_s):
         return False
     return True
+
+
+def _cjk_share_dominates(text: str) -> bool:
+    """Иероглифов в тексте не меньше, чем букв кириллицы и латиницы вместе."""
+    cjk = sum(1 for ch in text if CJK_RE.match(ch))
+    letters = sum(1 for ch in text if ch.isalpha() and not CJK_RE.match(ch))
+    return cjk >= letters
 
 
 def is_preserved_dictionary_ru(
@@ -124,7 +135,14 @@ def is_preserved_dictionary_ru(
     *,
     track: Track | None = None,
 ) -> bool:
-    """Готовое значение в словаре: реальный перевод или намеренный copy-as-is (не zh→zh)."""
+    """Значение в словаре, которое нельзя затирать заглушкой.
+
+    Это не то же самое, что «можно подставлять в APK» (is_usable_library_ru):
+    там защита авто-подстановки, здесь — защита уже принятых решений. Раньше
+    любую копию исходника, которую эвристика не опознала как техстроку/бренд
+    («Bluetooth, NFC», «Huawei HiCar», «1.0x», «(Hz)»), проход заглушек
+    обнулял — и так на каждом запуске.
+    """
     if is_real_translation(source, ru):
         return True
     src = (source or "").strip()
@@ -133,11 +151,17 @@ def is_preserved_dictionary_ru(
         return False
     if looks_technical(src):
         return True
-    if track is not None:
-        return _copy_source_as_ru_for_track(src, track=track)
-    return _copy_source_as_ru_for_track(src, track="en") or _copy_source_as_ru_for_track(
-        src, track="zh"
-    )
+    if track is not None and _copy_source_as_ru_for_track(src, track=track):
+        return True
+    if track is None and (
+        _copy_source_as_ru_for_track(src, track="en")
+        or _copy_source_as_ru_for_track(src, track="zh")
+    ):
+        return True
+    # Копия исходника без иероглифов уже лежит в словаре — значит её туда
+    # осознанно положили (fill/collect/человек). Не уничтожаем; иероглифы
+    # zh→zh по-прежнему сбрасываем в заглушку — это не перевод.
+    return not has_cjk(src)
 
 
 def _copy_source_as_ru_for_track(source: str, *, track: Track) -> bool:
@@ -621,10 +645,15 @@ def write_resources_xml(
     """Атомарная запись <resources>; при validate — перечитать файл после replace."""
     import os
 
+    import tempfile
+
     ET.indent(root, space="    ")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "wb") as f:
+    # уникальный tmp: одинаковое имя «<файл>.xml.tmp» у двух писателей
+    # (два окна программы / GUI + CLI) давало обрезанный файл
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    with os.fdopen(fd, "wb") as f:
         f.write(b'<?xml version="1.0" encoding="utf-8"?>\n')
         ET.ElementTree(root).write(f, encoding="utf-8", xml_declaration=False)
         f.flush()

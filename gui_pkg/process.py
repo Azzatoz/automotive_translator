@@ -21,6 +21,7 @@ class ProcessController(QObject):
         self._process.readyReadStandardOutput.connect(self._on_stdout)
         self._process.readyReadStandardError.connect(self._on_stderr)
         self._process.finished.connect(self._on_finished)
+        self._process.errorOccurred.connect(self._on_error)
         self._queue: list[tuple[list[str], str, str | None, str | Path | None]] = []
         self._running = False
         self._current_label = ""
@@ -117,6 +118,17 @@ class ProcessController(QObject):
             self.status_changed.emit("Готово")
         else:
             self.status_changed.emit("Ошибка")
+
+    def _on_error(self, error: QProcess.ProcessError) -> None:
+        # FailedToStart не даёт finished(): без этого GUI навсегда остаётся
+        # в состоянии «выполняется» — прогресс крутится, кнопки заблокированы.
+        if error != QProcess.ProcessError.FailedToStart or not self._running:
+            return
+        self._queue.clear()
+        self._running = False
+        self.line_received.emit(f"Не удалось запустить: {self._current_label}", "stderr")
+        self.finished.emit(-1)
+        self.status_changed.emit("Ошибка")
 
     def kill(self) -> None:
         if self._process.state() != QProcess.ProcessState.NotRunning:

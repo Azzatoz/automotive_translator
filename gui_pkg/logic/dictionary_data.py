@@ -18,11 +18,6 @@ PENDING_FILES: list[tuple[str, Path]] = [
     ("zh-CN", REPO_ROOT / "data" / "pending" / "translation_library_ru_zh-rCN_pending.json"),
 ]
 
-DICT_FILES: list[tuple[str, Path]] = [
-    ("en", DICT_EN),
-    ("zh-CN", DICT_ZH),
-]
-
 
 @dataclass
 class DictListRow:
@@ -46,24 +41,6 @@ def dictionary_path_for_track(track: str) -> Path:
     if track.startswith("zh"):
         return DICT_ZH
     return DICT_EN
-
-
-def load_dictionary_placeholders() -> list[DictListRow]:
-    rows: list[DictListRow] = []
-    for track, path in DICT_FILES:
-        if not path.is_file():
-            continue
-        try:
-            sm = load_track_map(path)
-        except (OSError, json.JSONDecodeError):
-            continue
-        for src, ru in sm.items():
-            if is_placeholder_ru(ru):
-                rows.append(
-                    DictListRow(track=track, source=src, ru=ru or "", kind="placeholder")
-                )
-    rows.sort(key=lambda r: (r.track, r.source.lower()))
-    return rows
 
 
 def load_pending_rows() -> list[DictListRow]:

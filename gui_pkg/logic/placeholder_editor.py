@@ -11,6 +11,7 @@ from typing import Literal
 from gui_pkg.config import DICT_EN, DICT_ZH, REPO_ROOT, TRANSLATABLE_XML
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
+from keep_as_is import remember_keep_as_is  # noqa: E402
 from library_persist import load_track_map, save_track_map  # noqa: E402
 from source_resolve import (  # noqa: E402
     SourceVariant,
@@ -248,6 +249,13 @@ def row_accepts_ru(row: PlaceholderRow, ru: str | None) -> bool:
     return any(is_usable_library_ru(v.text, ru, track=v.track) for v in row.variants)
 
 
+def manual_ru_writable(ru: str | None) -> bool:
+    """Ручной ввод в редакторе значений: пишем всё, что ввёл человек, кроме
+    пустого/заглушки. В отличие от row_accepts_ru (защита авто-подстановки из
+    словаря) не блокирует намеренную копию исходника, напр. «1.0X»."""
+    return not is_placeholder_ru(ru)
+
+
 def prefill_placeholders_from_library(
     rows: list[PlaceholderRow],
     module_path: Path,
@@ -369,6 +377,8 @@ def apply_placeholder_translations(
     *,
     update_dictionary: bool = True,
     force_dictionary: bool = False,
+    manual: bool = False,
+    restore: bool = False,
 ) -> tuple[int, int, frozenset[str]]:
     """
     Записать переводы в values-ru и при необходимости в словари.
@@ -376,6 +386,9 @@ def apply_placeholder_translations(
     force_dictionary — перезаписать уже сохранённый «хороший» перевод в словаре
     (для явного пользовательского выбора, например «Новая + словарь» в диалоге
     расхождений с APK, где по определению в словаре уже есть другое значение).
+    restore — откат: пишем ровно то, что было в снимке, включая пустое и
+    заглушку « ». Без него «Отменить» молча не возвращало заглушку в APK:
+    и manual_ru_writable, и row_accepts_ru её отбрасывают.
     Возвращает (число строк в XML, число обновлённых ключей словаря, применённые row_id).
     """
     if not updates:
@@ -388,7 +401,18 @@ def apply_placeholder_translations(
         if row is None:
             continue
         ru_raw = ru_text if ru_text is not None else ""
-        if not row_accepts_ru(row, ru_raw.strip()):
+        # manual — правка человеком: пишем любую непустую строку (в т.ч. копию
+        # исходника вроде «1.0X»). Иначе — защитный фильтр авто-подстановки.
+        accepted = (
+            True
+            if restore
+            else (
+                manual_ru_writable(ru_raw.strip())
+                if manual
+                else row_accepts_ru(row, ru_raw.strip())
+            )
+        )
+        if not accepted:
             continue
         by_xml.setdefault(row.xml_file, []).append((row, ru_raw))
 
@@ -413,6 +437,20 @@ def apply_placeholder_translations(
                 changed = True
         if changed:
             _write_resources_xml(ru_path, root)
+
+    if manual and not restore and applied:
+        # Человек сам записал исходник как перевод — это решение «оставить как
+        # оригинал». Запоминаем его, иначе следующий скан снова сочтёт строку
+        # заглушкой и она вернётся в список после «Обновить».
+        kept = {
+            (by_row[row_id].source or "").strip()
+            for row_id in applied
+            if by_row.get(row_id) is not None
+            and (updates.get(row_id) or "").strip() == (by_row[row_id].source or "").strip()
+            and (by_row[row_id].source or "").strip()
+        }
+        if kept:
+            remember_keep_as_is(kept)
 
     if not update_dictionary:
         return xml_count, 0, frozenset(applied)

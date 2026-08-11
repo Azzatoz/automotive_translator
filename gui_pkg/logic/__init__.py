@@ -5,12 +5,16 @@ search, placeholder handling, etc.
 """
 from __future__ import annotations
 
-from .apk_string_search import ApkRuSearchHit, search_all_modules
-from .deep_module_search import DeepSearchHit, search_modules_deep
-from .dictionary_data import (
-    load_dictionary_placeholders,
-    load_pending_rows,
+from .apk_string_search import (
+    ApkRuSearchHit,
+    apply_hit_ru_updates,
+    hit_composite_key,
+    replace_substring,
+    search_all_modules,
 )
+from .deep_module_search import DeepSearchHit, search_modules_deep
+from .dictionary_data import load_pending_rows
+from .layout_hardcode import LayoutHardcode
 from .module_align import (
     ModuleDictMismatch,
     collect_module_dict_mismatches,
@@ -24,6 +28,7 @@ from .placeholder_editor import (
     collect_module_placeholders,
     is_untranslated_ru,
     library_placeholder_updates,
+    manual_ru_writable,
     module_translation_stats,
     placeholder_dialog_stats,
     prefill_placeholders_from_library,
@@ -36,22 +41,26 @@ from .smali_hardcode_search import SmaliHardcodeHit, scan_all_modules, scan_modu
 __all__ = [
     "ApkRuSearchHit",
     "DeepSearchHit",
+    "LayoutHardcode",
     "ModuleDictMismatch",
     "PlaceholderRow",
     "PlaceholderUndoStack",
     "SmaliHardcodeHit",
+    "apply_hit_ru_updates",
     "apply_placeholder_translations",
     "collect_all_module_rows",
     "collect_module_dict_mismatches",
     "collect_module_placeholders",
     "count_module_dict_mismatches",
+    "hit_composite_key",
     "is_untranslated_ru",
     "library_placeholder_updates",
-    "load_dictionary_placeholders",
     "load_pending_rows",
+    "manual_ru_writable",
     "module_translation_stats",
     "placeholder_dialog_stats",
     "prefill_placeholders_from_library",
+    "replace_substring",
     "row_accepts_ru",
     "scan_all_modules",
     "scan_module_smali",

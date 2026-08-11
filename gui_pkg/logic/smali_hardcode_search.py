@@ -7,6 +7,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 TOOLS_ROOT = Path(__file__).resolve().parent.parent
 if str(TOOLS_ROOT / "library") not in sys.path:
@@ -14,7 +15,8 @@ if str(TOOLS_ROOT / "library") not in sys.path:
 
 from source_resolve import has_cjk, skip_for_translation_library  # noqa: E402
 
-from gui_pkg.scanner import ModuleInfo
+if TYPE_CHECKING:  # только аннотация — иначе цикл scanner → logic → сюда → scanner
+    from gui_pkg.scanner import ModuleInfo
 
 _CONST_STRING_RE = re.compile(
     r'const-string(?:/jumbo)?\s+[vp]\d+,\s*"((?:[^"\\]|\\.)*)"'

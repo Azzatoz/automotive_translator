@@ -1,4 +1,4 @@
-"""Вкладка «Словарь» — заглушки, pending."""
+"""Вкладка «Словарь» — сами словари en/zh с фильтром и правкой + очередь pending."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from PyQt6.QtGui import QClipboard
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -14,6 +15,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QMenu,
     QPushButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -23,19 +25,22 @@ from gui_pkg.logic.dictionary_data import (
     DictListRow,
     dictionary_path_for_track,
     is_placeholder_ru,
-    load_dictionary_placeholders,
     load_pending_rows,
     open_path_in_system,
     PENDING_FILES,
 )
+from gui_pkg.panels.dictionary_browser import DictionaryBrowser
 from gui_pkg.process import ProcessController
 from gui_pkg.theme import AppTheme
 
 
 class DictionaryPanel(QWidget):
     merge_requested = pyqtSignal()
+    # Обслуживание словаря (раньше жило во вкладке «Действия»)
     search_requested = pyqtSignal()
-    reloaded = pyqtSignal()
+    sort_requested = pyqtSignal()
+    audit_requested = pyqtSignal()
+    fix_dates_requested = pyqtSignal()
 
     def __init__(
         self,
@@ -43,14 +48,13 @@ class DictionaryPanel(QWidget):
         runner: ProcessController,
         theme: AppTheme,
         session: "ProjectSession | None" = None,
+        conflicts_panel: QWidget | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._runner = runner
         self._session = session
-        if self._session is not None:
-            self._session.modules_changed.connect(self.reload)
-        self._theme = theme
+        self._conflicts_panel = conflicts_panel
         self._rows: list[DictListRow] = []
 
         layout = QVBoxLayout(self)
@@ -58,8 +62,8 @@ class DictionaryPanel(QWidget):
         layout.setSpacing(10)
 
         hint = QLabel(
-            "<b>Словарь</b> — заглушки в JSON и очередь pending. "
-            "Двойной щелчок — копировать исходник."
+            "<b>Словарь</b> — записи JSON-словарей en и zh-CN: фильтр, правка перевода "
+            "и запись в файл. Отдельно — очередь pending и конфликты переводов."
         )
         hint.setWordWrap(True)
         hint.setTextFormat(Qt.TextFormat.RichText)
@@ -68,37 +72,50 @@ class DictionaryPanel(QWidget):
         view_row = QHBoxLayout()
         view_row.addWidget(QLabel("Показать:"))
         self._view_combo = QComboBox()
-        self._view_combo.addItem("Заглушки в словаре", "placeholders")
+        self._view_combo.addItem("Словарь (en + zh-CN)", "dictionary")
         self._view_combo.addItem("Pending (очередь)", "pending")
-        self._view_combo.currentIndexChanged.connect(self.reload)
+        if self._conflicts_panel is not None:
+            self._view_combo.addItem("Конфликты", "conflicts")
+        self._view_combo.currentIndexChanged.connect(self._on_view_changed)
         view_row.addWidget(self._view_combo, stretch=1)
         layout.addLayout(view_row)
 
+        self._stack = QStackedWidget()
+        self._browser = DictionaryBrowser(
+            theme=theme,
+            project_root=session.root if session is not None else None,
+        )
+        self._stack.addWidget(self._browser)
+
+        pending_page = QWidget()
+        pending_layout = QVBoxLayout(pending_page)
+        pending_layout.setContentsMargins(0, 0, 0, 0)
         self._summary = QLabel()
         self._summary.setObjectName("hintLabel")
         self._summary.setWordWrap(True)
-        layout.addWidget(self._summary)
-
+        pending_layout.addWidget(self._summary)
         self._list = QListWidget()
         self._list.itemDoubleClicked.connect(self._copy_source)
         self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list.customContextMenuRequested.connect(self._context_menu)
-        layout.addWidget(self._list, stretch=1)
+        pending_layout.addWidget(self._list, stretch=1)
+        self._stack.addWidget(pending_page)
+        # Конфликты — третий вид (раньше отдельная вкладка)
+        self._conflicts_index = -1
+        if self._conflicts_panel is not None:
+            self._conflicts_index = self._stack.addWidget(self._conflicts_panel)
+        layout.addWidget(self._stack, stretch=1)
 
         bar = QHBoxLayout()
-        btn_search = QPushButton("Поиск в словаре…")
-        btn_search.setToolTip("Поиск по исходнику, переводу и модулям с правкой JSON")
-        btn_search.clicked.connect(self.search_requested.emit)
-        bar.addWidget(btn_search)
         btn_refresh = QPushButton("Обновить")
         btn_refresh.clicked.connect(self.reload)
         bar.addWidget(btn_refresh)
-        self._btn_open_dict = QPushButton("Открыть словарь")
-        self._btn_open_dict.setToolTip("Открыть JSON основного словаря (en или zh)")
+        self._btn_open_dict = QPushButton("Открыть JSON словаря")
+        self._btn_open_dict.setToolTip("Открыть файл словаря во внешнем редакторе (en или zh)")
         self._btn_open_dict.clicked.connect(self._open_dictionary_menu)
         bar.addWidget(self._btn_open_dict)
         btn_open_pending = QPushButton("Открыть pending")
-        btn_open_pending.clicked.connect(lambda: self._open_track_file("pending"))
+        btn_open_pending.clicked.connect(self._open_pending_file)
         bar.addWidget(btn_open_pending)
         self._btn_merge = QPushButton("Перенести pending → словарь")
         self._btn_merge.setToolTip("merge_pending_library_ru.py --track both")
@@ -107,43 +124,105 @@ class DictionaryPanel(QWidget):
         bar.addStretch(1)
         layout.addLayout(bar)
 
-        self.reload()
+        layout.addWidget(self._build_maintenance_box())
+
+        if self._session is not None:
+            self._session.modules_changed.connect(self._reload_pending)
+            self._session.project_changed.connect(self._browser.set_project_root)
+
+        self._on_view_changed()
+
+    def _build_maintenance_box(self) -> QGroupBox:
+        """Обслуживание словаря — переехало из вкладки «Действия»."""
+        box = QGroupBox("Обслуживание словаря")
+        col = QVBoxLayout(box)
+        col.setSpacing(8)
+
+        hint = QLabel(
+            "<b>Сортировать</b> — ключи A–Z, заглушки в конец (после массовых правок JSON).<br>"
+            "<b>Аудит</b> — ищет подозрительные строки (Win→Победа, незакрытые теги), "
+            "только отчёт.<br>"
+            "<b>Исправить даты</b> — «ММ месяц» → d.M.y и аналогичные шаблоны."
+        )
+        hint.setObjectName("hintLabel")
+        hint.setWordWrap(True)
+        hint.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(hint)
+
+        row = QHBoxLayout()
+        self.maintenance_buttons: list[QPushButton] = []
+        for text, tip, signal in (
+            (
+                "Поиск в словаре…",
+                "Поиск по исходнику, переводу и модулям с правкой JSON",
+                self.search_requested,
+            ),
+            ("Сортировать словарь", "sort_translation_libraries.py", self.sort_requested),
+            (
+                "Аудит переводов",
+                "audit_translation_library.py --min-severity medium",
+                self.audit_requested,
+            ),
+            ("Исправить даты", "fix_library_date_formats.py", self.fix_dates_requested),
+        ):
+            btn = QPushButton(text)
+            btn.setToolTip(tip)
+            btn.clicked.connect(signal.emit)
+            row.addWidget(btn)
+            self.maintenance_buttons.append(btn)
+        row.addStretch(1)
+        col.addLayout(row)
+        return box
+
+    def _on_view_changed(self) -> None:
+        view = str(self._view_combo.currentData() or "dictionary")
+        if view == "conflicts" and self._conflicts_index >= 0:
+            self._stack.setCurrentIndex(self._conflicts_index)
+        else:
+            self._stack.setCurrentIndex(1 if view == "pending" else 0)
+        self._btn_merge.setVisible(view == "pending")
+        if view == "pending":
+            self._reload_pending()
+        elif view == "conflicts" and hasattr(self._conflicts_panel, "reload"):
+            self._conflicts_panel.reload()
+
+    def show_conflicts(self) -> None:
+        """Переключить вид на «Конфликты» (для внешних вызовов)."""
+        idx = self._view_combo.findData("conflicts")
+        if idx >= 0:
+            self._view_combo.setCurrentIndex(idx)
+
+    def conflicts_visible(self) -> bool:
+        """Выбран ли вид «Конфликты». Не зависит от того, активна ли вкладка,
+        в отличие от isVisible() — иначе обновление теряется при переходе."""
+        return (
+            self._conflicts_panel is not None
+            and self._conflicts_index >= 0
+            and self._stack.currentIndex() == self._conflicts_index
+        )
 
     def reload(self) -> None:
-        mode = str(self._view_combo.currentData() or "placeholders")
-        if mode == "pending":
-            self._rows = load_pending_rows()
-            self._btn_merge.setVisible(True)
-        else:
-            self._rows = load_dictionary_placeholders()
-            self._btn_merge.setVisible(False)
-        self._rebuild_list(mode)
-        self.reloaded.emit()
+        self._browser.reload()
+        self._reload_pending()
+        if self.conflicts_visible():
+            self._conflicts_panel.reload()
 
-    def _rebuild_list(self, mode: str) -> None:
+    def _reload_pending(self) -> None:
+        self._rows = load_pending_rows()
         self._list.clear()
         for row in self._rows:
             preview = row.source.replace("\n", " ")
             if len(preview) > 72:
                 preview = preview[:69] + "…"
-            if mode == "pending":
-                mark = " " if is_placeholder_ru(row.ru) else "✓ "
-                label = f"[{row.track}] {mark}{preview}"
-            else:
-                label = f"[{row.track}] {preview}"
-            item = QListWidgetItem(label)
+            mark = " " if is_placeholder_ru(row.ru) else "✓ "
+            item = QListWidgetItem(f"[{row.track}] {mark}{preview}")
             item.setData(Qt.ItemDataRole.UserRole, row)
             self._list.addItem(item)
-
         total = len(self._rows)
-        if mode == "placeholders":
-            self._summary.setText(f"Заглушек « » в словарях en+zh: {total}")
-        else:
-            waiting = sum(1 for r in self._rows if is_placeholder_ru(r.ru))
-            ready = total - waiting
-            self._summary.setText(
-                f"Pending: {total} · без перевода: {waiting} · готово к переносу: {ready}"
-            )
+        waiting = sum(1 for r in self._rows if is_placeholder_ru(r.ru))
+        self._summary.setText(
+            f"Pending: {total} · без перевода: {waiting} · готово к переносу: {total - waiting}"
+        )
 
     def _selected_row(self) -> DictListRow | None:
         item = self._list.currentItem()
@@ -166,16 +245,15 @@ class DictionaryPanel(QWidget):
             return
         menu = QMenu(self)
         act_copy = menu.addAction("Копировать исходник")
-        act_open = menu.addAction("Открыть словарь (трек строки)")
+        act_find = menu.addAction("Найти в словаре")
         chosen = menu.exec(self._list.mapToGlobal(pos))
         if chosen == act_copy:
             self._copy_source(self._list.currentItem())
-        elif chosen == act_open:
-            self._open_dictionary_for_track(row.track)
+        elif chosen == act_find:
+            self._view_combo.setCurrentIndex(0)
+            self._browser.find(row.source)
 
     def _open_dictionary_menu(self) -> None:
-        row = self._selected_row()
-        track = row.track if row else "en"
         menu = QMenu(self)
         act_en = menu.addAction("Словарь en (translation_library_ru_en.json)")
         act_en.setData("en")
@@ -183,20 +261,14 @@ class DictionaryPanel(QWidget):
         act_zh.setData("zh-CN")
         chosen = menu.exec(self._btn_open_dict.mapToGlobal(self._btn_open_dict.rect().bottomLeft()))
         if chosen:
-            self._open_dictionary_for_track(str(chosen.data() or track))
+            path = dictionary_path_for_track(str(chosen.data() or "en"))
+            if not open_path_in_system(path):
+                QMessageBox.information(self, "Словарь", f"Файл не найден:\n{path}")
 
-    def _open_dictionary_for_track(self, track: str) -> None:
-        path = dictionary_path_for_track(track)
-        if not open_path_in_system(path):
-            QMessageBox.information(self, "Словарь", f"Файл не найден:\n{path}")
-
-    def _open_track_file(self, kind: str) -> None:
+    def _open_pending_file(self) -> None:
         row = self._selected_row()
         track = row.track if row else "en"
-        if kind == "pending":
-            path = next((p for t, p in PENDING_FILES if t == track), PENDING_FILES[0][1])
-        else:
-            path = dictionary_path_for_track(track)
+        path = next((p for t, p in PENDING_FILES if t == track), PENDING_FILES[0][1])
         if not open_path_in_system(path):
             QMessageBox.information(self, "Файл", f"Не найден:\n{path}")
 

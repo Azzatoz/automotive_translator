@@ -15,6 +15,8 @@ from apk_toolchain import (  # noqa: E402
     ApkToolchainError,
     build_signed_apk,
     decompile_apk,
+    list_device_apks,
+    pull_device_apks,
     pull_framework_res,
     pull_installed_apk,
     push_module,
@@ -83,6 +85,27 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     out = pull_installed_apk(pkg, dest.resolve())
     print(out)
     return 0
+
+
+def _cmd_scan_apks(args: argparse.Namespace) -> int:
+    paths = list_device_apks(tuple(args.root)) if args.root else list_device_apks()
+    for path in paths:
+        print(path)
+    print(f"# всего APK: {len(paths)}", file=sys.stderr)
+    return 0
+
+
+def _cmd_pull_apks(args: argparse.Namespace) -> int:
+    remotes = list(args.remote)
+    if args.list:
+        remotes += [
+            line.strip()
+            for line in args.list.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")
+        ]
+    dest = (args.dest or (BACKUP_DIR / "device_apk")).resolve()
+    _, failed = pull_device_apks(remotes, dest)
+    return 1 if failed else 0
 
 
 def _cmd_pull_framework(args: argparse.Namespace) -> int:
@@ -154,6 +177,28 @@ def main() -> int:
     )
     p_pull.set_defaults(func=_cmd_pull)
 
+    p_scan = sub.add_parser("scan-apks", help="Список всех APK на устройстве (adb shell find)")
+    p_scan.add_argument(
+        "--root",
+        action="append",
+        default=None,
+        help="Папка на устройстве (можно повторять); по умолчанию /system, /product, /vendor, /data/app…",
+    )
+    p_scan.set_defaults(func=_cmd_scan_apks, adb_only=True)
+
+    p_pull_apks = sub.add_parser("pull-apks", help="adb pull выбранных APK с устройства")
+    p_pull_apks.add_argument("remote", nargs="*", help="Пути на устройстве")
+    p_pull_apks.add_argument(
+        "--list", type=Path, default=None, help="Файл со списком путей (по строке на APK)"
+    )
+    p_pull_apks.add_argument(
+        "--dest",
+        type=Path,
+        default=None,
+        help="Папка назначения (по умолчанию backup/device_apk/ внутри программы)",
+    )
+    p_pull_apks.set_defaults(func=_cmd_pull_apks, adb_only=True)
+
     p_pull_fw = sub.add_parser("pull-framework", help="adb pull framework-res.apk с устройства")
     p_pull_fw.add_argument(
         "--dest", type=Path, default=None, help="Папка назначения (по умолчанию framework-res/)"
@@ -169,7 +214,8 @@ def main() -> int:
 
     args = ap.parse_args()
     try:
-        resolve_toolchain()
+        if not getattr(args, "adb_only", False):
+            resolve_toolchain()  # adb-only командам java и apktool не нужны
         return args.func(args)
     except ApkToolchainError as exc:
         print(f"❌ {exc}", file=sys.stderr)
