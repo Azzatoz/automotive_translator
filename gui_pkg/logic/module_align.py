@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from ambiguous_sources import any_variant_matches, is_ambiguous
 from gui_pkg.logic.placeholder_editor import (
     PlaceholderRow,
     collect_all_module_rows,
@@ -47,6 +48,16 @@ def collect_module_dict_mismatches(module_path: Path) -> list[ModuleDictMismatch
     for row in rows:
         if not row.library_ru:
             continue
+        # Неоднозначный исходник: единственно верного значения нет, поэтому
+        # отличие от словаря само по себе не расхождение. Ругаемся только если
+        # в APK стоит что-то за пределами известных вариантов.
+        if row.ambiguous_variants:
+            if any(
+                any_variant_matches(v.text, row.ru)
+                for v in row.variants
+                if is_ambiguous(v.text)
+            ):
+                continue
         dict_ru = row.library_ru.strip()
         if not row_accepts_ru(row, dict_ru):
             continue

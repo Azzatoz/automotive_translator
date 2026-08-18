@@ -19,6 +19,8 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -145,6 +147,21 @@ class ModuleEditorDialog(QDialog):
         self._source_view.setMinimumHeight(80)
         rl.addWidget(self._source_view)
 
+        # Неоднозначный исходник: единственно верного перевода нет, показываем
+        # известные варианты и даём выбрать. См. library/ambiguous_sources.py
+        self._variants_caption = self._caption(
+            "Варианты перевода — выберите подходящий по месту"
+        )
+        rl.addWidget(self._variants_caption)
+        self._variants_list = QListWidget()
+        self._variants_list.setMaximumHeight(96)
+        self._variants_list.setToolTip(
+            "У этого исходника нет одного правильного перевода: нужный вариант "
+            "зависит от того, где стоит строка. Двойной клик — подставить в поле."
+        )
+        self._variants_list.itemDoubleClicked.connect(self._take_variant)
+        rl.addWidget(self._variants_list)
+
         # Порядок как в прежнем диалоге расхождений: сначала то, что сейчас
         # в APK (и правится), под ним — что предлагает словарь.
         self._ru_caption = self._caption("Сейчас в APK (values-ru) — редактируется")
@@ -172,6 +189,16 @@ class ModuleEditorDialog(QDialog):
         )
         self._btn_keep_original.clicked.connect(self._keep_original)
         tools.addWidget(self._btn_keep_original)
+        self._btn_ambiguous = QPushButton("Неоднозначный")
+        self._btn_ambiguous.setCheckable(True)
+        self._btn_ambiguous.setToolTip(
+            "У исходника нет одного верного перевода — нужный зависит от места "
+            "(«About» → «О системе» / «О приложении»).\n"
+            "Помеченные строки fill не подставляет автоматически, а расхождение "
+            "со словарём по ним не считается ошибкой."
+        )
+        self._btn_ambiguous.clicked.connect(self._toggle_ambiguous)
+        tools.addWidget(self._btn_ambiguous)
         self._btn_similar = QPushButton("Найти похожие…")
         self._btn_similar.clicked.connect(self._find_similar)
         tools.addWidget(self._btn_similar)
@@ -510,6 +537,7 @@ class ModuleEditorDialog(QDialog):
             self._source_view.clear()
             self._dict_view.clear()
             self._ru_edit.clear()
+            self._variants_list.clear()
         else:
             self._current_id = row.row_id
             self._meta.setText(
@@ -527,6 +555,7 @@ class ModuleEditorDialog(QDialog):
                 self._source_view.setPlainText(row.source)
             self._dict_view.setPlainText(row.library_ru or "")
             self._ru_edit.setPlainText(self._model.suggested_ru(row))
+        self._show_variants(row)
         self._loading = False
         self._update_buttons()
 
@@ -548,6 +577,8 @@ class ModuleEditorDialog(QDialog):
         self._btn_from_dict.setEnabled(has_row and bool(row.library_ru))
         self._btn_review.setEnabled(has_row)
         self._btn_review.setChecked(has_row and self._model.is_marked(row))
+        self._btn_ambiguous.setEnabled(has_row)
+        self._btn_ambiguous.setChecked(has_row and bool(row.ambiguous_variants))
         n_dict = len(self._model.dictionary_updates())
         self._btn_apply_dict_all.setEnabled(n_dict > 0)
         self._btn_apply_dict_all.setText(
@@ -556,6 +587,61 @@ class ModuleEditorDialog(QDialog):
         depth = self._model.undo_depth()
         self._btn_undo.setEnabled(self._model.can_undo())
         self._btn_undo.setText(f"Отменить ({depth})" if depth else "Отменить")
+
+    def _show_variants(self, row: PlaceholderRow | None) -> None:
+        """Список вариантов виден только для неоднозначных исходников."""
+        self._variants_list.clear()
+        variants = list(row.ambiguous_variants) if row else []
+        visible = bool(variants)
+        self._variants_caption.setVisible(visible)
+        self._variants_list.setVisible(visible)
+        current = (row.ru or "").strip() if row else ""
+        for v in variants:
+            item = QListWidgetItem(v)
+            if v == current:
+                item.setText(f"{v}   ← стоит сейчас")
+                item.setData(Qt.ItemDataRole.UserRole, v)
+            else:
+                item.setData(Qt.ItemDataRole.UserRole, v)
+            self._variants_list.addItem(item)
+
+    def _take_variant(self, item: QListWidgetItem) -> None:
+        value = item.data(Qt.ItemDataRole.UserRole) or item.text()
+        self._ru_edit.setPlainText(str(value))
+
+    def _toggle_ambiguous(self) -> None:
+        """Пометить исходник как неоднозначный или снять пометку."""
+        from ambiguous_sources import is_ambiguous, mark_ambiguous, unmark_ambiguous
+
+        row = self._current_row()
+        if row is None:
+            return
+        texts = [v.text for v in row.variants] or [row.source]
+        texts = [t.strip() for t in texts if (t or "").strip()]
+        if not texts:
+            return
+        if self._btn_ambiguous.isChecked():
+            current = (self._ru_edit.toPlainText() or row.ru or "").strip()
+            for t in texts:
+                mark_ambiguous(t, [current] if current else [], note="отмечено в редакторе")
+        else:
+            for t in texts:
+                if is_ambiguous(t):
+                    unmark_ambiguous(t)
+        self._reload_variants_for(row)
+
+    def _reload_variants_for(self, row: PlaceholderRow) -> None:
+        from ambiguous_sources import is_ambiguous, variants_for
+
+        hints: list[str] = []
+        for v in row.variants or []:
+            if is_ambiguous(v.text):
+                hints.extend(variants_for(v.text))
+        if not row.variants and is_ambiguous(row.source):
+            hints.extend(variants_for(row.source))
+        row.ambiguous_variants = sorted(set(hints))
+        self._show_variants(row)
+        self._update_buttons()
 
     # ── действия ────────────────────────────────────────────────────────
     def _fill_from_dictionary(self) -> None:

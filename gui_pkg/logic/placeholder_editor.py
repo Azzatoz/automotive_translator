@@ -11,6 +11,7 @@ from typing import Literal
 from gui_pkg.config import DICT_EN, DICT_ZH, REPO_ROOT, TRANSLATABLE_XML
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
+from ambiguous_sources import is_ambiguous, variants_for  # noqa: E402
 from keep_as_is import remember_keep_as_is  # noqa: E402
 from library_persist import load_track_map, save_track_map  # noqa: E402
 from source_resolve import (  # noqa: E402
@@ -57,6 +58,10 @@ class PlaceholderRow:
     ru: str
     variants: list[SourceVariant] = field(default_factory=list)
     library_ru: str | None = None
+    # Известные переводы неоднозначного исходника («About» → «О системе»,
+    # «О приложении»). Непустой список = автоподстановка запрещена, выбирает
+    # человек. См. library/ambiguous_sources.py
+    ambiguous_variants: list[str] = field(default_factory=list)
 
 
 def _array_get_text(el: ET.Element, index: int) -> str:
@@ -275,17 +280,32 @@ def prefill_placeholders_from_library(
             row.variants,
             values_en_first=values_en_first,
         )
+        hints: list[str] = []
+        for v in row.variants:
+            if is_ambiguous(v.text):
+                hints.extend(variants_for(v.text))
+        row.ambiguous_variants = sorted(set(hints))
         if ru:
             row.library_ru = ru
-            if is_untranslated_ru(row.ru, row.source, track=row.track) and row_accepts_ru(row, ru):
+            if (
+                not row.ambiguous_variants
+                and is_untranslated_ru(row.ru, row.source, track=row.track)
+                and row_accepts_ru(row, ru)
+            ):
                 found += 1
     return found
 
 
 def library_placeholder_updates(rows: list[PlaceholderRow]) -> dict[str, str]:
-    """Готовые пары row_id → ru из словаря (только где APK ещё с заглушкой)."""
+    """Готовые пары row_id → ru из словаря (только где APK ещё с заглушкой).
+
+    Неоднозначные исходники сюда не попадают: подставить один из вариантов
+    вслепую значит с большой вероятностью подставить неверный.
+    """
     out: dict[str, str] = {}
     for row in rows:
+        if row.ambiguous_variants:
+            continue
         if not row.library_ru or not is_untranslated_ru(row.ru, row.source, track=row.track):
             continue
         if row_accepts_ru(row, row.library_ru):
