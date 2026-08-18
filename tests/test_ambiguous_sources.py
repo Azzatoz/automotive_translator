@@ -113,6 +113,49 @@ class TestCaseCollapsing(unittest.TestCase):
         self.assertEqual(amb.variants_for("Delete", self.path), ["Удалить"])
 
 
+class TestGroupVariants(unittest.TestCase):
+    """Короткая форма — не отдельный выбор, а та же надпись для узкого места."""
+
+    def test_short_form_attaches_to_full(self) -> None:
+        self.assertEqual(
+            amb.group_variants(["Выкл", "Выключено", "Закр.", "Закрыть", "Скрыть"]),
+            [("Выключено", ["Выкл"]), ("Закрыть", ["Закр."]), ("Скрыть", [])],
+        )
+
+    def test_ambiguous_short_form_stays_on_its_own(self) -> None:
+        # «Вкл» — префикс и состояния, и действия: подвешивать не к чему
+        self.assertEqual(
+            amb.group_variants(["Вкл", "Включено", "Включить"]),
+            [("Вкл", []), ("Включено", []), ("Включить", [])],
+        )
+
+    def test_unrelated_words_are_separate(self) -> None:
+        self.assertEqual(
+            amb.group_variants(["Готово", "Сохранить"]),
+            [("Готово", []), ("Сохранить", [])],
+        )
+
+    def test_dot_abbreviation(self) -> None:
+        self.assertEqual(
+            amb.group_variants(["Измен.", "Изменить"]), [("Изменить", ["Измен."])]
+        )
+
+    def test_two_independent_pairs(self) -> None:
+        self.assertEqual(
+            amb.group_variants(["Средний", "Сред.", "Мин", "Минимум"]),
+            [("Минимум", ["Мин"]), ("Средний", ["Сред."])],
+        )
+
+    def test_too_short_stem_not_attached(self) -> None:
+        # «До» слишком коротко, чтобы считать его сокращением «Договор»
+        self.assertEqual(
+            amb.group_variants(["До", "Договор"]), [("До", []), ("Договор", [])]
+        )
+
+    def test_empty_input(self) -> None:
+        self.assertEqual(amb.group_variants([]), [])
+
+
 def _row(*, ru: str, library_ru: str, ambiguous: list[str]) -> PlaceholderRow:
     return PlaceholderRow(
         row_id="strings.xml::string/about",

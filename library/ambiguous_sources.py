@@ -123,6 +123,41 @@ def collapse_case_variants(values: Iterable[str]) -> list[str]:
     return sorted(best.values())
 
 
+def _abbrev_stem(text: str) -> str:
+    """«Закр.» → «закр»: сокращение без точки, для сравнения с полной формой."""
+    return text.rstrip(".").casefold()
+
+
+def group_variants(values: Iterable[str]) -> list[tuple[str, list[str]]]:
+    """Полные формы и подвешенные к ним сокращения.
+
+    «Закр.» и «Закрыть» — не два варианта, а один в двух длинах: короткий нужен
+    там, где длинный не влезает. Показывать их равноправными пунктами значит
+    предлагать выбор, которого нет.
+
+    Сокращение привязываем только если полная форма ровно одна. «Вкл» —
+    префикс и «Включено», и «Включить», но это состояние и действие, разные
+    вещи: такой короткий вариант остаётся сам по себе.
+
+    Возвращает [(полная форма, [сокращения])] в алфавитном порядке.
+    """
+    items = sorted({(v or "").strip() for v in values if (v or "").strip()})
+    # длинные первыми: к моменту разбора коротких полные формы уже известны
+    heads: list[str] = []
+    children: dict[str, list[str]] = {}
+    for value in sorted(items, key=lambda v: (-len(v), v)):
+        stem = _abbrev_stem(value)
+        if len(stem) >= 3:
+            candidates = [
+                h for h in heads if len(h) > len(value) and h.casefold().startswith(stem)
+            ]
+            if len(candidates) == 1:
+                children.setdefault(candidates[0], []).append(value)
+                continue
+        heads.append(value)
+    return [(h, sorted(children.get(h, []))) for h in sorted(heads)]
+
+
 def _write(data: dict[str, dict], target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = {

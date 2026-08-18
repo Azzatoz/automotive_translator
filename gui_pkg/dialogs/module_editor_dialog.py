@@ -618,20 +618,30 @@ class ModuleEditorDialog(QDialog):
 
     def _show_variants(self, row: PlaceholderRow | None) -> None:
         """Список вариантов виден только для неоднозначных исходников."""
+        from ambiguous_sources import group_variants
+
         self._variants_list.clear()
         variants = list(row.ambiguous_variants) if row else []
         visible = bool(variants)
         self._variants_caption.setVisible(visible)
         self._variants_list.setVisible(visible)
         current = (row.ru or "").strip() if row else ""
-        for v in variants:
-            item = QListWidgetItem(v)
-            if v == current:
-                item.setText(f"{v}   ← стоит сейчас")
-                item.setData(Qt.ItemDataRole.UserRole, v)
-            else:
-                item.setData(Qt.ItemDataRole.UserRole, v)
+
+        def add(value: str, *, short_for: str = "") -> None:
+            label = f"    ↳ {value}" if short_for else value
+            if short_for:
+                label += f"   (кратко: {short_for})"
+            if value == current:
+                label += "   ← стоит сейчас"
+            item = QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, value)
             self._variants_list.addItem(item)
+
+        # «Закр.» и «Закрыть» — один вариант в двух длинах, а не выбор из двух
+        for full, short_forms in group_variants(variants):
+            add(full)
+            for short in short_forms:
+                add(short, short_for=full)
 
     def _take_variant(self, item: QListWidgetItem) -> None:
         value = item.data(Qt.ItemDataRole.UserRole) or item.text()
