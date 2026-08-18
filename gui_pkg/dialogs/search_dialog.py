@@ -47,6 +47,7 @@ from gui_pkg.logic import (
     scan_module_smali,
 )
 from gui_pkg.logic.cjk_scan import CjkHit, scan_module_cjk
+from gui_pkg.logic.review_marks import marked_review_rows
 from gui_pkg.logic.deep_module_search import search_module_deep
 from gui_pkg.logic.apk_string_search import (
     apply_hit_ru_updates,
@@ -69,6 +70,7 @@ AREA_VALUES_RU = "values_ru"
 AREA_DEEP = "deep"
 AREA_SMALI = "smali"
 AREA_CJK = "cjk"
+AREA_REVIEW = "review"
 
 _AREAS: list[tuple[str, str, str]] = [
     (
@@ -90,6 +92,13 @@ _AREAS: list[tuple[str, str, str]] = [
         "smali — const-string",
         "Литералы в const-string по всем smali. С фильтром «похоже на текст "
         "для перевода»; только поиск и отчёт, ничего не меняет.",
+    ),
+    (
+        AREA_REVIEW,
+        "✦ Помечено «проверить на живую»",
+        "Строки, помеченные для проверки на устройстве (кнопка «Проверить на "
+        "живую» в редакторе). Строка запроса не нужна — покажет все пометки; "
+        "с запросом отфильтрует по тексту или имени ресурса.",
     ),
     (
         AREA_CJK,
@@ -157,7 +166,7 @@ class _SearchWorker(QThread):
                 break
         if self.isInterruptionRequested():
             return
-        if self._area == AREA_VALUES_RU:
+        if self._area in (AREA_VALUES_RU, AREA_REVIEW):
             hits.sort(key=lambda h: len(h.ru or ""))
         elif self._area == AREA_DEEP:
             hits.sort(key=lambda h: len(h.line_text or ""))
@@ -173,6 +182,20 @@ class _SearchWorker(QThread):
                 case_sensitive=self._case_sensitive,
                 exact=self._exact,
             )
+        if self._area == AREA_REVIEW:
+            marked = marked_review_rows(info.name)
+            if not marked:
+                return []
+            hits = search_module_values_ru(
+                info.path,
+                module_name=info.name,
+                module_display=info.display,
+                query=self._query,
+                case_sensitive=self._case_sensitive,
+                exact=self._exact,
+                match_all=not self._query,
+            )
+            return [h for h in hits if h.row_id in marked]
         if self._area == AREA_CJK:
             return scan_module_cjk(
                 info.path,
@@ -222,6 +245,10 @@ class SearchDialog(SessionScopeMixin, QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        # Независимое окно, а не transient-for-parent: иначе WM держит его
+        # поверх главного окна даже немодально, и переключиться на главное
+        # окно кликом невозможно.
+        self.setWindowFlag(Qt.WindowType.Window, True)
         self._modules = modules or {}
         self._theme = theme
         self._session = session
@@ -422,8 +449,10 @@ class SearchDialog(SessionScopeMixin, QDialog):
         self._chk_unicode_only.setVisible(area == AREA_SMALI)
         self._chk_include_sources.setVisible(area == AREA_CJK)
         self._btn_report.setVisible(area == AREA_SMALI)
-        self._btn_copy.setVisible(area != AREA_VALUES_RU)
-        self._btn_open.setText("Открыть модуль" if area == AREA_VALUES_RU else "Открыть файл")
+        self._btn_copy.setVisible(area not in (AREA_VALUES_RU, AREA_REVIEW))
+        self._btn_open.setText(
+            "Открыть модуль" if area in (AREA_VALUES_RU, AREA_REVIEW) else "Открыть файл"
+        )
         self._configure_columns(area)
         # результаты прошлой области больше не действительны
         self._hits = []
@@ -432,7 +461,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
         self._update_action_buttons()
 
     def _configure_columns(self, area: str) -> None:
-        if area == AREA_VALUES_RU:
+        if area in (AREA_VALUES_RU, AREA_REVIEW):
             headers = ["Модуль", "Ресурс", "values-ru"]
         elif area == AREA_DEEP:
             headers = ["Модуль", "Файл", "Строка", "Текст"]
@@ -525,7 +554,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
         area = self.current_area()
         query = self._find_text()
         # для smali пустой запрос — валиден: показать весь хардкод
-        if not query and area not in (AREA_SMALI, AREA_CJK):
+        if not query and area not in (AREA_SMALI, AREA_CJK, AREA_REVIEW):
             QMessageBox.information(self, "Поиск", "Введите текст для поиска.")
             return
         mods = self._effective_modules()
@@ -644,7 +673,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
         self._update_action_buttons()
 
     def _cells_for(self, area: str, hit) -> list[tuple[str, str]]:
-        if area == AREA_VALUES_RU:
+        if area in (AREA_VALUES_RU, AREA_REVIEW):
             return [
                 (hit.module_display, hit.module_name),
                 (hit.resource_id, hit.xml_file),

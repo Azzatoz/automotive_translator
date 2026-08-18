@@ -155,7 +155,11 @@ def save_dictionary_translation(hit: DictSearchHit, new_ru: str) -> None:
     variants = [
         SourceVariant(track=hit.track_key, text=hit.source, locale="dictionary"),
     ]
-    dirty = apply_ru_to_track_maps(track_maps, variants, new_ru)
+    # force=True: правка в окне словаря — явный выбор пользователя, ему можно
+    # заменить уже сохранённый «хороший» перевод (иначе apply_ru_to_track_maps
+    # молча игнорирует запись поверх настоящего перевода — как здесь с
+    # "返回": "возврат", защищённым от авто-подстановки, но не от ручной правки).
+    dirty = apply_ru_to_track_maps(track_maps, variants, new_ru, force=True)
     if not dirty:
         raise ValueError(
             "перевод не принят: заглушка, техническая строка или несовместим с исходником"

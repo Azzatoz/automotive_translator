@@ -49,6 +49,9 @@ _ANDROID_RESOURCE_REF_RE = re.compile(
     re.IGNORECASE,
 )
 _ASSIST_NAME_RE = re.compile(r"^\{assistName:")
+_BACKSLASH = chr(92)
+# Любая буква любого алфавита: не цифра, не подчёркивание, не пунктуация.
+_TRANSLATABLE_LETTER_RE = re.compile(r"[^\W\d_]", re.UNICODE)
 CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufadf]")
 CYRILLIC_RE = re.compile(r"[а-яА-ЯёЁ]")
 # Не английский исходник для en-трека (кириллица, тайский, арабский, иврит, корейский, кана)
@@ -77,27 +80,61 @@ def is_apk_ru_done(
     track: Track | None = None,
 ) -> bool:
     """
-    Строка в values-ru считается готовой: реальный перевод или намеренный copy-as-is.
-    Простая копия исходника (zh/en UI без перевода) — ещё не готова.
+    Строка в values-ru готова: русский текст либо намеренный copy-as-is.
+
+    Готовность — свойство самого значения, а не его отличия от исходника.
+    Раньше в конце стоял фоллбэк «текст отличается от source → значит
+    заполнена», и мимо него проходило непереведённое:
+
+        英语  → «俄语»     обе строки китайские, но разные
+        状态：→ «Status：»  китайский заменили английским
+        …接受文件 → «…接收文件»  отличие в один иероглиф
+
+    Причём `is_real_translation()` этажом выше для них честно возвращала
+    False — результат просто терялся.
+
+    Теперь критерий один и тот же независимо от того, совпадает ru с
+    исходником или нет: либо в значении есть русский текст, либо строку
+    осознанно оставляют как есть (техстрока, шаблон, бренд, явное решение
+    человека в GUI). Проверку «оставляем как есть» выполняет
+    `should_copy_source_as_ru()` — там же лежат списки брендов и keep_as_is.
     """
     if ru is None or is_placeholder_ru(ru):
         return False
     ru_s = ru.strip()
     if not ru_s:
         return False
-    src = (source or "").strip()
-    if is_real_translation(src, ru):
+    if _is_russian_enough(ru_s):
         return True
-    if src and ru_s == src:
-        if looks_technical(src):
-            return True
-        if track is not None:
-            return _copy_source_as_ru_for_track(src, track=track)
-        return _copy_source_as_ru_for_track(src, track="en") or _copy_source_as_ru_for_track(
-            src, track="zh"
-        )
-    # Есть отличный от source непустой текст (пусть даже неидеальный) — заполнена.
-    return True
+    return _copy_as_is_allowed(ru_s, track=track)
+
+
+def _is_russian_enough(text: str) -> bool:
+    """Есть кириллица, и иероглифы её не перевешивают."""
+    if not CYRILLIC_RE.search(text):
+        return False
+    # «当前网络异常，是否连接WIFI и Wi-Fi？» — обрывок машинного перевода:
+    # кириллица есть, но текст остался китайским.
+    return not (has_cjk(text) and _cjk_share_dominates(text))
+
+
+def _copy_as_is_allowed(text: str, *, track: Track | None = None) -> bool:
+    """Строку осознанно оставляют на языке оригинала."""
+    if looks_technical(text) or not has_translatable_text(text):
+        return True
+    if track is not None:
+        return _copy_source_as_ru_for_track(text, track=track)
+    return _copy_source_as_ru_for_track(text, track="en") or _copy_source_as_ru_for_track(
+        text, track="zh"
+    )
+
+
+def has_translatable_text(text: str) -> bool:
+    """Остаются ли в строке буквы после снятия %-подстановок и переводов строки."""
+    s = _FORMAT_SPEC_RE.sub(" ", text or "")
+    s = s.replace(_BACKSLASH + "n", " ").replace(_BACKSLASH + "t", " ")
+    s = s.replace("\n", " ").replace("\t", " ")
+    return bool(_TRANSLATABLE_LETTER_RE.search(s))
 
 
 def is_real_translation(source: str, ru: str | None) -> bool:

@@ -36,6 +36,7 @@ class TranslatePanel(SessionScopeMixin, QGroupBox):
     # P3: panels emit intents; MainWindow (or coordinator) handles the actual commands
     run_fill_requested = pyqtSignal()
     dict_placeholders_json_requested = pyqtSignal()
+    dict_collect_no_overwrite_requested = pyqtSignal()
     placeholders_requested = pyqtSignal()
 
     def __init__(
@@ -186,6 +187,15 @@ class TranslatePanel(SessionScopeMixin, QGroupBox):
         btn_json.clicked.connect(self._emit_dict_json)
         dict_layout.addWidget(btn_json)
         self.dict_placeholders_json_button = btn_json
+        btn_collect_no_overwrite = QPushButton("Пополнить словарь (без перезаписи)")
+        btn_collect_no_overwrite.setToolTip(
+            "collect --no-overwrite-library — добавляет только отсутствующие пары "
+            "«исходник → перевод», уже существующие в словаре не трогает. "
+            "Область — по переключателю «Модули» выше."
+        )
+        btn_collect_no_overwrite.clicked.connect(self.dict_collect_no_overwrite_requested.emit)
+        dict_layout.addWidget(btn_collect_no_overwrite)
+        self.dict_collect_no_overwrite_button = btn_collect_no_overwrite
         self._dict_options.setVisible(False)
         root.addWidget(self._dict_options)
 

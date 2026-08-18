@@ -35,7 +35,7 @@ from gui_pkg.logic.module_editor import (
     EditorMode,
     ModuleEditorModel,
 )
-from gui_pkg.logic.placeholder_editor import PlaceholderRow
+from gui_pkg.logic.placeholder_editor import PlaceholderRow, manual_ru_writable
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
 from gui_pkg.widgets import enable_table_cell_copy
@@ -59,6 +59,8 @@ _LOCALE_LABELS = {
 class ModuleEditorDialog(QDialog):
     module_saved = pyqtSignal(ModuleInfo)
     module_changed = pyqtSignal(ModuleInfo)
+    # пометки «проверить на живую» изменились — обновить полосу в «Обзоре»
+    review_marks_changed = pyqtSignal(ModuleInfo)
 
     def __init__(
         self,
@@ -72,6 +74,10 @@ class ModuleEditorDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        # Независимое окно, а не transient-for-parent: иначе WM держит его
+        # поверх главного окна даже немодально, и переключиться на главное
+        # окно кликом невозможно.
+        self.setWindowFlag(Qt.WindowType.Window, True)
         self._module = module
         self._theme = theme
         self._mode = mode
@@ -169,6 +175,15 @@ class ModuleEditorDialog(QDialog):
         self._btn_similar = QPushButton("Найти похожие…")
         self._btn_similar.clicked.connect(self._find_similar)
         tools.addWidget(self._btn_similar)
+        self._btn_review = QPushButton("Проверить на живую")
+        self._btn_review.setCheckable(True)
+        self._btn_review.setToolTip(
+            "Пометить строку для проверки на устройстве: перевод бывает верным, "
+            "но не влезает в кнопку или не подходит по контексту.\n"
+            "Помеченные — в режиме «Проверить на устройстве» и в поиске."
+        )
+        self._btn_review.clicked.connect(self._toggle_review)
+        tools.addWidget(self._btn_review)
         tools.addStretch()
         rl.addLayout(tools)
 
@@ -185,8 +200,10 @@ class ModuleEditorDialog(QDialog):
         rl.addLayout(save_row)
 
         hint = QLabel(
-            "● — несохранённая правка · ◆ — перевод есть в словаре. "
-            "Ctrl+S — сохранить все, Ctrl+Z — отменить."
+            "◆ — перевод есть в словаре · ✦ — проверить на устройстве. "
+            "Правка пишется в values-ru сама, как только вы уйдёте со строки "
+            "(или закроете окно) — отдельно сохранять не нужно. "
+            "Ctrl+S — сохранить строку, Ctrl+Z — отменить."
         )
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
@@ -214,9 +231,6 @@ class ModuleEditorDialog(QDialog):
         self._btn_apply_dict_all = QPushButton("Подставить всё из словаря")
         self._btn_apply_dict_all.clicked.connect(self._apply_dictionary_all)
         bottom.addWidget(self._btn_apply_dict_all)
-        self._btn_save_all = QPushButton("Сохранить все правки")
-        self._btn_save_all.clicked.connect(self._save_all)
-        bottom.addWidget(self._btn_save_all)
         self._btn_undo = QPushButton("Отменить")
         self._btn_undo.clicked.connect(self._undo)
         bottom.addWidget(self._btn_undo)
@@ -231,7 +245,7 @@ class ModuleEditorDialog(QDialog):
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
 
-        QShortcut(QKeySequence.StandardKey.Save, self, self._save_all)
+        QShortcut(QKeySequence.StandardKey.Save, self, self._save_current)
         QShortcut(QKeySequence.StandardKey.Undo, self, self._undo)
 
         QTimer.singleShot(0, self._load)
@@ -275,6 +289,7 @@ class ModuleEditorDialog(QDialog):
         initial_filter: str | None = None,
         focus_row_id: str | None = None,
     ) -> bool:
+        self._flush_draft(self._current_id, self._ru_edit.toPlainText())
         if self._model.dirty_ids():
             answer = QMessageBox.question(
                 self,
@@ -352,9 +367,7 @@ class ModuleEditorDialog(QDialog):
         self._table.setRowCount(0)
         self._table.setRowCount(len(chunk))
         for i, row in enumerate(chunk):
-            mark = "● " if self._model.is_dirty(row) else (
-                "◆ " if self._model.dictionary_ru(row) else ""
-            )
+            mark = self._row_mark(row)
             cells = (
                 mark + self._preview(row.source),
                 row.resource_id,
@@ -369,7 +382,13 @@ class ModuleEditorDialog(QDialog):
                     item.setToolTip(tip)
                 self._table.setItem(i, col, item)
         self._table.blockSignals(False)
-        self._loading = False
+        # _loading остаётся True ещё через setCurrentCell(): это программный
+        # переход, не действие пользователя. Иначе setCurrentCell бьёт по
+        # тому же currentCellChanged, что и ручная навигация, — а к этому
+        # моменту self._current_id уже указывает на НОВУЮ строку (его выше
+        # выставил вызывающий, например _resolve_and_advance), пока в поле
+        # ещё старый текст. _on_row_changed принял бы это за «пользователь
+        # вписал старый текст в новую строку» и тихо записал бы его в неё.
 
         target = select_row_id or self._current_id
         picked = 0
@@ -379,8 +398,10 @@ class ModuleEditorDialog(QDialog):
                 break
         if self._table.rowCount():
             self._table.setCurrentCell(picked, _COL_SOURCE)
+            self._loading = False
             self._show_detail(self._row_at(picked))
         else:
+            self._loading = False
             self._current_id = None
             self._show_detail(None)
         self._update_page_row()
@@ -411,6 +432,8 @@ class ModuleEditorDialog(QDialog):
         if shown != s["total"]:
             base += f" (показано {shown})"
         base += f" · в словаре: <b>{s['from_dictionary']}</b>"
+        if s.get("needs_review") and self._mode is not EditorMode.REVIEW:
+            base += f" · ✦ на проверку: <b>{s['needs_review']}</b>"
         if s["dirty"]:
             base += f" · несохранённых: <b>{s['dirty']}</b>"
         self._header.setText(base)
@@ -431,13 +454,59 @@ class ModuleEditorDialog(QDialog):
     def _on_row_changed(self, row: int, *_args) -> None:
         if self._loading:
             return
+        self._flush_draft(self._current_id, self._ru_edit.toPlainText())
         self._show_detail(self._row_at(row) if row >= 0 else None)
+
+    def _flush_draft(self, row_id: str | None, text: str) -> None:
+        """Тихо записать правку в values-ru при уходе со строки.
+
+        Раньше правка жила только в self._model.drafts (в памяти), и её
+        приходилось отдельно сохранять кнопкой «Сохранить все правки» —
+        забыл нажать перед закрытием окна, правка потерялась. Строку из
+        списка не убираем (resolve не вызываем) — только пишем на диск,
+        чтобы не дёргать выделение и не путать пользователя её исчезновением.
+        """
+        if not row_id:
+            return
+        row = self._model.by_id().get(row_id)
+        if row is None or text.strip() == (row.ru or "").strip():
+            return
+        if not manual_ru_writable(text):
+            return  # пусто/заглушка — оставляем черновиком, ничего не пишем
+        result = self._model.save([row_id], updates={row_id: text})
+        if result.applied:
+            self.module_saved.emit(self._module)
+            self._refresh_row_cells(row_id)
+            self._update_header()
+
+    def _row_mark(self, row: PlaceholderRow) -> str:
+        """Маркер строки в таблице: правка → проверить → есть в словаре."""
+        if self._model.is_dirty(row):
+            return "● "
+        if self._model.is_marked(row):
+            return "✦ "
+        return "◆ " if self._model.dictionary_ru(row) else ""
+
+    def _refresh_row_cells(self, row_id: str) -> None:
+        row = self._model.by_id().get(row_id)
+        if row is None:
+            return
+        for r in range(self._table.rowCount()):
+            if self._row_id_at(r) == row_id:
+                mark = self._row_mark(row)
+                self._table.item(r, _COL_SOURCE).setText(mark + self._preview(row.source))
+                self._table.item(r, _COL_RU).setText(
+                    mark + self._preview(self._model.draft_for(row))
+                )
+                break
 
     def _show_detail(self, row: PlaceholderRow | None) -> None:
         self._loading = True
         if row is None:
             self._current_id = None
-            self._meta.setText("Нет строк." if not self._model.rows else "Выберите строку слева.")
+            # self._model.rows включает и уже разобранные (resolved) строки —
+            # их метаданные нужны для отмены. "Нет строк" смотрим по _visible.
+            self._meta.setText("Нет строк." if not self._visible else "Выберите строку слева.")
             self._source_view.clear()
             self._dict_view.clear()
             self._ru_edit.clear()
@@ -465,16 +534,7 @@ class ModuleEditorDialog(QDialog):
         if self._loading or not self._current_id:
             return
         self._model.set_draft(self._current_id, self._ru_edit.toPlainText())
-        for r in range(self._table.rowCount()):
-            if self._row_id_at(r) == self._current_id:
-                row = self._row_at(r)
-                if row is not None:
-                    mark = "● " if self._model.is_dirty(row) else ""
-                    self._table.item(r, _COL_SOURCE).setText(mark + self._preview(row.source))
-                    self._table.item(r, _COL_RU).setText(
-                        mark + self._preview(self._model.draft_for(row))
-                    )
-                break
+        self._refresh_row_cells(self._current_id)
         self._update_header()
         self._update_buttons()
 
@@ -486,7 +546,8 @@ class ModuleEditorDialog(QDialog):
         self._btn_similar.setEnabled(has_row)
         self._btn_keep_original.setEnabled(has_row and bool((row.source or "").strip()))
         self._btn_from_dict.setEnabled(has_row and bool(row.library_ru))
-        self._btn_save_all.setEnabled(self._model.has_saveable())
+        self._btn_review.setEnabled(has_row)
+        self._btn_review.setChecked(has_row and self._model.is_marked(row))
         n_dict = len(self._model.dictionary_updates())
         self._btn_apply_dict_all.setEnabled(n_dict > 0)
         self._btn_apply_dict_all.setText(
@@ -506,6 +567,21 @@ class ModuleEditorDialog(QDialog):
         row = self._current_row()
         if row and (row.source or "").strip():
             self._ru_edit.setPlainText(row.source.strip())
+
+    def _toggle_review(self) -> None:
+        """Пометить/снять пометку «проверить на живую» для текущей строки."""
+        row_id = self._current_id
+        if not row_id:
+            return
+        marked = self._model.toggle_mark(row_id)
+        self._btn_review.setChecked(marked)
+        self._refresh_row_cells(row_id)
+        self._update_header()
+        self.review_marks_changed.emit(self._module)
+        # В режиме «Проверить на устройстве» снятая пометка убирает строку
+        # из списка — иначе она осталась бы висеть уже проверенной.
+        if self._mode is EditorMode.REVIEW and not marked:
+            self._resolve_and_advance(row_id)
 
     def _find_similar(self) -> None:
         row = self._current_row()
@@ -543,17 +619,19 @@ class ModuleEditorDialog(QDialog):
 
         Пишем даже без правки: в расхождениях частый ответ — «оставить как в
         APK», и строка всё равно должна исчезнуть из списка, иначе решение
-        некуда деть. Если значение не изменилось, запись просто не нужна.
+        некуда деть. Пропускаем запись только если писать физически нечего
+        (поле пусто/заглушка) — тогда строка просто резолвится и без записи.
+        Раньше пропуск был завязан на «текст не менялся», из-за чего
+        «Сохранить + словарь» на строке расхождения, которую не редактировали
+        руками (обычный случай — открыли строку и сразу нажали кнопку),
+        молча ничего не писал ни в values-ru, ни в словарь.
         """
         row_id = self._current_id
         if not row_id:
             return
-        row = self._current_row()
         text = self._ru_edit.toPlainText()
-        unchanged = row is not None and text.strip() == (row.ru or "").strip()
 
-        result = None
-        if not unchanged:
+        if manual_ru_writable(text.strip()):
             result = self._model.save(
                 [row_id],
                 update_dictionary=update_dictionary,
@@ -597,12 +675,6 @@ class ModuleEditorDialog(QDialog):
         self._rebuild_table(select_row_id=self._current_id)
         self._update_header()
 
-    def _save_all(self) -> None:
-        if not self._model.has_saveable():
-            QMessageBox.information(self, "Сохранение", "Нет несохранённых правок.")
-            return
-        self._after_save(self._model.save(), title="Сохранение")
-
     def _apply_dictionary_all(self) -> None:
         updates = self._model.dictionary_updates()
         if not updates:
@@ -626,11 +698,16 @@ class ModuleEditorDialog(QDialog):
         self._refresh()
 
     def closeEvent(self, event) -> None:
+        # Правка последней открытой строки ещё не ушла со сменой выделения
+        # (тот флаш происходит в _on_row_changed) — фиксируем её здесь же,
+        # иначе закрытие окна её потеряет.
+        self._flush_draft(self._current_id, self._ru_edit.toPlainText())
         if self._model.dirty_ids():
             answer = QMessageBox.question(
                 self,
                 "Закрыть",
-                "Есть несохранённые правки. Закрыть без сохранения?",
+                "Есть несохранённые правки (пустые или заглушка — не пишутся "
+                "автоматически). Закрыть без сохранения?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:

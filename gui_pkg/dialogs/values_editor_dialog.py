@@ -59,6 +59,10 @@ class ValuesEditorDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        # Независимое окно, а не transient-for-parent: иначе WM держит его
+        # поверх главного окна даже немодально, и переключиться на главное
+        # окно кликом невозможно.
+        self.setWindowFlag(Qt.WindowType.Window, True)
         self._module = module
         self._dir_name = values_dir_name
         self._dir = module.path / "res" / values_dir_name

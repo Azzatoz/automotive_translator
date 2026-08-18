@@ -51,6 +51,7 @@ from gui_pkg.dialogs import (
 from gui_pkg.dialogs.fill_module_dialog import build_fill_module_args
 from gui_pkg.logic.layout_hardcode import DEFAULT_KEY_PREFIX
 from gui_pkg.logic.module_editor import EditorMode
+from gui_pkg.logic.review_marks import review_count_for_module
 from gui_pkg.logic import (
     LayoutHardcode,
     collect_module_dict_mismatches,
@@ -148,6 +149,12 @@ class MainWindow(QMainWindow):
         # Немодальный поиск/замена — держим один живой экземпляр, чтобы он
         # сохранял запрос, настройки и результаты между открытиями.
         self._apk_search_dialog: SearchDialog | None = None
+        # Немодальные редакторы values-*: держим ссылку, иначе Python-обёртка
+        # может уйти в GC даже при parent=self (риск краша/потери сигналов).
+        self._values_editor_dialogs: dict[tuple[str, str], ValuesEditorDialog] = {}
+        # То же самое для разовых немодальных диалогов поиска по smali —
+        # не переиспользуются, но ссылку держать обязательно (см. выше).
+        self._smali_search_dialogs: list[SearchDialog] = []
 
         # CommandCoordinator (P3) — владеет логикой post-command refresh
         self._cmd_coord = CommandCoordinator(self)
@@ -307,6 +314,7 @@ class MainWindow(QMainWindow):
         # P3: connect to panel's intent signals instead of passing callbacks
         self._translate_panel.run_fill_requested.connect(self._run_fill)
         self._translate_panel.dict_placeholders_json_requested.connect(self._quick_dict_placeholders_json)
+        self._translate_panel.dict_collect_no_overwrite_requested.connect(self._quick_dict_collect_no_overwrite)
         self._translate_panel.placeholders_requested.connect(self._quick_placeholders)
         if self._module_sidebar:
             self._module_sidebar.checked_modules_changed.connect(
@@ -683,9 +691,18 @@ class MainWindow(QMainWindow):
                 f"У модуля «{info.display}» нет папки res/{dir_name}.",
             )
             return
-        dlg = ValuesEditorDialog(info, dir_name, theme=self._theme, parent=self)
-        dlg.files_saved.connect(self._refresh_module_stats)
-        dlg.exec()
+        key = (info.name, dir_name)
+        dlg = self._values_editor_dialogs.get(key)
+        if dlg is None:
+            dlg = ValuesEditorDialog(info, dir_name, theme=self._theme, parent=self)
+            dlg.files_saved.connect(self._refresh_module_stats)
+            dlg.finished.connect(lambda: self._values_editor_dialogs.pop(key, None))
+            self._values_editor_dialogs[key] = dlg
+        # Немодально — иначе окно блокирует главное и не даёт переключиться
+        # на него, пока редактор открыт (та же причина, что у ModuleEditorDialog).
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def _open_apk_string_search(self) -> None:
         if not self._modules:
@@ -742,7 +759,12 @@ class MainWindow(QMainWindow):
             current_module_name=only_module.name if only_module else self._current_module_name(),
             parent=self,
         )
-        dlg.exec()
+        # Немодально (show, не exec) — та же причина, что у _open_apk_string_search.
+        self._smali_search_dialogs.append(dlg)
+        dlg.finished.connect(lambda: self._smali_search_dialogs.remove(dlg))
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def _open_apk_search_hit(self, hit: ApkRuSearchHit, query: str) -> None:
         info = self._get_module(hit.module_name)
@@ -1104,12 +1126,11 @@ class MainWindow(QMainWindow):
         """
         dlg = self._module_editor_dialogs.get(mode)
         if dlg is not None and dlg.isVisible():
-            if dlg.current_module().name == info.name:
-                if focus_row_id:
-                    dlg.focus_row(focus_row_id, filter_text=initial_filter or None)
-                dlg.raise_()
-                dlg.activateWindow()
-                return
+            # Тот же модуль — не просто поднять окно, а перечитать его модель:
+            # пока окно было открыто, словарь мог поменяться в другом месте
+            # (окно словаря, автосбор), и без reload здесь остались бы старые
+            # значения из момента первой загрузки — расхождения показывали бы
+            # предложение, которого в словаре уже нет.
             if not dlg.load_module(
                 info, initial_filter=initial_filter or None, focus_row_id=focus_row_id
             ):
@@ -1129,6 +1150,8 @@ class MainWindow(QMainWindow):
         )
         dlg.module_saved.connect(self._refresh_module_stats)
         dlg.module_changed.connect(self._on_module_editor_module_changed)
+        # пометки не меняют values-ru, но меняют фиолетовый сегмент в «Обзоре»
+        dlg.review_marks_changed.connect(self._on_review_marks_changed)
         dlg.finished.connect(lambda: self._module_editor_dialogs.pop(mode, None))
         self._module_editor_dialogs[mode] = dlg
         self._on_module_editor_module_changed(info)
@@ -1157,6 +1180,15 @@ class MainWindow(QMainWindow):
             self._session.set_current_module(info.name)
         elif self._module_sidebar:
             self._module_sidebar.set_current_module(info.name)
+
+    def _on_review_marks_changed(self, info: ModuleInfo) -> None:
+        """Пометки «проверить на живую» изменились — перерисовать «Обзор»."""
+        if self._overview_panel is None:
+            return
+        self._overview_panel.refresh_project_summary()
+        current = self._current_module()
+        if current is not None and current.name == info.name:
+            self._overview_panel.show_module(current)
 
     def _find_next_module_with_placeholders(
         self, after_name: str | None
@@ -1277,6 +1309,13 @@ class MainWindow(QMainWindow):
         act_placeholders = menu.addAction("Открыть заглушки")
         act_fill = menu.addAction("Перевести модуль…")
         act_align = menu.addAction("Подставить из словаря в APK…")
+        n_review = review_count_for_module(info.name)
+        act_review = menu.addAction(
+            f"Проверить на устройстве ({n_review})…" if n_review
+            else "Проверить на устройстве…"
+        )
+        act_review.setEnabled(n_review > 0)
+        act_review.setToolTip("Строки, помеченные ✦ для проверки на живом устройстве")
         menu.addSeparator()
         act_layout_hardcode = menu.addAction("Хардкод в layout")
         act_layout_hardcode.setToolTip(
@@ -1309,6 +1348,8 @@ class MainWindow(QMainWindow):
             self._fill_single_module(info)
         elif chosen == act_align:
             self._open_module_align_dialog(info)
+        elif chosen == act_review:
+            self._open_module_editor(info, mode=EditorMode.REVIEW)
         elif chosen == act_layout_hardcode:
             self._run_layout_for_module(info)
         elif chosen == act_smali_hardcode:
@@ -1514,6 +1555,7 @@ class MainWindow(QMainWindow):
         self,
         *,
         add_missing_placeholders: bool = False,
+        no_overwrite: bool = False,
         module_path: Path | None = None,
     ) -> list[str] | None:
         root = self._current_root()
@@ -1534,6 +1576,8 @@ class MainWindow(QMainWindow):
         ]
         if add_missing_placeholders:
             args.append("--add-missing-placeholders")
+        if no_overwrite:
+            args.append("--no-overwrite-library")
         return args
 
     def _collect_scope_label(self) -> tuple[str, Path | None]:
@@ -1557,7 +1601,7 @@ class MainWindow(QMainWindow):
         return self._checked_src_modules()
 
     def _collect_steps(
-        self, *, add_missing_placeholders: bool = False
+        self, *, add_missing_placeholders: bool = False, no_overwrite: bool = False
     ) -> list[tuple[list[str], str]] | None:
         """(args, label) для collect: по шагу на отмеченный модуль, иначе один шаг
         (текущий модуль или вся папка) — как раньше. None = область не выбрана."""
@@ -1567,6 +1611,7 @@ class MainWindow(QMainWindow):
             for info in checked:
                 args = self._build_collect_args(
                     add_missing_placeholders=add_missing_placeholders,
+                    no_overwrite=no_overwrite,
                     module_path=info.path,
                 )
                 if not args:
@@ -1579,6 +1624,7 @@ class MainWindow(QMainWindow):
             return None
         args = self._build_collect_args(
             add_missing_placeholders=add_missing_placeholders,
+            no_overwrite=no_overwrite,
             module_path=module_path,
         )
         if not args:
@@ -1734,6 +1780,45 @@ class MainWindow(QMainWindow):
         ):
             return
         steps = self._collect_steps(add_missing_placeholders=True)
+        if not steps:
+            return
+        self._cmd_coord.request_refresh_after_command(reload_modules=True)
+        if len(steps) == 1:
+            self._runner.run_single(*steps[0])
+        else:
+            for args, label in steps:
+                self._runner.enqueue(args, label)
+        self._show_log_tab()
+
+    def _quick_dict_collect_no_overwrite(self) -> None:
+        panel = self._translate_panel
+        if self._current_root() is None:
+            QMessageBox.warning(self, "Словарь", "Укажите папку проекта.")
+            return
+        checked = self._checked_collect_targets()
+        if checked:
+            scope = f"отмеченных модулей ({len(checked)})"
+        else:
+            scope, module_path = self._collect_scope_label()
+            if panel and not panel.scope_is_all_modules() and module_path is None:
+                QMessageBox.warning(
+                    self,
+                    "Словарь",
+                    "Выберите модуль слева, отметьте модули чекбоксом или включите «Все в папке».",
+                )
+                return
+        if not confirm_dangerous_action(
+            self,
+            title="Пополнить словарь (без перезаписи)",
+            summary=f"Добавить в словарь только отсутствующее для {scope}?",
+            details=(
+                "Запуск collect --no-overwrite-library.\n"
+                "Уже существующие пары «исходник → перевод» в словаре не изменяются, "
+                "добавляются только новые."
+            ),
+        ):
+            return
+        steps = self._collect_steps(no_overwrite=True)
         if not steps:
             return
         self._cmd_coord.request_refresh_after_command(reload_modules=True)

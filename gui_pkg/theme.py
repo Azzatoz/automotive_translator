@@ -41,6 +41,11 @@ class AppTheme:
     border_strong: str
     border_info: str
 
+    # «проверить на живую» — намеренно не пересекается с зелёным (переведено),
+    # жёлтым (заглушки) и красным (конфликты). Значение по умолчанию общее для
+    # светлой и тёмной темы, обе его переопределяют явно.
+    text_review: str = "#7c3aed"
+
     radius_sm: int = 6
     radius_md: int = 8
     radius_lg: int = 10
@@ -65,6 +70,7 @@ class AppTheme:
             text_success_muted="#4d8f63",
             text_warning="#b45309",
             text_danger="#b91c1c",
+            text_review="#7c3aed",
             border="#e2e8f0",
             border_strong="#cbd5e1",
             border_info="#3b82f6",
@@ -90,6 +96,7 @@ class AppTheme:
             text_success_muted="#86efac",
             text_warning="#fbbf24",
             text_danger="#fca5a5",
+            text_review="#c4b5fd",
             border="#3d4f66",
             border_strong="#4b5f78",
             border_info="#3b82f6",

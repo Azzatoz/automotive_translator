@@ -35,6 +35,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+
+# Windows-консоли часто используют кодовые страницы вроде cp1251, где нет
+# символов типа "→"; принудительно переключаем stdout/stderr на UTF-8,
+# чтобы print() с кириллицей/юникодом не падал с UnicodeEncodeError.
+if sys.platform == "win32":
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 import time
 from pathlib import Path
 from typing import Any

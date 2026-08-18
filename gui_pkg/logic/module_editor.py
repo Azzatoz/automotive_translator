@@ -19,6 +19,11 @@ from pathlib import Path
 
 from gui_pkg.backup import backup_module_values_ru
 from gui_pkg.logic.module_align import collect_module_dict_mismatches
+from gui_pkg.logic.review_marks import (
+    is_marked_for_review,
+    marked_review_rows,
+    toggle_review_mark,
+)
 from gui_pkg.logic.placeholder_editor import (
     PlaceholderRow,
     apply_placeholder_translations,
@@ -37,12 +42,14 @@ class EditorMode(str, Enum):
     PLACEHOLDERS = "placeholders"  # только незаполненные
     ALL = "all"                    # все переводимые строки values-ru
     DRIFT = "drift"                # в словаре другое значение, чем в APK
+    REVIEW = "review"              # помечены «проверить на живую»
 
 
 MODE_TITLES: dict[EditorMode, str] = {
     EditorMode.PLACEHOLDERS: "Заглушки",
     EditorMode.ALL: "Все строки values-ru",
     EditorMode.DRIFT: "Расхождения со словарём",
+    EditorMode.REVIEW: "Проверить на устройстве",
 }
 
 
@@ -80,7 +87,12 @@ class ModuleEditorModel:
 
     # ── загрузка ────────────────────────────────────────────────────────
     def load(self) -> list[PlaceholderRow]:
-        """Перечитать строки модуля с диска по текущему режиму."""
+        """Перечитать строки модуля с диска по текущему режиму.
+
+        self.rows — ПОЛНЫЙ набор, включая уже разобранные (resolved): их
+        метаданные (какой тег/файл/имя писать) нужны save()/undo() даже
+        когда строка скрыта из списка. Видимость — отдельно, в visible_rows().
+        """
         if self.mode is EditorMode.DRIFT:
             # dict_ru уже лежит в row.library_ru — отдельный тип не нужен
             self.rows = [m.row for m in collect_module_dict_mismatches(self.module_path)]
@@ -88,28 +100,60 @@ class ModuleEditorModel:
             if self.mode is EditorMode.PLACEHOLDERS:
                 self.rows = collect_module_placeholders(self.module_path)
             else:
+                # REVIEW фильтруем из полного набора: помечена может быть
+                # любая строка, в том числе уже переведённая.
                 self.rows = collect_all_module_rows(self.module_path)
             prefill_placeholders_from_library(self.rows, self.module_path)
-        if self.resolved:
-            self.rows = [r for r in self.rows if r.row_id not in self.resolved]
+        if self.mode is EditorMode.REVIEW:
+            marked = marked_review_rows(self.module_name)
+            self.rows = [r for r in self.rows if r.row_id in marked]
         return self.rows
 
+    @property
+    def module_name(self) -> str:
+        """Имя модуля — ключ пометок; совпадает с ModuleInfo.name."""
+        return self.module_path.name
+
+    # ── пометки «проверить на живую» ────────────────────────────────────
+    def is_marked(self, row: PlaceholderRow | str) -> bool:
+        row_id = row if isinstance(row, str) else row.row_id
+        return is_marked_for_review(self.module_name, row_id)
+
+    def toggle_mark(self, row_id: str) -> bool:
+        """Пометить/снять пометку. Возвращает новое состояние."""
+        return toggle_review_mark(self.module_name, row_id)
+
+    def marked_ids(self) -> set[str]:
+        return marked_review_rows(self.module_name)
+
     def resolve(self, row_id: str) -> None:
-        """Убрать строку из списка: с ней разобрались."""
+        """Скрыть строку из списка: с ней разобрались.
+
+        Строку не удаляем из self.rows — только помечаем: undo() пишет
+        восстановленное значение через self.rows (там же лежат tag/xml_file
+        для конкретного row_id), и если строку физически убрать отсюда,
+        отмена молча ничего не запишет на диск.
+        """
         self.resolved.add(row_id)
         self.drafts.pop(row_id, None)
-        self.rows = [r for r in self.rows if r.row_id != row_id]
+
+    def visible_rows(self) -> list[PlaceholderRow]:
+        """Строки без уже разобранных — то, что видит пользователь."""
+        if not self.resolved:
+            return list(self.rows)
+        return [r for r in self.rows if r.row_id not in self.resolved]
 
     def by_id(self) -> dict[str, PlaceholderRow]:
         return {r.row_id: r for r in self.rows}
 
     # ── фильтр ──────────────────────────────────────────────────────────
     def filtered(self, needle: str) -> list[PlaceholderRow]:
+        rows = self.visible_rows()
         q = (needle or "").strip().casefold()
         if not q:
-            return list(self.rows)
+            return rows
         out = []
-        for r in self.rows:
+        for r in rows:
             # r.source — один канонический вариант (выбранный по треку en/zh).
             # Если у строки есть и en, и zh (variants), а искать нужно по
             # тому, что не канонический — например EN-текст при выбранном
@@ -161,7 +205,7 @@ class ModuleEditorModel:
         return found is None or self.drafts[row_id] != found.ru
 
     def dirty_ids(self) -> list[str]:
-        return [r.row_id for r in self.rows if self.is_dirty(r)]
+        return [r.row_id for r in self.visible_rows() if self.is_dirty(r)]
 
     def has_saveable(self) -> bool:
         return any(manual_ru_writable(self.drafts[i]) for i in self.dirty_ids())
@@ -184,7 +228,7 @@ class ModuleEditorModel:
     def dictionary_updates(self) -> dict[str, str]:
         """Все строки, куда словарь можно подставить без ручного ввода."""
         out: dict[str, str] = {}
-        for row in self.rows:
+        for row in self.visible_rows():
             ru = self.dictionary_ru(row)
             if ru:
                 out[row.row_id] = ru
@@ -277,12 +321,19 @@ class ModuleEditorModel:
         if rows_snapshot is not None:
             self.rows = rows_snapshot
         self.drafts = {k: v for k, v in self.drafts.items() if k not in record.snapshots}
+        # resolve() при сохранении помечает строку разобранной навсегда (не
+        # возвращается после load() даже если значение на диске снова другое).
+        # Откат обязан снять эту пометку, иначе load() сразу после undo()
+        # отфильтрует строку обратно, и она не появится в списке.
+        self.resolved -= set(applied)
         return SaveResult(applied=tuple(applied))
 
     # ── счётчики для заголовка ──────────────────────────────────────────
     def stats(self) -> dict[str, int]:
+        marked = self.marked_ids()
         return {
-            "total": len(self.rows),
+            "total": len(self.visible_rows()),
             "dirty": len(self.dirty_ids()),
             "from_dictionary": len(self.dictionary_updates()),
+            "needs_review": sum(1 for r in self.visible_rows() if r.row_id in marked),
         }

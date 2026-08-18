@@ -16,7 +16,8 @@ from PyQt6.QtWidgets import (
 from gui_pkg.responsive import BREAKPOINT_NARROW, relayout_grid
 from gui_pkg.scanner import ModuleInfo, aggregate_project_stats, scan_module
 from gui_pkg.theme import AppTheme
-from gui_pkg.widgets import StatCard
+from gui_pkg.logic.review_marks import review_count_all, review_count_for_module
+from gui_pkg.widgets import SegmentedProgressBar, StatCard
 
 try:
     from gui_pkg.core import ProjectSession  # type: ignore
@@ -77,8 +78,7 @@ class OverviewPanel(QScrollArea):
         progress_row = QHBoxLayout()
         self._progress_label = QLabel("Прогресс")
         self._progress_label.setStyleSheet(self._theme.progress_label_style())
-        self._overview_progress = QProgressBar()
-        self._overview_progress.setFormat("%p%")
+        self._overview_progress = SegmentedProgressBar(theme=self._theme)
         self._overview_pct = QLabel("0%")
         self._overview_pct.setStyleSheet(self._theme.progress_pct_style())
         self._overview_pct.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -122,6 +122,7 @@ class OverviewPanel(QScrollArea):
         self._theme = theme
         self._progress_label.setStyleSheet(theme.progress_label_style())
         self._overview_pct.setStyleSheet(theme.progress_pct_style())
+        self._overview_progress.apply_theme(theme)
         for card in self._stats_cards:
             card.apply_theme(theme)
         info = self._current_module()
@@ -146,11 +147,13 @@ class OverviewPanel(QScrollArea):
         apk_note = ""
         if agg.get("apk_only"):
             apk_note = f" · {agg['apk_only']} APK не распаковано"
+        review_all = review_count_all()
+        review_note = f" · ✦ на проверку {review_all}" if review_all else ""
         self._project_summary.setText(
             f"<b>Проект:</b> {agg['src_modules']} распаковано{apk_note}"
             f" · переведено {translated}/{total} ({pct}%) · "
             f"заглушек {agg['placeholders']} · конфликтов в словаре {agg['conflicts']} · "
-            f"готовых модулей {agg['ready_modules']}{drift_note}"
+            f"готовых модулей {agg['ready_modules']}{drift_note}{review_note}"
         )
 
     def show_module(self, info: ModuleInfo) -> None:
@@ -160,7 +163,7 @@ class OverviewPanel(QScrollArea):
             self._card_translated.set_value("—")
             self._card_placeholders.set_value("—")
             self._card_conflicts.set_value("—")
-            self._overview_progress.setValue(0)
+            self._overview_progress.set_values(total=0, done=0)
             self._overview_pct.setText("APK")
             return
         stats = info.stats or scan_module(info.path)
@@ -168,14 +171,15 @@ class OverviewPanel(QScrollArea):
         translated = stats.get("translated", 0)
         placeholders = stats.get("placeholders", 0)
         conflicts = stats.get("conflicts", 0)
+        review = review_count_for_module(info.name)
         self._module_title.setText(f"{info.display}  ({info.name})")
         self._card_total.set_value(str(total))
         self._card_translated.set_value(str(translated))
         self._card_placeholders.set_value(str(placeholders))
         self._card_conflicts.set_value(str(conflicts))
         pct = int(round(100 * translated / total)) if total else 0
-        self._overview_progress.setValue(pct)
-        self._overview_pct.setText(f"{pct}%")
+        self._overview_progress.set_values(total=total, done=translated, review=review)
+        self._overview_pct.setText(f"{pct}%" + (f" · ✦{review}" if review else ""))
 
     def _current_module(self) -> ModuleInfo | None:
         if self._session is None:

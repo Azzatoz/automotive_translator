@@ -1,29 +1,37 @@
 {
   "schema_version": 2,
   "track": "zh-rCN",
-  "kind": "pending_no_ru",
-  "string_map": {},
+  "string_map": {
+    "你讲": "Говори",
+    "咋了": "Что случилось",
+    "咋了呀": "Что случилось",
+    "小事": "Пустяки",
+    "我在听": "Слушаю",
+    "看我的": "Смотри на меня",
+    "行的": "Хорошо"
+  },
+  "updated_at": "2026-08-14T14:38:27Z",
   "meta": {
-    "updated_at": "2026-07-24T08:28:28Z",
-    "source_root": "/media/devv/10949c9f-ce94-43f9-9784-be7b8cc34bc92/Nevo/on translate",
+    "updated_at": "2026-08-14T13:15:50Z",
+    "source_root": "/media/devv/10949c9f-ce94-43f9-9784-be7b8cc34bc92/Changan/EADO/to translate",
     "track": "zh-rCN",
-    "modules_scanned": 23,
+    "modules_scanned": 36,
     "stats": {
-      "modules_total": 23,
-      "modules_with_values_ru": 23,
-      "occurrences": 18494,
-      "unique_sources": 11930,
-      "string_map_size": 25053,
-      "new_entries": 405,
-      "new_translated_entries": 0,
-      "placeholder_entries": 456,
-      "pending_added": 0,
+      "modules_total": 35,
+      "modules_with_values_ru": 36,
+      "occurrences": 19822,
+      "unique_sources": 13114,
+      "string_map_size": 36960,
+      "new_entries": 795,
+      "new_translated_entries": 795,
+      "placeholder_entries": 0,
+      "pending_added": 7,
       "pending_promoted": 0,
       "pending_removed": 0,
-      "missing_entries": 0,
-      "conflicts": 0
+      "missing_entries": 28,
+      "conflicts": 616
     },
-    "pending_total": 0,
-    "pending_empty": 0
+    "pending_total": 7,
+    "pending_empty": 7
   }
 }

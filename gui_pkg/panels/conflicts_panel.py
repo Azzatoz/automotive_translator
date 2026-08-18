@@ -12,8 +12,10 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QGridLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QMessageBox,
+    QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -26,6 +28,12 @@ from gui_pkg.responsive import relayout_action_grid
 from gui_pkg.scanner import ModuleInfo, modules_in_conflict, prune_conflicts_file
 from gui_pkg.theme import AppTheme
 from gui_pkg.widgets import ActionButton, ConflictEntryWidget
+
+# Карточка конфликта — тяжёлый составной виджет (радиокнопки, rich-text).
+# В проектах с десятками похожих модулей конфликтов бывает 1000+: рисовать
+# всё разом в QVBoxLayout — то же самое подвисание/битая перерисовка, что и
+# с QTableWidget без страниц (см. SearchDialog) — поэтому тоже страницами.
+_PAGE_SIZE = 100
 
 
 class ConflictsPanel(SessionScopeMixin, QWidget):
@@ -67,6 +75,8 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
             self._runner.finished.connect(self._on_runner_finished)
 
         self._conflict_widgets: list[ConflictEntryWidget] = []
+        self._all_conflict_items: list[tuple[str, dict]] = []
+        self._page = 0
         self._conflicts_toolbar_buttons: list[ActionButton] = []
         self.conflict_apply_pending: dict[str, set[str]] = {}
         self.conflict_apply_apk_sources: set[str] = set()
@@ -164,7 +174,23 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
         self._conflicts_layout.setContentsMargins(0, 0, 0, 0)
         self._conflicts_layout.addStretch()
         scroll.setWidget(self._conflicts_container)
-        layout.addWidget(scroll)
+        layout.addWidget(scroll, stretch=1)
+
+        page_row = QHBoxLayout()
+        self._page_label = QLabel()
+        self._page_label.setObjectName("hintLabel")
+        page_row.addWidget(self._page_label)
+        self._btn_page_prev = QPushButton("◀ Пред.")
+        self._btn_page_prev.clicked.connect(self._prev_page)
+        page_row.addWidget(self._btn_page_prev)
+        self._btn_page_next = QPushButton("След. ▶")
+        self._btn_page_next.clicked.connect(self._next_page)
+        page_row.addWidget(self._btn_page_next)
+        page_row.addStretch()
+        layout.addLayout(page_row)
+        self._page_label.setVisible(False)
+        self._btn_page_prev.setVisible(False)
+        self._btn_page_next.setVisible(False)
 
     @property
     def toolbar_buttons(self) -> list[ActionButton]:
@@ -188,13 +214,14 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
         )
 
     def reload(self) -> None:
-        self._clear_layout()
+        """Перечитать файлы конфликтов с диска. Карточки строит только для текущей страницы."""
         module_name = (
             self._effective_current_module_name()
             if self._chk_filter_module_conflicts.isChecked()
             else None
         )
 
+        items: list[tuple[str, dict]] = []
         for track, conflicts_path, _, resolutions_path in TRACKS:
             if not conflicts_path.is_file():
                 continue
@@ -220,6 +247,53 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
                     chosen = res_map[src].get("chosen")
                     if chosen:
                         merged["chosen"] = chosen
+                items.append((track, merged))
+
+        self._all_conflict_items = items
+        self._page = 0
+        self._rebuild_cards()
+
+    def _page_count(self) -> int:
+        return max(1, (len(self._all_conflict_items) + _PAGE_SIZE - 1) // _PAGE_SIZE)
+
+    def _prev_page(self) -> None:
+        if self._page > 0:
+            self._page -= 1
+            self._rebuild_cards()
+
+    def _next_page(self) -> None:
+        if self._page < self._page_count() - 1:
+            self._page += 1
+            self._rebuild_cards()
+
+    def _update_page_row(self) -> None:
+        total = len(self._all_conflict_items)
+        many = total > _PAGE_SIZE
+        self._page_label.setVisible(many)
+        self._btn_page_prev.setVisible(many)
+        self._btn_page_next.setVisible(many)
+        if not many:
+            return
+        start = self._page * _PAGE_SIZE
+        self._page_label.setText(
+            f"Конфликты {start + 1}–{min(start + _PAGE_SIZE, total)} из {total} · "
+            f"стр. {self._page + 1}/{self._page_count()}"
+        )
+        self._btn_page_prev.setEnabled(self._page > 0)
+        self._btn_page_next.setEnabled(self._page < self._page_count() - 1)
+
+    def _rebuild_cards(self) -> None:
+        """Построить карточки только текущей страницы — при 1000+ конфликтов рисовать всё
+        разом в QVBoxLayout подвешивает и ломает перерисовку окна."""
+        if self._page >= self._page_count():
+            self._page = self._page_count() - 1
+        start = self._page * _PAGE_SIZE
+        visible = self._all_conflict_items[start : start + _PAGE_SIZE]
+
+        self.setUpdatesEnabled(False)
+        try:
+            self._clear_layout()
+            for track, merged in visible:
                 widget = ConflictEntryWidget(track, merged, theme=self._theme)
                 widget.chosen_changed.connect(self._update_summary)
                 widget.highlight_changed.connect(self._update_summary)
@@ -228,12 +302,15 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
                     self._conflicts_layout.count() - 1, widget
                 )
 
-        if not self._conflict_widgets:
-            empty = QLabel("Конфликтов нет (или не найдены для выбранного модуля).")
-            empty.setObjectName("hintLabel")
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._conflicts_layout.insertWidget(0, empty)
+            if not self._conflict_widgets:
+                empty = QLabel("Конфликтов нет (или не найдены для выбранного модуля).")
+                empty.setObjectName("hintLabel")
+                empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                self._conflicts_layout.insertWidget(0, empty)
+        finally:
+            self.setUpdatesEnabled(True)
 
+        self._update_page_row()
         self._update_summary()
 
     def _on_runner_finished(self, exit_code: int) -> None:

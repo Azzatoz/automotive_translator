@@ -8,6 +8,7 @@ from .module_editor_dialog import ModuleEditorDialog
 from .search_dialog import (
     AREA_CJK,
     AREA_DEEP,
+    AREA_REVIEW,
     AREA_SMALI,
     AREA_VALUES_RU,
     SearchDialog,
@@ -18,6 +19,7 @@ from .values_editor_dialog import ValuesEditorDialog
 __all__ = [
     "AREA_CJK",
     "AREA_DEEP",
+    "AREA_REVIEW",
     "AREA_SMALI",
     "AREA_VALUES_RU",
     "DeviceApkDialog",

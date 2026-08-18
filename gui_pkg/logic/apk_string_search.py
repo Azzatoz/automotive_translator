@@ -225,12 +225,20 @@ def search_module_values_ru(
     query: str,
     case_sensitive: bool = False,
     exact: bool = False,
+    match_all: bool = False,
 ) -> list[ApkRuSearchHit]:
+    """match_all — вернуть все строки, не фильтруя по запросу.
+
+    Нужен вызывающему, который сам отбирает строки (например по пометкам
+    «проверить на живую»): пустой запрос там значит «все», а не «ничего».
+    """
     q = (query or "").strip()
-    if not q:
+    if not q and not match_all:
         return []
 
     def match(*texts: str) -> bool:
+        if match_all:
+            return True
         return any(
             _matches(t, q, case_sensitive=case_sensitive, exact=exact) for t in texts
         )

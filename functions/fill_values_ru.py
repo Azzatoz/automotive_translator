@@ -44,6 +44,16 @@ import hashlib
 import json
 import re
 import sys
+
+# Windows-консоли часто используют кодовые страницы вроде cp1251, где нет
+# символов типа "→"; принудительно переключаем stdout/stderr на UTF-8,
+# чтобы print() с кириллицей/юникодом не падал с UnicodeEncodeError.
+if sys.platform == "win32":
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path

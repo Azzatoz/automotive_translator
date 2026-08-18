@@ -9,8 +9,11 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "library"))
 
+import needs_review  # noqa: E402
 from gui_pkg.logic.module_editor import (  # noqa: E402
     EditorMode,
     ModuleEditorModel,
@@ -54,9 +57,53 @@ class TestModuleEditorModel(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.mod = _module(Path(self._tmp.name))
+        # пометки «проверить на живую» — в общий файл проекта; уводим во
+        # временный, чтобы тест не трогал реальные данные пользователя
+        self._orig_review_path = needs_review.NEEDS_REVIEW_PATH
+        needs_review.NEEDS_REVIEW_PATH = Path(self._tmp.name) / "needs_review.json"
+        needs_review._cache = None
 
     def tearDown(self) -> None:
+        needs_review.NEEDS_REVIEW_PATH = self._orig_review_path
+        needs_review._cache = None
         self._tmp.cleanup()
+
+    def test_review_mode_shows_only_marked(self) -> None:
+        """Помечать можно любую строку, в том числе уже переведённую."""
+        m = ModuleEditorModel(self.mod, EditorMode.ALL)
+        m.load()
+        ready = next(r for r in m.rows if r.name == "ready")
+
+        self.assertFalse(m.is_marked(ready))
+        self.assertTrue(m.toggle_mark(ready.row_id), "первый клик — пометить")
+        self.assertTrue(m.is_marked(ready))
+
+        review = ModuleEditorModel(self.mod, EditorMode.REVIEW)
+        review.load()
+        self.assertEqual([r.row_id for r in review.rows], [ready.row_id])
+
+    def test_review_mark_toggles_off(self) -> None:
+        m = ModuleEditorModel(self.mod, EditorMode.ALL)
+        m.load()
+        row = m.rows[0]
+        m.toggle_mark(row.row_id)
+
+        self.assertFalse(m.toggle_mark(row.row_id), "второй клик — снять")
+
+        review = ModuleEditorModel(self.mod, EditorMode.REVIEW)
+        review.load()
+        self.assertEqual(review.rows, [])
+
+    def test_review_marks_survive_reload(self) -> None:
+        """Пометка — решение человека, рескан её не сбрасывает."""
+        m = ModuleEditorModel(self.mod, EditorMode.ALL)
+        m.load()
+        row = m.rows[0]
+        m.toggle_mark(row.row_id)
+
+        m.load()  # перечитали модуль с диска
+        self.assertTrue(m.is_marked(row))
+        self.assertEqual(m.stats()["needs_review"], 1)
 
     def test_modes_select_different_rows(self) -> None:
         """Один и тот же модуль, три режима — разные наборы строк."""
@@ -100,6 +147,38 @@ class TestModuleEditorModel(unittest.TestCase):
         self.assertTrue(m.can_undo())
         m.undo()
         self.assertEqual(_ru_text(self.mod, "todo"), before)
+
+    def test_undo_after_resolve_restores_file_and_row_reappears(self) -> None:
+        """Сохранил → строка ушла из списка (resolve) → отменил.
+
+        Диалог всегда вызывает model.resolve() сразу после успешной записи
+        (чтобы строка пропала из списка), затем при отмене — model.undo() и
+        model.load(). Раньше resolve() физически убирал строку из self.rows,
+        и undo() не находил её метаданные для записи — файл не восстанавливался
+        вообще, а resolved-пометка не снималась, так что после load() строка
+        не появлялась в списке даже если бы файл откатился.
+        """
+        m = ModuleEditorModel(self.mod, EditorMode.ALL)
+        m.load()
+        row = next(r for r in m.rows if r.name == "todo")
+        before = _ru_text(self.mod, "todo")
+
+        m.set_draft(row.row_id, "Громкость")
+        save_res = m.save([row.row_id])
+        self.assertTrue(save_res.ok)
+        m.resolve(row.row_id)  # ровно как делает диалог после сохранения
+        self.assertNotIn(row.row_id, {r.row_id for r in m.visible_rows()})
+
+        undo_res = m.undo()
+        m.load()  # ровно как делает диалог в обработчике «Отменить»
+
+        self.assertTrue(undo_res.ok, "файл должен реально записаться при откате")
+        self.assertEqual(_ru_text(self.mod, "todo"), before, "значение восстановлено на диске")
+        self.assertIn(
+            row.row_id,
+            {r.row_id for r in m.visible_rows()},
+            "строка должна вернуться в список после отмены",
+        )
 
     def test_copy_of_source_is_writable(self) -> None:
         """«1.0X» как перевод — намеренная копия, записывать можно."""
@@ -242,16 +321,20 @@ class TestModuleEditorModel(unittest.TestCase):
 
         В расхождениях частый ответ — «оставить как в APK»: значение не
         меняется, и без пометки строка вернулась бы в список навсегда.
+        visible_rows() (то, что видит пользователь) её не должен показывать;
+        m.rows при этом строку хранит — её метаданные нужны save()/undo(),
+        иначе отмена такого решения не сможет найти, что писать.
         """
         m = ModuleEditorModel(self.mod, EditorMode.ALL)
         m.load()
         row = next(r for r in m.rows if r.name == "ready")
 
         m.resolve(row.row_id)
-        self.assertNotIn(row.row_id, {r.row_id for r in m.rows})
+        self.assertNotIn(row.row_id, {r.row_id for r in m.visible_rows()})
+        self.assertIn(row.row_id, {r.row_id for r in m.rows}, "метаданные не теряем")
 
         m.load()
-        self.assertNotIn(row.row_id, {r.row_id for r in m.rows})
+        self.assertNotIn(row.row_id, {r.row_id for r in m.visible_rows()})
 
     def test_stats(self) -> None:
         m = ModuleEditorModel(self.mod, EditorMode.ALL)

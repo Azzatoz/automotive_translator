@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-08-18T09:57:11Z",
+  "comment": "Строки для проверки на устройстве (пометка сделана вручную в GUI).",
+  "modules": {
+    "WT_IncallVehicleSetting_src": [
+      "strings.xml::string/str_assist_linked",
+      "strings.xml::string/str_save_stop_start",
+      "strings.xml::string/unbelted_reminder"
+    ],
+    "com.android.systemui_src": [
+      "strings.xml::string/car_ui_alert_dialog_default_button",
+      "strings.xml::string/car_ui_preference_switch_off",
+      "strings.xml::string/car_ui_preference_switch_on",
+      "strings.xml::string/control_center",
+      "strings.xml::string/dialog_sea_transportation_mode_tips_content",
+      "strings.xml::string/not_set",
+      "strings.xml::string/popup_content_text_dlp_off",
+      "strings.xml::string/popup_content_text_dlp_using",
+      "strings.xml::string/popup_content_text_used",
+      "strings.xml::string/popup_content_text_using",
+      "strings.xml::string/popup_content_text_wireless_charge_off",
+      "strings.xml::string/popup_dvr_item_status_unopen",
+      "strings.xml::string/qs_automatic_brightness",
+      "strings.xml::string/qs_center_fastenter",
+      "strings.xml::string/scene_alert_close",
+      "strings.xml::string/sea_transportation_mode",
+      "strings.xml::string/show_more",
+      "strings.xml::string/text_cellular",
+      "strings.xml::string/toast_content_hotspot_password_enter_standardize",
+      "strings.xml::string/v7_preference_off",
+      "strings.xml::string/wireless_charge_current_status_title"
+    ],
+    "com.autopai.car.dialer_src": [
+      "strings.xml::string/call_answer",
+      "strings.xml::string/call_hold_or_answer",
+      "strings.xml::string/close",
+      "strings.xml::string/press"
+    ],
+    "com.incall.apps.personalcenter_src": [
+      "strings.xml::string/dialog_nickname_set_empty_tip",
+      "strings.xml::string/dialog_nickname_set_not_match_rule_tip",
+      "strings.xml::string/dialog_tip_rke_big_title",
+      "strings.xml::string/fragment_app_link_go_bind",
+      "strings.xml::string/fragment_app_link_go_bind2",
+      "strings.xml::string/fragment_app_link_unbind",
+      "strings.xml::string/fragment_app_link_unbind2",
+      "strings.xml::string/fragment_app_toast_unbind_fail",
+      "strings.xml::string/fragment_app_toast_unbind_success",
+      "strings.xml::string/fragment_app_unbind_hint",
+      "strings.xml::string/fragment_app_unbind_sure"
+    ],
+    "com.tinnove.ats2d_src": [
+      "strings.xml::string/altitude",
+      "strings.xml::string/ats_avm_floating_view_lf",
+      "strings.xml::string/ats_avm_floating_view_rf"
+    ],
+    "com.tinnove.launcher_src": [
+      "strings.xml::string/agree",
+      "strings.xml::string/deleting_the_chargin",
+      "strings.xml::string/detail",
+      "strings.xml::string/exit",
+      "strings.xml::string/grant_permission",
+      "strings.xml::string/open",
+      "strings.xml::string/pause",
+      "strings.xml::string/please_select_",
+      "strings.xml::string/preset_avoidcongesti",
+      "strings.xml::string/preset_avoidtoll",
+      "strings.xml::string/preview_title_tv",
+      "strings.xml::string/s_hvac_driverdeforest",
+      "strings.xml::string/s_hvac_seatadjust",
+      "strings.xml::string/search_more_things_to_do",
+      "strings.xml::string/setting_about",
+      "strings.xml::string/simple",
+      "strings.xml::string/stops",
+      "strings.xml::string/submit",
+      "strings.xml::string/switch_launcher_car"
+    ],
+    "com.wt.vehiclecenter_src": [
+      "strings.xml::string/body",
+      "strings.xml::string/charge_speed_fast",
+      "strings.xml::string/drive_style_custom",
+      "strings.xml::string/drive_style_custom_hot_word",
+      "strings.xml::string/drive_style_dialog_row_one_fifth",
+      "strings.xml::string/drive_style_energy_slide_custom",
+      "strings.xml::string/flow_data_management_des",
+      "strings.xml::string/land_pilot",
+      "strings.xml::string/lane_support_over_speed_warning",
+      "strings.xml::string/light_welcome_mode_close",
+      "strings.xml::string/tts_common_open_fail",
+      "strings.xml::string/voice_skill_vehicle_control",
+      "strings.xml::string/wiper_sensitivity_level_four",
+      "strings.xml::string/wiper_sensitivity_level_three",
+      "strings.xml::string/wiper_sensitivity_level_two"
+    ]
+  }
+}

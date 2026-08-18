@@ -3,7 +3,16 @@ from __future__ import annotations
 from typing import Any
 
 from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QFont, QFontMetrics, QMouseEvent, QResizeEvent, QTextCharFormat, QTextCursor
+from PyQt6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QMouseEvent,
+    QPainter,
+    QResizeEvent,
+    QTextCharFormat,
+    QTextCursor,
+)
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -152,6 +161,64 @@ class StatCard(QFrame):
         self.setStyleSheet(theme.stat_card_stylesheet())
         self._title.setStyleSheet(theme.stat_title_style())
         self._apply_value_style(self._value.text())
+
+
+class SegmentedProgressBar(QWidget):
+    """Полоса прогресса с отдельным сегментом «проверить на живую».
+
+    QProgressBar рисует один заполненный кусок, а показать нужно две
+    величины на одной полосе: сколько переведено (зелёный) и сколько из
+    этого помечено к проверке на устройстве (фиолетовый). Фиолетовый —
+    часть зелёного, а не добавка к нему: помеченные строки переведены,
+    просто их ещё надо посмотреть вживую.
+    """
+
+    def __init__(self, parent: QWidget | None = None, *, theme: AppTheme = THEME) -> None:
+        super().__init__(parent)
+        self._theme = theme
+        self._total = 0
+        self._done = 0
+        self._review = 0
+        self.setFixedHeight(6)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_values(self, *, total: int, done: int, review: int = 0) -> None:
+        self._total = max(0, int(total))
+        self._done = max(0, min(int(done), self._total))
+        self._review = max(0, min(int(review), self._done))
+        self.setToolTip(
+            f"Переведено {self._done} из {self._total}"
+            + (f" · на проверку {self._review}" if self._review else "")
+        )
+        self.update()
+
+    def apply_theme(self, theme: AppTheme) -> None:
+        self._theme = theme
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 (Qt API)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        w, h = self.width(), self.height()
+        radius = h / 2
+
+        painter.setBrush(QColor(self._theme.bg_muted))
+        painter.drawRoundedRect(0, 0, w, h, radius, radius)
+        if self._total <= 0 or self._done <= 0:
+            return
+
+        done_w = int(w * self._done / self._total)
+        painter.setBrush(QColor(self._theme.text_success))
+        painter.drawRoundedRect(0, 0, done_w, h, radius, radius)
+
+        if self._review > 0:
+            # хвост зелёного сегмента: помеченные тоже переведены
+            review_w = max(2, int(w * self._review / self._total))
+            painter.setBrush(QColor(self._theme.text_review))
+            painter.drawRoundedRect(
+                max(0, done_w - review_w), 0, min(review_w, done_w), h, radius, radius
+            )
 
 
 class ModuleListRow(QWidget):
