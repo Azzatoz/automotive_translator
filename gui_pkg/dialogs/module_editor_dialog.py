@@ -13,6 +13,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -106,10 +107,21 @@ class ModuleEditorDialog(QDialog):
         self._header.setWordWrap(True)
         root.addWidget(self._header)
 
+        filter_row = QHBoxLayout()
         self._filter_edit = QLineEdit()
         self._filter_edit.setPlaceholderText("Фильтр по исходнику, переводу, имени ресурса…")
         self._filter_edit.textChanged.connect(self._on_filter_changed)
-        root.addWidget(self._filter_edit)
+        filter_row.addWidget(self._filter_edit, stretch=1)
+        # Без этого фильтра неоднозначные строки не найти: варианты видны
+        # только когда строка уже выбрана, а прокликивать все нельзя.
+        self._chk_ambiguous = QCheckBox("Только неоднозначные")
+        self._chk_ambiguous.setToolTip(
+            "Строки, у которых исходник помечен неоднозначным: перевод зависит "
+            "от места, и выбрать вариант должен человек."
+        )
+        self._chk_ambiguous.toggled.connect(self._on_filter_changed)
+        filter_row.addWidget(self._chk_ambiguous)
+        root.addLayout(filter_row)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
@@ -189,13 +201,16 @@ class ModuleEditorDialog(QDialog):
         )
         self._btn_keep_original.clicked.connect(self._keep_original)
         tools.addWidget(self._btn_keep_original)
-        self._btn_ambiguous = QPushButton("Неоднозначный")
+        self._btn_ambiguous = QPushButton("В неоднозначные")
         self._btn_ambiguous.setCheckable(True)
         self._btn_ambiguous.setToolTip(
-            "У исходника нет одного верного перевода — нужный зависит от места "
-            "(«About» → «О системе» / «О приложении»).\n"
-            "Помеченные строки fill не подставляет автоматически, а расхождение "
-            "со словарём по ним не считается ошибкой."
+            "Добавить исходник в список неоднозначных: у него нет одного верного "
+            "перевода, нужный зависит от места («About» → «О системе» / "
+            "«О приложении»).\n"
+            "Помеченные строки fill не подставляет автоматически, расхождение со "
+            "словарём по ним не считается ошибкой, а найти их можно галочкой "
+            "«Только неоднозначные» над списком.\n"
+            "Повторное нажатие убирает из списка."
         )
         self._btn_ambiguous.clicked.connect(self._toggle_ambiguous)
         tools.addWidget(self._btn_ambiguous)
@@ -375,7 +390,10 @@ class ModuleEditorDialog(QDialog):
             self._rebuild_table()
 
     def _refresh(self, *, select_row_id: str | None = None) -> None:
-        self._visible = self._model.filtered(self._filter_edit.text())
+        self._visible = self._model.filtered(
+            self._filter_edit.text(),
+            only_ambiguous=self._chk_ambiguous.isChecked(),
+        )
         if select_row_id:
             for i, row in enumerate(self._visible):
                 if row.row_id == select_row_id:
@@ -629,6 +647,8 @@ class ModuleEditorDialog(QDialog):
                 if is_ambiguous(t):
                     unmark_ambiguous(t)
         self._reload_variants_for(row)
+        if self._chk_ambiguous.isChecked():
+            self._rebuild_table(select_row_id=row.row_id)
 
     def _reload_variants_for(self, row: PlaceholderRow) -> None:
         from ambiguous_sources import is_ambiguous, variants_for
@@ -752,7 +772,10 @@ class ModuleEditorDialog(QDialog):
             (i for i, r in enumerate(self._visible) if r.row_id == row_id), None
         )
         self._model.resolve(row_id)
-        self._visible = self._model.filtered(self._filter_edit.text())
+        self._visible = self._model.filtered(
+            self._filter_edit.text(),
+            only_ambiguous=self._chk_ambiguous.isChecked(),
+        )
         if self._visible and pos is not None:
             nxt = self._visible[min(pos, len(self._visible) - 1)]
             self._current_id = nxt.row_id

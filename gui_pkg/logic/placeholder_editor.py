@@ -280,11 +280,7 @@ def prefill_placeholders_from_library(
             row.variants,
             values_en_first=values_en_first,
         )
-        hints: list[str] = []
-        for v in row.variants:
-            if is_ambiguous(v.text):
-                hints.extend(variants_for(v.text))
-        row.ambiguous_variants = sorted(set(hints))
+        row.ambiguous_variants = ambiguous_variants_for_row(row)
         if ru:
             row.library_ru = ru
             if (
@@ -333,6 +329,39 @@ def placeholder_dialog_stats(
         "staged": staged,
         "manual": manual,
     }
+
+
+def ambiguous_variants_for_row(row: PlaceholderRow) -> list[str]:
+    """Известные переводы, если исходник строки помечен неоднозначным.
+
+    Смотрим все варианты исходника (values / values-en / values-zh): пометка
+    может стоять на любом из них, а канонический выбирается по треку модуля.
+    """
+    hints: list[str] = []
+    for v in row.variants or []:
+        if is_ambiguous(v.text):
+            hints.extend(variants_for(v.text))
+    if not row.variants and is_ambiguous(row.source):
+        hints.extend(variants_for(row.source))
+    return sorted(set(hints))
+
+
+def module_ambiguous_count(module_path: Path) -> int:
+    """Сколько строк модуля упирается в неоднозначный исходник."""
+    rows, _, _ = _iter_module_translatable_rows(module_path, placeholders_only=False)
+    return sum(1 for r in rows if ambiguous_variants_for_row(r))
+
+
+def module_stats_with_ambiguous(module_path: Path) -> tuple[int, int, int, int]:
+    """(всего, переведено, заглушек, неоднозначных) за один проход по XML."""
+    rows, total, translated = _iter_module_translatable_rows(
+        module_path, placeholders_only=False
+    )
+    placeholders = sum(
+        1 for r in rows if is_untranslated_ru(r.ru, r.source, track=r.track)
+    )
+    ambiguous = sum(1 for r in rows if ambiguous_variants_for_row(r))
+    return total, translated, placeholders, ambiguous
 
 
 def module_translation_stats(module_path: Path) -> tuple[int, int, int]:

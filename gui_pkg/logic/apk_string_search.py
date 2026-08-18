@@ -35,6 +35,9 @@ class ApkRuSearchHit:
     xml_file: str
     ru: str
     row_id: str
+    # Исходник помечен неоднозначным: единственно верного перевода нет,
+    # выбирать вариант должен человек. См. library/ambiguous_sources.py
+    ambiguous: bool = False
 
 
 def hit_composite_key(hit: ApkRuSearchHit) -> str:
@@ -226,15 +229,25 @@ def search_module_values_ru(
     case_sensitive: bool = False,
     exact: bool = False,
     match_all: bool = False,
+    only_ambiguous: bool = False,
 ) -> list[ApkRuSearchHit]:
     """match_all — вернуть все строки, не фильтруя по запросу.
 
     Нужен вызывающему, который сам отбирает строки (например по пометкам
     «проверить на живую»): пустой запрос там значит «все», а не «ничего».
+
+    only_ambiguous — оставить строки, у которых исходник помечен
+    неоднозначным. Иначе такие строки не найти: их не видно, пока не
+    ткнёшь в каждую по очереди.
     """
+    from ambiguous_sources import is_ambiguous
+
     q = (query or "").strip()
-    if not q and not match_all:
+    if not q and not match_all and not only_ambiguous:
         return []
+
+    def ambiguous_of(*texts: str) -> bool:
+        return any(is_ambiguous(t) for t in texts if t)
 
     def match(*texts: str) -> bool:
         if match_all:
@@ -266,6 +279,9 @@ def search_module_values_ru(
                 # Ищем и по значению (оригинал/en/zh/ru), и по имени ресурса —
                 # "back_collision" или "string/back_collision_warning_sound"
                 # находят строку, даже если запрос не совпал ни с одним текстом.
+                amb = ambiguous_of(*texts)
+                if only_ambiguous and not amb:
+                    continue
                 if not match(*texts, resource_id):
                     continue
                 hits.append(
@@ -277,6 +293,7 @@ def search_module_values_ru(
                         xml_file=xml_name,
                         ru=_full_text(ru_el),
                         row_id=f"{xml_name}::string/{name}",
+                        ambiguous=amb,
                     )
                 )
             elif tag == "plurals":
@@ -293,6 +310,9 @@ def search_module_values_ru(
                         _full_text(_item_by_quantity(els[loc], qty))
                         for loc in _SEARCH_LOCALES
                     ]
+                    amb = ambiguous_of(*texts)
+                    if only_ambiguous and not amb:
+                        continue
                     if not match(*texts, resource_id):
                         continue
                     hits.append(
@@ -304,6 +324,7 @@ def search_module_values_ru(
                             xml_file=xml_name,
                             ru=_full_text(_item_by_quantity(ru_el, qty)),
                             row_id=f"{xml_name}::plurals/{name}#q={qty}",
+                            ambiguous=amb,
                         )
                     )
             elif tag == "string-array":
@@ -321,6 +342,9 @@ def search_module_values_ru(
                         _full_text(_array_item(els[loc], i))
                         for loc in _SEARCH_LOCALES
                     ]
+                    amb = ambiguous_of(*texts)
+                    if only_ambiguous and not amb:
+                        continue
                     if not match(*texts, resource_id):
                         continue
                     hits.append(
@@ -332,6 +356,7 @@ def search_module_values_ru(
                             xml_file=xml_name,
                             ru=_full_text(_array_item(ru_el, i)),
                             row_id=f"{xml_name}::array/{name}#[{i}]",
+                            ambiguous=amb,
                         )
                     )
     return hits

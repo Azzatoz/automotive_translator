@@ -147,8 +147,15 @@ class ModuleEditorModel:
         return {r.row_id: r for r in self.rows}
 
     # ── фильтр ──────────────────────────────────────────────────────────
-    def filtered(self, needle: str) -> list[PlaceholderRow]:
+    def filtered(
+        self,
+        needle: str,
+        *,
+        only_ambiguous: bool = False,
+    ) -> list[PlaceholderRow]:
         rows = self.visible_rows()
+        if only_ambiguous:
+            rows = [r for r in rows if r.ambiguous_variants]
         q = (needle or "").strip().casefold()
         if not q:
             return rows
@@ -167,6 +174,10 @@ class ModuleEditorModel:
             if q in hay.casefold():
                 out.append(r)
         return out
+
+    def ambiguous_count(self) -> int:
+        """Сколько загруженных строк упирается в неоднозначный исходник."""
+        return sum(1 for r in self.visible_rows() if r.ambiguous_variants)
 
     # ── черновики ───────────────────────────────────────────────────────
     def draft_for(self, row: PlaceholderRow | str) -> str:

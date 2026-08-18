@@ -25758,7 +25758,7 @@
     "Rock": "Камень",
     "Rock and roll": "Камень",
     "Roll down rear seats windows to twenty percent": "Приоткрыть окна сзади до десяти процентов",
-    "Rollback": "Откат",
+    "Rollback": "Отменить ход",
     "Rollback Warning": "Предупреждение о понижении версии",
     "Rollback fail": "Связ. откат не удался",
     "Rollback failed": "Откат не удался",
@@ -33060,7 +33060,7 @@
     "Understood. Proceed to enable": "Понятно, включить",
     "Undetected": "Не обнаружено",
     "Undo": "Отменить",
-    "Undo move": "Ход назад",
+    "Undo move": "Отменить ход",
     "Uneditable in camp mode, please try again after exiting": "В режиме кемпинга редактирование недоступно. Выйдите из режима и повторите попытку",
     "Uneditable in nap mode, please try again after exiting": "В режиме отдыха редактирование недоступно. Выйдите из режима и повторите попытку",
     "Unexpected Error": "Неожиданная ошибка",
@@ -38481,7 +38481,7 @@
     "；-)": "；-)",
     "🐝 Debug Panel": "🐝 Отладка"
   },
-  "updated_at": "2026-08-18T14:00:06Z",
+  "updated_at": "2026-08-18T14:07:29Z",
   "meta": {
     "updated_at": "2026-08-14T13:15:50Z",
     "source_root": "/media/devv/10949c9f-ce94-43f9-9784-be7b8cc34bc92/Changan/EADO/to translate",
@@ -38506,6 +38506,6 @@
     "resolutions_file": "/media/devv/10949c9f-ce94-43f9-9784-be7b8cc34bc92/tools Linux/data/resolutions/translation_library_ru_en_resolutions.json",
     "string_map_size": 28854,
     "sorted_at": "2026-08-06T07:35:04Z",
-    "note": "значения подтянуты из values-ru проекта EADO Plus (A05)"
+    "note": "悔棋 = отмена хода в игре, не программный откат"
   }
 }

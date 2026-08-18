@@ -67,11 +67,15 @@ class OverviewPanel(QScrollArea):
         self._card_translated = StatCard("Переведено", tone="success", theme=self._theme)
         self._card_placeholders = StatCard("Заглушек", tone="warning", theme=self._theme)
         self._card_conflicts = StatCard("Конфликтов", tone="danger", theme=self._theme)
+        # Неоднозначные — не ошибка, а работа для человека: показываем
+        # отдельно от заглушек, нейтральным тоном.
+        self._card_ambiguous = StatCard("Неоднозначных", theme=self._theme)
         self._stats_cards = [
             self._card_total,
             self._card_translated,
             self._card_placeholders,
             self._card_conflicts,
+            self._card_ambiguous,
         ]
         layout.addLayout(self._stats_grid)
 
@@ -149,11 +153,17 @@ class OverviewPanel(QScrollArea):
             apk_note = f" · {agg['apk_only']} APK не распаковано"
         review_all = review_count_all()
         review_note = f" · ✦ на проверку {review_all}" if review_all else ""
+        amb_note = ""
+        if agg.get("ambiguous", 0):
+            amb_note = (
+                f" · неоднозначных {agg['ambiguous']}"
+                f" в {agg.get('with_ambiguous', 0)} модулях"
+            )
         self._project_summary.setText(
             f"<b>Проект:</b> {agg['src_modules']} распаковано{apk_note}"
             f" · переведено {translated}/{total} ({pct}%) · "
             f"заглушек {agg['placeholders']} · конфликтов в словаре {agg['conflicts']} · "
-            f"готовых модулей {agg['ready_modules']}{drift_note}{review_note}"
+            f"готовых модулей {agg['ready_modules']}{drift_note}{amb_note}{review_note}"
         )
 
     def show_module(self, info: ModuleInfo) -> None:
@@ -163,6 +173,7 @@ class OverviewPanel(QScrollArea):
             self._card_translated.set_value("—")
             self._card_placeholders.set_value("—")
             self._card_conflicts.set_value("—")
+            self._card_ambiguous.set_value("—")
             self._overview_progress.set_values(total=0, done=0)
             self._overview_pct.setText("APK")
             return
@@ -171,12 +182,14 @@ class OverviewPanel(QScrollArea):
         translated = stats.get("translated", 0)
         placeholders = stats.get("placeholders", 0)
         conflicts = stats.get("conflicts", 0)
+        ambiguous = stats.get("ambiguous", 0)
         review = review_count_for_module(info.name)
         self._module_title.setText(f"{info.display}  ({info.name})")
         self._card_total.set_value(str(total))
         self._card_translated.set_value(str(translated))
         self._card_placeholders.set_value(str(placeholders))
         self._card_conflicts.set_value(str(conflicts))
+        self._card_ambiguous.set_value(str(ambiguous))
         pct = int(round(100 * translated / total)) if total else 0
         self._overview_progress.set_values(total=total, done=translated, review=review)
         self._overview_pct.setText(f"{pct}%" + (f" · ✦{review}" if review else ""))

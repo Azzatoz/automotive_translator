@@ -131,6 +131,7 @@ class _SearchWorker(QThread):
         exact: bool,
         unicode_only: bool = False,
         include_sources: bool = False,
+        only_ambiguous: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -141,6 +142,7 @@ class _SearchWorker(QThread):
         self._exact = exact
         self._unicode_only = unicode_only
         self._include_sources = include_sources
+        self._only_ambiguous = only_ambiguous
 
     def run(self) -> None:
         # Обходим модули сами (а не батч-функцией движка) — иначе поиск идёт
@@ -181,6 +183,9 @@ class _SearchWorker(QThread):
                 query=self._query,
                 case_sensitive=self._case_sensitive,
                 exact=self._exact,
+                # пустой запрос + галочка = «показать все неоднозначные»
+                match_all=self._only_ambiguous and not self._query,
+                only_ambiguous=self._only_ambiguous,
             )
         if self._area == AREA_REVIEW:
             marked = marked_review_rows(info.name)
@@ -194,6 +199,7 @@ class _SearchWorker(QThread):
                 case_sensitive=self._case_sensitive,
                 exact=self._exact,
                 match_all=not self._query,
+                only_ambiguous=self._only_ambiguous,
             )
             return [h for h in hits if h.row_id in marked]
         if self._area == AREA_CJK:
@@ -320,6 +326,13 @@ class SearchDialog(SessionScopeMixin, QDialog):
         opts_row.addWidget(self._chk_exact)
         self._chk_unicode_only = QCheckBox("Только unicode (без фильтра хардкода)")
         opts_row.addWidget(self._chk_unicode_only)
+        self._chk_only_ambiguous = QCheckBox("Только неоднозначные")
+        self._chk_only_ambiguous.setToolTip(
+            "Строки, у которых исходник помечен неоднозначным: перевод зависит "
+            "от места, вариант выбирает человек.\n"
+            "Работает и с пустым запросом — покажет все такие строки."
+        )
+        opts_row.addWidget(self._chk_only_ambiguous)
         self._chk_include_sources = QCheckBox("Включая исходники (values, values-zh)")
         self._chk_include_sources.setToolTip(
             "В res/values и values-zh китайский — это оригинал, а не недоработка.\n"
@@ -448,6 +461,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
         self._replace_row.setVisible(area == AREA_VALUES_RU)
         self._chk_unicode_only.setVisible(area == AREA_SMALI)
         self._chk_include_sources.setVisible(area == AREA_CJK)
+        self._chk_only_ambiguous.setVisible(area in (AREA_VALUES_RU, AREA_REVIEW))
         self._btn_report.setVisible(area == AREA_SMALI)
         self._btn_copy.setVisible(area not in (AREA_VALUES_RU, AREA_REVIEW))
         self._btn_open.setText(
@@ -553,8 +567,13 @@ class SearchDialog(SessionScopeMixin, QDialog):
     def _run_search(self) -> None:
         area = self.current_area()
         query = self._find_text()
-        # для smali пустой запрос — валиден: показать весь хардкод
-        if not query and area not in (AREA_SMALI, AREA_CJK, AREA_REVIEW):
+        # для smali пустой запрос — валиден: показать весь хардкод;
+        # с галочкой «Только неоднозначные» — тоже: она сама отбирает строки
+        allow_empty = area in (AREA_SMALI, AREA_CJK, AREA_REVIEW) or (
+            self._chk_only_ambiguous.isChecked()
+            and area in (AREA_VALUES_RU, AREA_REVIEW)
+        )
+        if not query and not allow_empty:
             QMessageBox.information(self, "Поиск", "Введите текст для поиска.")
             return
         mods = self._effective_modules()
@@ -580,6 +599,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
             exact=self._chk_exact.isChecked(),
             unicode_only=self._chk_unicode_only.isChecked(),
             include_sources=self._chk_include_sources.isChecked(),
+            only_ambiguous=self._chk_only_ambiguous.isChecked(),
             parent=self,
         )
         self._worker.progress.connect(self._on_progress)

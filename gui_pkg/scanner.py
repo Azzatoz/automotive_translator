@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from gui_pkg.config import REPO_ROOT, TRACKS
 from gui_pkg.logic.module_align import count_module_dict_mismatches
-from gui_pkg.logic.placeholder_editor import module_translation_stats
+from gui_pkg.logic.placeholder_editor import module_stats_with_ambiguous
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
 from apk_toolchain import find_signed_apk_for_module, read_package_name  # noqa: E402
@@ -49,6 +49,7 @@ def apk_only_stats() -> dict[str, Any]:
         "placeholders": 0,
         "conflicts": 0,
         "dict_mismatches": 0,
+        "ambiguous": 0,
         "status": "apk_only",
     }
 
@@ -273,7 +274,7 @@ def scan_module(
             "needs_rebuild": needs_rebuild,
         }
 
-    total, translated, placeholders = module_translation_stats(module_path)
+    total, translated, placeholders, ambiguous = module_stats_with_ambiguous(module_path)
     dict_mismatches = count_module_dict_mismatches(module_path)
     status = resolve_module_status(
         total=total,
@@ -289,12 +290,18 @@ def scan_module(
         "placeholders": placeholders,
         "conflicts": conflicts,
         "dict_mismatches": dict_mismatches,
+        "ambiguous": ambiguous,
         "status": status,
     }
 
 
 def badge_text(stats: dict[str, Any]) -> str:
     text = _badge_text_base(stats)
+    # Неоднозначные — не проблема модуля, а работа, которую может сделать
+    # только человек: показываем рядом со статусом, не подменяя его.
+    n = int(stats.get("ambiguous", 0))
+    if n and stats.get("status") != "apk_only":
+        text += f" · {n} неоднозн."
     if stats.get("needs_rebuild"):
         text += " · пересобрать"
     return text
@@ -334,9 +341,10 @@ def _badge_text_base(stats: dict[str, Any]) -> str:
 
 def aggregate_project_stats(modules: dict[str, ModuleInfo]) -> dict[str, int]:
     """Суммарная статистика по всем модулям проекта."""
-    total = translated = placeholders = conflicts = dict_mismatches = 0
+    total = translated = placeholders = conflicts = dict_mismatches = ambiguous = 0
     module_count = len(modules)
     src_modules = apk_only = with_placeholders = with_conflicts = ready = ready_drift = 0
+    with_ambiguous = 0
     for info in modules.values():
         if info.kind == "apk":
             apk_only += 1
@@ -348,6 +356,10 @@ def aggregate_project_stats(modules: dict[str, ModuleInfo]) -> dict[str, int]:
         placeholders += int(stats.get("placeholders", 0))
         conflicts += int(stats.get("conflicts", 0))
         dict_mismatches += int(stats.get("dict_mismatches", 0))
+        n_amb = int(stats.get("ambiguous", 0))
+        ambiguous += n_amb
+        if n_amb:
+            with_ambiguous += 1
         status = stats.get("status", "unprocessed")
         if status == "placeholders":
             with_placeholders += 1
@@ -367,6 +379,8 @@ def aggregate_project_stats(modules: dict[str, ModuleInfo]) -> dict[str, int]:
         "placeholders": placeholders,
         "conflicts": conflicts,
         "dict_mismatches": dict_mismatches,
+        "ambiguous": ambiguous,
+        "with_ambiguous": with_ambiguous,
         "with_placeholders": with_placeholders,
         "with_conflicts": with_conflicts,
         "ready_modules": ready,
