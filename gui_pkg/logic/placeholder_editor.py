@@ -12,7 +12,11 @@ from typing import Literal
 from gui_pkg.config import DICT_EN, DICT_ZH, REPO_ROOT, TRANSLATABLE_XML
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
-from ambiguous_sources import is_ambiguous, variants_for  # noqa: E402
+from ambiguous_sources import (  # noqa: E402
+    collapse_case_variants,
+    is_ambiguous,
+    variants_for,
+)
 from keep_as_is import remember_keep_as_is  # noqa: E402
 from library_persist import load_track_map, save_track_map  # noqa: E402
 from source_resolve import (  # noqa: E402
@@ -382,7 +386,7 @@ def collect_known_translations(project_root: Path, sources: Iterable[str]) -> li
                 # подсказка должна быть подписью, а не фразой
                 if text and "^" not in text and len(text.split()) < 4:
                     found.add(text)
-    return sorted(found)
+    return collapse_case_variants(found)
 
 
 def module_ambiguous_count(module_path: Path) -> int:

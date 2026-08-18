@@ -77,6 +77,42 @@ class TestStore(unittest.TestCase):
         self.assertEqual(amb.load_ambiguous(self.path, refresh=True), {})
 
 
+class TestCaseCollapsing(unittest.TestCase):
+    """Разнобой в регистре — не выбор для человека, а мусор в подсказках."""
+
+    def setUp(self) -> None:
+        self.path = Path(tempfile.mkdtemp()) / "ambiguous_sources.json"
+
+    def test_lowercase_duplicate_dropped(self) -> None:
+        self.assertEqual(amb.collapse_case_variants(["Удалить", "удалить"]), ["Удалить"])
+
+    def test_capitalised_wins_over_all_caps(self) -> None:
+        self.assertEqual(amb.collapse_case_variants(["ДАЛЕЕ", "далее", "Далее"]), ["Далее"])
+
+    def test_all_caps_still_better_than_lowercase(self) -> None:
+        self.assertEqual(amb.collapse_case_variants(["ДАЛЕЕ", "далее"]), ["ДАЛЕЕ"])
+
+    def test_different_words_are_kept(self) -> None:
+        self.assertEqual(
+            amb.collapse_case_variants(["Выкл", "Закрыть"]), ["Выкл", "Закрыть"]
+        )
+
+    def test_intentional_lowercase_survives_alone(self) -> None:
+        # строчная намеренная: строка продолжает фразу «Сортировать по …»
+        self.assertEqual(
+            amb.collapse_case_variants(["названию (от А до Я)"]),
+            ["названию (от А до Я)"],
+        )
+
+    def test_blank_values_ignored(self) -> None:
+        self.assertEqual(amb.collapse_case_variants(["", "  ", "Да"]), ["Да"])
+
+    def test_collapsing_applies_on_mark(self) -> None:
+        amb.mark_ambiguous("Delete", ["удалить"], path=self.path)
+        amb.mark_ambiguous("Delete", ["Удалить"], path=self.path)
+        self.assertEqual(amb.variants_for("Delete", self.path), ["Удалить"])
+
+
 def _row(*, ru: str, library_ru: str, ambiguous: list[str]) -> PlaceholderRow:
     return PlaceholderRow(
         row_id="strings.xml::string/about",

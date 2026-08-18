@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 from library_persist import atomic_write_text
@@ -62,8 +63,10 @@ def load_ambiguous(path: Path | None = None, *, refresh: bool = False) -> dict[s
                         note = str(entry.get("note") or "")
                     else:  # допускаем короткую запись: исходник -> [варианты]
                         variants, note = entry, ""
-                    vs = [str(v).strip() for v in (variants or []) if str(v).strip()]
-                    data[key] = {"variants": sorted(set(vs)), "note": note}
+                    data[key] = {
+                        "variants": collapse_case_variants(variants or []),
+                        "note": note,
+                    }
         except (OSError, ValueError):
             data = {}
     if path is None:
@@ -89,6 +92,35 @@ def any_variant_matches(text: str | None, ru: str | None, path: Path | None = No
     """Стоит ли в APK один из известных вариантов — тогда это не расхождение."""
     ru_s = (ru or "").strip()
     return bool(ru_s) and ru_s in variants_for(text, path)
+
+
+def _case_rank(text: str) -> int:
+    """Чем выше, тем уместнее написание для подписи кнопки."""
+    if not text:
+        return 0
+    if text.isupper():
+        return 2  # «ДАЛЕЕ» — кричит, но заглавная всё же лучше строчной
+    if text[:1].isupper():
+        return 3  # «Далее» — обычная подпись
+    return 1  # «далее»
+
+
+def collapse_case_variants(values: Iterable[str]) -> list[str]:
+    """Варианты, отличающиеся только регистром, — это один вариант.
+
+    «Удалить» и «удалить» человеку выбирать не из чего, это разнобой, а не
+    два смысла. Оставляем написание с заглавной.
+    """
+    best: dict[str, str] = {}
+    for raw in values:
+        v = (raw or "").strip()
+        if not v:
+            continue
+        key = v.casefold()
+        current = best.get(key)
+        if current is None or _case_rank(v) > _case_rank(current):
+            best[key] = v
+    return sorted(best.values())
 
 
 def _write(data: dict[str, dict], target: Path) -> None:
@@ -119,7 +151,9 @@ def mark_ambiguous(
         return False
     data = load_ambiguous(path, refresh=True)
     entry = data.get(key) or {"variants": [], "note": ""}
-    merged = sorted(set(entry["variants"]) | {str(v).strip() for v in variants if str(v).strip()})
+    merged = collapse_case_variants(
+        list(entry["variants"]) + [str(v) for v in variants]
+    )
     new_note = note or entry["note"]
     if key in data and merged == entry["variants"] and new_note == entry["note"]:
         return False

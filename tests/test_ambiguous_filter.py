@@ -213,6 +213,27 @@ class TestCollectKnownTranslations(_AmbiguousFixture):
             "Свернуть это окно совсем", collect_known_translations(self.tmp, ["Close"])
         )
 
+    def test_case_duplicates_collapse(self) -> None:
+        mod = self.tmp / "third_src"
+        (mod / "res" / "values").mkdir(parents=True)
+        (mod / "res" / "values-ru").mkdir(parents=True)
+        (mod / "res" / "values" / "strings.xml").write_text(
+            '<resources><string name="a">Delete</string></resources>', encoding="utf-8"
+        )
+        (mod / "res" / "values-ru" / "strings.xml").write_text(
+            '<resources><string name="a">удалить</string></resources>', encoding="utf-8"
+        )
+        other = self.tmp / "fourth_src"
+        (other / "res" / "values").mkdir(parents=True)
+        (other / "res" / "values-ru").mkdir(parents=True)
+        (other / "res" / "values" / "strings.xml").write_text(
+            '<resources><string name="a">Delete</string></resources>', encoding="utf-8"
+        )
+        (other / "res" / "values-ru" / "strings.xml").write_text(
+            '<resources><string name="a">Удалить</string></resources>', encoding="utf-8"
+        )
+        self.assertEqual(collect_known_translations(self.tmp, ["Delete"]), ["Удалить"])
+
     def test_unknown_source_gives_nothing(self) -> None:
         self.assertEqual(collect_known_translations(self.tmp, ["Nope"]), [])
 
