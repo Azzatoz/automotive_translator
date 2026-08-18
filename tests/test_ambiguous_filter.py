@@ -21,7 +21,10 @@ sys.path.insert(0, str(ROOT))
 import ambiguous_sources as amb  # noqa: E402
 from gui_pkg.logic.apk_string_search import search_module_values_ru  # noqa: E402
 from gui_pkg.logic.module_editor import EditorMode, ModuleEditorModel  # noqa: E402
-from gui_pkg.logic.placeholder_editor import module_stats_with_ambiguous  # noqa: E402
+from gui_pkg.logic.placeholder_editor import (  # noqa: E402
+    collect_known_translations,
+    module_stats_with_ambiguous,
+)
 from gui_pkg.scanner import aggregate_project_stats, badge_text  # noqa: E402
 
 _VALUES = """<?xml version="1.0" encoding="utf-8"?>
@@ -155,6 +158,66 @@ class TestStats(_AmbiguousFixture):
         agg = aggregate_project_stats(modules)
         self.assertEqual(agg["ambiguous"], 2)
         self.assertEqual(agg["with_ambiguous"], 1)
+
+
+class TestDriftModeShowsAmbiguous(_AmbiguousFixture):
+    """Неоднозначные исключены из расхождений, но разбирают их в том же окне.
+
+    Без этого галочка «Только неоднозначные» в режиме расхождений всегда
+    давала пустой список, а само окно отказывалось открываться на модуле,
+    где расхождений нет.
+    """
+
+    def test_ambiguous_rows_present_without_any_drift(self) -> None:
+        import gui_pkg.logic.module_editor as me
+
+        original = me.collect_module_dict_mismatches
+        me.collect_module_dict_mismatches = lambda _path: []
+        try:
+            model = ModuleEditorModel(module_path=self.module, mode=EditorMode.DRIFT)
+            model.load()
+        finally:
+            me.collect_module_dict_mismatches = original
+        self.assertEqual({r.name for r in model.rows}, {"about", "close"})
+        self.assertEqual(len(model.filtered("", only_ambiguous=True)), 2)
+
+
+class TestCollectKnownTranslations(_AmbiguousFixture):
+    """При пометке варианты берутся из соседних модулей, а не из одной строки."""
+
+    def _second_module(self) -> None:
+        mod = self.tmp / "other_src"
+        (mod / "res" / "values").mkdir(parents=True)
+        (mod / "res" / "values-ru").mkdir(parents=True)
+        (mod / "res" / "values" / "strings.xml").write_text(
+            '<resources><string name="a">Close</string>'
+            '<string name="b">Close</string></resources>',
+            encoding="utf-8",
+        )
+        (mod / "res" / "values-ru" / "strings.xml").write_text(
+            '<resources><string name="a">Закрыть</string>'
+            '<string name="b">Свернуть это окно совсем</string></resources>',
+            encoding="utf-8",
+        )
+
+    def test_collects_from_all_modules(self) -> None:
+        self._second_module()
+        self.assertEqual(
+            collect_known_translations(self.tmp, ["Close"]), ["Выкл", "Закрыть"]
+        )
+
+    def test_skips_phrases_too_long_for_a_label(self) -> None:
+        """Подсказка — подпись кнопки; фраза от четырёх слов ею быть не может."""
+        self._second_module()
+        self.assertNotIn(
+            "Свернуть это окно совсем", collect_known_translations(self.tmp, ["Close"])
+        )
+
+    def test_unknown_source_gives_nothing(self) -> None:
+        self.assertEqual(collect_known_translations(self.tmp, ["Nope"]), [])
+
+    def test_empty_input_gives_nothing(self) -> None:
+        self.assertEqual(collect_known_translations(self.tmp, []), [])
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -344,6 +345,44 @@ def ambiguous_variants_for_row(row: PlaceholderRow) -> list[str]:
     if not row.variants and is_ambiguous(row.source):
         hints.extend(variants_for(row.source))
     return sorted(set(hints))
+
+
+def collect_known_translations(project_root: Path, sources: Iterable[str]) -> list[str]:
+    """Все переводы этих исходников, уже встречающиеся в проекте.
+
+    Нужно при пометке строки неоднозначной: список из одного текущего значения
+    бесполезен, выбирать не из чего. Реальные варианты лежат в соседних
+    модулях — оттуда их и берём.
+    """
+    wanted = {s.strip() for s in sources if (s or "").strip()}
+    if not wanted or not project_root.is_dir():
+        return []
+    found: set[str] = set()
+    for module in sorted(project_root.iterdir()):
+        if not module.is_dir() or not (module / "res" / "values-ru").is_dir():
+            continue
+        for xml_name in TRANSLATABLE_XML:
+            try:
+                locales = load_locale_roots(module, xml_name)
+            except Exception:  # битый модуль не должен ломать сбор
+                continue
+            ru_map = elements_by_key(locales["ru"])
+            if not ru_map:
+                continue
+            src_maps = [
+                elements_by_key(locales[loc]) for loc in ("def", "en", "zh_cn", "zh")
+            ]
+            for key, ru_el in ru_map.items():
+                if not any(
+                    (m.get(key) is not None and (m[key].text or "").strip() in wanted)
+                    for m in src_maps
+                ):
+                    continue
+                text = (ru_el.text or "").strip()
+                # подсказка должна быть подписью, а не фразой
+                if text and "^" not in text and len(text.split()) < 4:
+                    found.add(text)
+    return sorted(found)
 
 
 def module_ambiguous_count(module_path: Path) -> int:

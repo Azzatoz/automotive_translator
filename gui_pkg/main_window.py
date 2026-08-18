@@ -55,6 +55,7 @@ from gui_pkg.logic.review_marks import review_count_for_module
 from gui_pkg.logic import (
     LayoutHardcode,
     collect_module_dict_mismatches,
+    module_ambiguous_count,
     updates_for_sources,
     apply_placeholder_translations,
 )
@@ -1240,7 +1241,12 @@ class MainWindow(QMainWindow):
         return info.path / "res" / "values"
 
     def _open_module_align_dialog(self, info: ModuleInfo) -> None:
-        if not collect_module_dict_mismatches(info.path):
+        # Неоднозначные строки в расхождения не попадают (верного значения у
+        # них нет), но разбирать их тоже здесь — окно должно открыться и
+        # ради них одних.
+        has_drift = bool(collect_module_dict_mismatches(info.path))
+        has_ambiguous = module_ambiguous_count(info.path) > 0
+        if not has_drift and not has_ambiguous:
             QMessageBox.information(
                 self,
                 "Подстановка из словаря",

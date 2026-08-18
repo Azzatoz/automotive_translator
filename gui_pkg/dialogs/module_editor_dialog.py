@@ -120,6 +120,7 @@ class ModuleEditorDialog(QDialog):
             "от места, и выбрать вариант должен человек."
         )
         self._chk_ambiguous.toggled.connect(self._on_filter_changed)
+        self._chk_ambiguous.setEnabled(False)
         filter_row.addWidget(self._chk_ambiguous)
         root.addLayout(filter_row)
 
@@ -390,6 +391,7 @@ class ModuleEditorDialog(QDialog):
             self._rebuild_table()
 
     def _refresh(self, *, select_row_id: str | None = None) -> None:
+        self._sync_ambiguous_checkbox()
         self._visible = self._model.filtered(
             self._filter_edit.text(),
             only_ambiguous=self._chk_ambiguous.isChecked(),
@@ -585,6 +587,14 @@ class ModuleEditorDialog(QDialog):
         self._update_header()
         self._update_buttons()
 
+    def _sync_ambiguous_checkbox(self) -> None:
+        """Счёт рядом с галочкой: иначе пустой список читается как поломка."""
+        n = self._model.ambiguous_count()
+        self._chk_ambiguous.setText(
+            f"Только неоднозначные ({n})" if n else "Только неоднозначные"
+        )
+        self._chk_ambiguous.setEnabled(bool(n) or self._chk_ambiguous.isChecked())
+
     def _update_buttons(self) -> None:
         row = self._current_row()
         has_row = row is not None
@@ -631,6 +641,8 @@ class ModuleEditorDialog(QDialog):
         """Пометить исходник как неоднозначный или снять пометку."""
         from ambiguous_sources import is_ambiguous, mark_ambiguous, unmark_ambiguous
 
+        from gui_pkg.logic import collect_known_translations
+
         row = self._current_row()
         if row is None:
             return
@@ -640,8 +652,12 @@ class ModuleEditorDialog(QDialog):
             return
         if self._btn_ambiguous.isChecked():
             current = (self._ru_edit.toPlainText() or row.ru or "").strip()
+            # Список из одного текущего значения бесполезен — выбирать не из
+            # чего. Настоящие варианты уже лежат в соседних модулях проекта.
+            known = collect_known_translations(self._module.path.parent, texts)
+            variants = sorted({v for v in ([current] + known) if v})
             for t in texts:
-                mark_ambiguous(t, [current] if current else [], note="отмечено в редакторе")
+                mark_ambiguous(t, variants, note="отмечено в редакторе")
         else:
             for t in texts:
                 if is_ambiguous(t):

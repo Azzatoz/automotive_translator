@@ -25,6 +25,7 @@ from gui_pkg.logic.review_marks import (
     toggle_review_mark,
 )
 from gui_pkg.logic.placeholder_editor import (
+    ambiguous_variants_for_row,
     PlaceholderRow,
     apply_placeholder_translations,
     collect_all_module_rows,
@@ -96,6 +97,18 @@ class ModuleEditorModel:
         if self.mode is EditorMode.DRIFT:
             # dict_ru уже лежит в row.library_ru — отдельный тип не нужен
             self.rows = [m.row for m in collect_module_dict_mismatches(self.module_path)]
+            # Неоднозначные из расхождений исключены намеренно: единственно
+            # верного значения у них нет, и ругаться на отличие от словаря
+            # незачем. Но разобрать их всё равно нужно человеку, а другого
+            # экрана для этого нет — добавляем сюда, чтобы фильтр «Только
+            # неоднозначные» не показывал пустой список.
+            seen = {r.row_id for r in self.rows}
+            for row in collect_all_module_rows(self.module_path):
+                if row.row_id in seen:
+                    continue
+                if ambiguous_variants_for_row(row):
+                    row.ambiguous_variants = ambiguous_variants_for_row(row)
+                    self.rows.append(row)
         else:
             if self.mode is EditorMode.PLACEHOLDERS:
                 self.rows = collect_module_placeholders(self.module_path)
