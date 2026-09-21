@@ -318,10 +318,19 @@ class ModuleEditorDialog(QDialog):
             )
             self.reject()
             return
-        if self._initial_filter:
-            self._filter_edit.blockSignals(True)
-            self._filter_edit.setText(self._initial_filter)
-            self._filter_edit.blockSignals(False)
+        # Всегда синхронизируем поле с self._initial_filter, включая пустую
+        # строку — иначе при переоткрытии того же окна (load_module, второй
+        # клик по хиту поиска) в поле остаётся фильтр от предыдущего показа,
+        # и нужная строка выглядит «не найденной», хотя она есть.
+        self._filter_edit.blockSignals(True)
+        self._filter_edit.setText(self._initial_filter)
+        self._filter_edit.blockSignals(False)
+        # Целевую строку из фокуса (клик по хиту поиска) не должен прятать
+        # оставшийся включённым с прошлого раза фильтр «только неоднозначные».
+        if self._focus_row_id and self._chk_ambiguous.isChecked():
+            self._chk_ambiguous.blockSignals(True)
+            self._chk_ambiguous.setChecked(False)
+            self._chk_ambiguous.blockSignals(False)
         self._refresh(select_row_id=self._focus_row_id)
         self._focus_row_id = None
 
