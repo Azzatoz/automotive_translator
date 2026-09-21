@@ -100,8 +100,6 @@ def _iter_module_translatable_rows(
     for xml_name in TRANSLATABLE_XML:
         locales = load_locale_roots(module_path, xml_name)
         def_root = locales["def"]
-        if def_root is None:
-            continue
 
         # Ключевые слова по source (values/), а не по values-ru: строка, которую
         # не успели даже добавить в values-ru (не то что перевести), раньше не
@@ -113,7 +111,11 @@ def _iter_module_translatable_rows(
         zh_map = elements_by_key(locales["zh"])
 
         seen_keys: set[tuple[str, str]] = set()
-        for child in def_root:
+        if def_root is None and not ru_map:
+            # ни values/<xml_name>, ни values-ru/<xml_name> — файла для этого
+            # модуля просто нет, обе стороны ниже дадут пустой обход.
+            continue
+        for child in (def_root if def_root is not None else []):
             name = child.attrib.get("name")
             if not name:
                 continue
