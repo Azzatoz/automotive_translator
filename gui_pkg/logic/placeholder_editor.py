@@ -32,6 +32,7 @@ from source_resolve import (  # noqa: E402
     lookup_library_ru_for_apply,
     module_values_en_coverage,
     apply_ru_to_track_maps,
+    skip_for_translation_library,
     write_resources_xml,
 )
 
@@ -79,6 +80,18 @@ def _array_get_text(el: ET.Element, index: int) -> str:
 def _plural_get_text(el: ET.Element, quantity: str) -> str:
     it = find_item_quantity(el, quantity)
     return (it.text if it is not None else "") or ""
+
+
+def _fallback_source(raw_text: str) -> str | None:
+    """collect_source_variants вернул [] не потому что текста нет/он
+    технический, а потому что classify_track_for_text не смог отнести его ни
+    к en, ни к zh (например values/ уже на русском). Строку всё равно нужно
+    показать в редакторе — иначе она «находится» поиском, но не существует
+    для редактора. None — значит строку правда нечего показывать."""
+    text = (raw_text or "").strip()
+    if not text or skip_for_translation_library(text):
+        return None
+    return text
 
 
 def _write_resources_xml(path: Path, root: ET.Element) -> None:
@@ -132,12 +145,16 @@ def _iter_module_translatable_rows(
                     get_text=lambda e: e.text or "",
                 )
                 if not variants:
-                    continue
+                    src = _fallback_source(child.text or "")
+                    if src is None:
+                        continue
+                    track = "zh"
+                else:
+                    canon = canonical_variant(variants, values_en_first=values_en_first)
+                    src = canon.text if canon else ""
+                    track = canon.track if canon else "zh"
                 total += 1
                 ru_text = (ru_el.text or "") if ru_el is not None else ""
-                canon = canonical_variant(variants, values_en_first=values_en_first)
-                src = canon.text if canon else ""
-                track = canon.track if canon else "zh"
                 if not is_untranslated_ru(ru_text, src, track=track):
                     translated += 1
                     if placeholders_only:
@@ -173,13 +190,17 @@ def _iter_module_translatable_rows(
                         get_text=get_text,
                     )
                     if not variants:
-                        continue
+                        src = _fallback_source(get_text(child))
+                        if src is None:
+                            continue
+                        track = "zh"
+                    else:
+                        canon = canonical_variant(variants, values_en_first=values_en_first)
+                        src = canon.text if canon else ""
+                        track = canon.track if canon else "zh"
                     total += 1
                     ru_item = find_item_quantity(ru_el, q) if ru_el is not None else None
                     ru_text = (ru_item.text or "") if ru_item is not None else ""
-                    canon = canonical_variant(variants, values_en_first=values_en_first)
-                    src = canon.text if canon else ""
-                    track = canon.track if canon else "zh"
                     if not is_untranslated_ru(ru_text, src, track=track):
                         translated += 1
                         if placeholders_only:
@@ -215,12 +236,16 @@ def _iter_module_translatable_rows(
                         get_text=get_text,
                     )
                     if not variants:
-                        continue
+                        src = _fallback_source(get_text(child))
+                        if src is None:
+                            continue
+                        track = "zh"
+                    else:
+                        canon = canonical_variant(variants, values_en_first=values_en_first)
+                        src = canon.text if canon else ""
+                        track = canon.track if canon else "zh"
                     total += 1
                     ru_text = ru_items[idx].text or "" if idx < len(ru_items) else ""
-                    canon = canonical_variant(variants, values_en_first=values_en_first)
-                    src = canon.text if canon else ""
-                    track = canon.track if canon else "zh"
                     if not is_untranslated_ru(ru_text, src, track=track):
                         translated += 1
                         if placeholders_only:
