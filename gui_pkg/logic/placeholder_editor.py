@@ -112,11 +112,13 @@ def _iter_module_translatable_rows(
         zh_cn_map = elements_by_key(locales["zh_cn"])
         zh_map = elements_by_key(locales["zh"])
 
+        seen_keys: set[tuple[str, str]] = set()
         for child in def_root:
             name = child.attrib.get("name")
             if not name:
                 continue
             key = (child.tag, name)
+            seen_keys.add(key)
             ru_el = ru_map.get(key)
 
             if child.tag == "string":
@@ -235,6 +237,37 @@ def _iter_module_translatable_rows(
                             variants=variants,
                         )
                     )
+
+        # Строки, которых нет в values/ (def), но которые есть в values-ru —
+        # например добавили перевод напрямую, не заведя исходник. Поиск по
+        # модулю их находит (ищет по объединению всех локалей), а раньше этот
+        # обход — только по def_root — их пропускал: строка «не существовала»
+        # для редактора, хотя реально лежала в values-ru. Плюрали/массивы сюда
+        # не включаем — без def-элемента негде взять структуру (quantity/index).
+        for key, ru_el in sorted(ru_map.items()):
+            if key in seen_keys or key[0] != "string":
+                continue
+            _tag, name = key
+            ru_text = ru_el.text or ""
+            total += 1
+            if not is_untranslated_ru(ru_text, None):
+                translated += 1
+                if placeholders_only:
+                    continue
+            rows.append(
+                PlaceholderRow(
+                    row_id=f"{xml_name}::string/{name}",
+                    xml_file=xml_name,
+                    resource_id=f"string/{name}",
+                    tag="string",
+                    name=name,
+                    sub_key=None,
+                    source="",
+                    track="zh",
+                    ru=ru_text,
+                    variants=[],
+                )
+            )
 
     rows.sort(key=lambda r: (r.xml_file, r.resource_id))
     return rows, total, translated
