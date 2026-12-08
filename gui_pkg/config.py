@@ -22,10 +22,10 @@ from paths import (  # noqa: E402
     RESOLUTIONS_ZH,
     SCRIPTS_DIR,
 )
+from resources import TRANSLATABLE_XML  # noqa: E402
 
 SETTINGS_ORG = "AutomotiveTranslator"
 SETTINGS_APP = "GUI"
-TRANSLATABLE_XML = ("strings.xml", "plurals.xml", "arrays.xml")
 
 MAX_RECENT_ROOTS = 10
 RECENT_ROOTS_KEY = "recent_roots"

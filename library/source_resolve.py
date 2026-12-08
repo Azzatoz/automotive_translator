@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import copy
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -19,8 +18,8 @@ PLACEHOLDER_RU = " "
 VALUES_EN_MIN_COVERAGE = 0.30
 
 from keep_as_is import is_never_translate
+from resources import TRANSLATABLE_XML, parse_xml
 
-TRANSLATABLE_XML = ("strings.xml", "plurals.xml", "arrays.xml")
 _NAMED_RESOURCE_TAGS = frozenset({"string", "plurals", "string-array"})
 
 _FQCN_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$", re.I)
@@ -526,56 +525,6 @@ def looks_technical(text: str) -> bool:
     return False
 
 
-def elements_by_key(root: ET.Element | None) -> dict[tuple[str, str], ET.Element]:
-    if root is None:
-        return {}
-    out: dict[tuple[str, str], ET.Element] = {}
-    for el in root:
-        name = el.attrib.get("name")
-        if name:
-            out[(el.tag, name)] = el
-    return out
-
-
-# Коды вроде disabled / drm-only / MODE_1 / 720x480/142 — не подписи.
-_CODE_ITEM_RE = re.compile(r"(?:[a-z0-9_.\-][A-Za-z0-9_.,;:/|+\-]*|[A-Z0-9_]{2,})?")
-
-
-def is_code_array(el: ET.Element) -> bool:
-    """string-array с внутренними значениями (entryValues): программа сравнивает
-    настройку с ними, поэтому копии в values-ru быть не должно."""
-    return (
-        el.tag == "string-array"
-        and re.search(r"(?i)(values?|keys?)$", el.get("name", "")) is not None
-        and all(
-            len(i) == 0 and _CODE_ITEM_RE.fullmatch((i.text or "").strip())
-            for i in el.findall("item")
-        )
-    )
-
-
-def complete_array(ru_root: ET.Element, def_root: ET.Element | None, name: str) -> None:
-    """Перед правкой одного пункта: массив в values-ru должен быть полной длины,
-    недостающие пункты берём из values (пустые ломают списки в приложении)."""
-    src = elements_by_key(def_root).get(("string-array", name))
-    if src is None:
-        return
-    ru = elements_by_key(ru_root).get(("string-array", name))
-    if ru is None:
-        ru = ET.SubElement(ru_root, "string-array", {"name": name})
-    for item in src.findall("item")[len(ru.findall("item")) :]:
-        ru.append(copy.deepcopy(item))
-
-
-def find_item_quantity(plurals_el: ET.Element | None, quantity: str) -> ET.Element | None:
-    if plurals_el is None:
-        return None
-    for it in plurals_el.findall("item"):
-        if it.attrib.get("quantity") == quantity:
-            return it
-    return None
-
-
 def resolve_source_en(
     en_el: ET.Element | None,
     def_el: ET.Element | None,
@@ -697,71 +646,6 @@ def module_values_en_coverage(
         named_in_values=n_def,
         named_in_values_en=n_en,
     )
-
-
-def parse_xml(path: Path) -> ET.Element | None:
-    if not path.is_file():
-        return None
-    try:
-        return ET.parse(path).getroot()
-    except ET.ParseError:
-        return None
-
-
-def assert_resources_xml_readable(path: Path) -> ET.Element:
-    """Прочитать values-*.xml или поднять ValueError с причиной."""
-    if not path.is_file():
-        raise ValueError(f"файл не найден: {path}")
-    try:
-        return ET.parse(path).getroot()
-    except ET.ParseError as e:
-        raise ValueError(f"values XML не парсится после записи: {path}: {e}") from e
-
-
-def write_resources_xml(
-    path: Path,
-    root: ET.Element,
-    *,
-    validate: bool = True,
-) -> None:
-    """Атомарная запись <resources>; при validate — перечитать файл после replace."""
-    import os
-
-    import tempfile
-
-    ET.indent(root, space="    ")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # уникальный tmp: одинаковое имя «<файл>.xml.tmp» у двух писателей
-    # (два окна программы / GUI + CLI) давало обрезанный файл
-    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
-    tmp = Path(tmp_name)
-    with os.fdopen(fd, "wb") as f:
-        f.write(b'<?xml version="1.0" encoding="utf-8"?>\n')
-        ET.ElementTree(root).write(f, encoding="utf-8", xml_declaration=False)
-        f.flush()
-        try:
-            os.fsync(f.fileno())
-        except OSError:
-            pass
-    tmp.replace(path)
-    try:
-        with open(path, "rb") as f:
-            os.fsync(f.fileno())
-    except OSError:
-        pass
-    if validate:
-        assert_resources_xml_readable(path)
-
-
-def load_locale_roots(module_dir: Path, xml_name: str) -> dict[str, ET.Element | None]:
-    res = module_dir / "res"
-    return {
-        "def": parse_xml(res / "values" / xml_name),
-        "en": parse_xml(res / "values-en" / xml_name),
-        "zh_cn": parse_xml(res / "values-zh-rCN" / xml_name),
-        "zh": parse_xml(res / "values-zh" / xml_name),
-        "ru": parse_xml(res / "values-ru" / xml_name),
-    }
 
 
 def library_path_for_track(tools_root: Path, track: Track) -> Path:

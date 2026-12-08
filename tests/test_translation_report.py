@@ -14,11 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "library"))
 sys.path.insert(0, str(ROOT))
 
-from source_resolve import (  # noqa: E402
-    PLACEHOLDER_RU,
-    is_apk_ru_done,
-    write_resources_xml,
-)
+from source_resolve import PLACEHOLDER_RU, is_apk_ru_done  # noqa: E402
+from resources import assert_resources_xml_readable, write_resources_xml  # noqa: E402
 
 
 class TestApkRuDone(unittest.TestCase):
@@ -74,7 +71,6 @@ class TestWriteResourcesXml(unittest.TestCase):
             self.assertEqual(parsed.find("string").text, "Привет <мир> & ко")
 
     def test_validate_rejects_corrupt_file(self) -> None:
-        from source_resolve import assert_resources_xml_readable
 
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "strings.xml"

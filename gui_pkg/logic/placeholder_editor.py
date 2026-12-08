@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import sys
-import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from gui_pkg.config import DICT_EN, DICT_ZH, REPO_ROOT, TRANSLATABLE_XML
+from gui_pkg.config import DICT_EN, DICT_ZH, REPO_ROOT
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
 from ambiguous_sources import (  # noqa: E402
@@ -23,20 +22,25 @@ from source_resolve import (  # noqa: E402
     SourceVariant,
     canonical_variant,
     collect_source_variants,
-    complete_array,
-    parse_xml,
-    elements_by_key,
-    is_code_array,
-    find_item_quantity,
     is_apk_ru_done,
     is_placeholder_ru,
     is_usable_library_ru,
-    load_locale_roots,
     lookup_library_ru_for_apply,
     module_values_en_coverage,
     apply_ru_to_track_maps,
     skip_for_translation_library,
-    write_resources_xml,
+)
+from resources import (  # noqa: E402
+    TEXT_TAGS,
+    TRANSLATABLE_XML,
+    elements_by_key,
+    is_code_array,
+    load_locale_roots,
+    resource_id,
+    make_row_id,
+    sub_keys,
+    text_of,
+    update_ru_file,
 )
 
 Track = Literal["en", "zh"]
@@ -73,18 +77,6 @@ class PlaceholderRow:
     ambiguous_variants: list[str] = field(default_factory=list)
 
 
-def _array_get_text(el: ET.Element, index: int) -> str:
-    items = el.findall("item")
-    if index < len(items):
-        return items[index].text or ""
-    return ""
-
-
-def _plural_get_text(el: ET.Element, quantity: str) -> str:
-    it = find_item_quantity(el, quantity)
-    return (it.text if it is not None else "") or ""
-
-
 def _fallback_source(raw_text: str) -> str | None:
     """collect_source_variants вернул [] не потому что текста нет/он
     технический, а потому что classify_track_for_text не смог отнести его ни
@@ -95,10 +87,6 @@ def _fallback_source(raw_text: str) -> str | None:
     if not text or skip_for_translation_library(text):
         return None
     return text
-
-
-def _write_resources_xml(path: Path, root: ET.Element) -> None:
-    write_resources_xml(path, root, validate=True)
 
 
 def _iter_module_translatable_rows(
@@ -135,20 +123,24 @@ def _iter_module_translatable_rows(
             name = child.attrib.get("name")
             if not name:
                 continue
-            key = (child.tag, name)
+            tag = child.tag
+            key = (tag, name)
             seen_keys.add(key)
+            if tag not in TEXT_TAGS or is_code_array(child):
+                continue
             ru_el = ru_map.get(key)
 
-            if child.tag == "string":
+            for sub in sub_keys(tag, child):
+                get_text = lambda e, s=sub: text_of(e, tag, s)
                 variants = collect_source_variants(
                     def_el=child,
                     en_el=en_map.get(key),
                     zh_cn_el=zh_cn_map.get(key),
                     zh_el=zh_map.get(key),
-                    get_text=lambda e: e.text or "",
+                    get_text=get_text,
                 )
                 if not variants:
-                    src = _fallback_source(child.text or "")
+                    src = _fallback_source(get_text(child))
                     if src is None:
                         continue
                     track = "zh"
@@ -157,119 +149,25 @@ def _iter_module_translatable_rows(
                     src = canon.text if canon else ""
                     track = canon.track if canon else "zh"
                 total += 1
-                ru_text = (ru_el.text or "") if ru_el is not None else ""
+                ru_text = text_of(ru_el, tag, sub)
                 if not is_untranslated_ru(ru_text, src, track=track):
                     translated += 1
                     if placeholders_only:
                         continue
                 rows.append(
                     PlaceholderRow(
-                        row_id=f"{xml_name}::string/{name}",
+                        row_id=make_row_id(xml_name, tag, name, sub),
                         xml_file=xml_name,
-                        resource_id=f"string/{name}",
-                        tag="string",
+                        resource_id=resource_id(tag, name, sub),
+                        tag=tag,
                         name=name,
-                        sub_key=None,
+                        sub_key=sub,
                         source=src,
                         track=track,
                         ru=ru_text,
                         variants=variants,
                     )
                 )
-                continue
-
-            elif child.tag == "plurals":
-                en_pl = en_map.get(key)
-                zh_cn_pl = zh_cn_map.get(key)
-                zh_pl = zh_map.get(key)
-                for item in child.findall("item"):
-                    q = item.attrib.get("quantity", "")
-                    get_text = lambda e, qty=q: _plural_get_text(e, qty)
-                    variants = collect_source_variants(
-                        def_el=child,
-                        en_el=en_pl,
-                        zh_cn_el=zh_cn_pl,
-                        zh_el=zh_pl,
-                        get_text=get_text,
-                    )
-                    if not variants:
-                        src = _fallback_source(get_text(child))
-                        if src is None:
-                            continue
-                        track = "zh"
-                    else:
-                        canon = canonical_variant(variants, values_en_first=values_en_first)
-                        src = canon.text if canon else ""
-                        track = canon.track if canon else "zh"
-                    total += 1
-                    ru_item = find_item_quantity(ru_el, q) if ru_el is not None else None
-                    ru_text = (ru_item.text or "") if ru_item is not None else ""
-                    if not is_untranslated_ru(ru_text, src, track=track):
-                        translated += 1
-                        if placeholders_only:
-                            continue
-                    rows.append(
-                        PlaceholderRow(
-                            row_id=f"{xml_name}::plurals/{name}#q={q}",
-                            xml_file=xml_name,
-                            resource_id=f"plurals/{name} ({q})",
-                            tag="plurals",
-                            name=name,
-                            sub_key=q,
-                            source=src,
-                            track=track,
-                            ru=ru_text,
-                            variants=variants,
-                        )
-                    )
-                    continue
-
-            elif is_code_array(child):
-                continue
-
-            elif child.tag == "string-array":
-                en_arr = en_map.get(key)
-                zh_cn_arr = zh_cn_map.get(key)
-                zh_arr = zh_map.get(key)
-                ru_items = ru_el.findall("item") if ru_el is not None else []
-                for idx, item in enumerate(child.findall("item")):
-                    get_text = lambda e, i=idx: _array_get_text(e, i)
-                    variants = collect_source_variants(
-                        def_el=child,
-                        en_el=en_arr,
-                        zh_cn_el=zh_cn_arr,
-                        zh_el=zh_arr,
-                        get_text=get_text,
-                    )
-                    if not variants:
-                        src = _fallback_source(get_text(child))
-                        if src is None:
-                            continue
-                        track = "zh"
-                    else:
-                        canon = canonical_variant(variants, values_en_first=values_en_first)
-                        src = canon.text if canon else ""
-                        track = canon.track if canon else "zh"
-                    total += 1
-                    ru_text = ru_items[idx].text or "" if idx < len(ru_items) else ""
-                    if not is_untranslated_ru(ru_text, src, track=track):
-                        translated += 1
-                        if placeholders_only:
-                            continue
-                    rows.append(
-                        PlaceholderRow(
-                            row_id=f"{xml_name}::array/{name}#[{idx}]",
-                            xml_file=xml_name,
-                            resource_id=f"array/{name} [{idx}]",
-                            tag="string-array",
-                            name=name,
-                            sub_key=str(idx),
-                            source=src,
-                            track=track,
-                            ru=ru_text,
-                            variants=variants,
-                        )
-                    )
 
         # Строки, которых нет в values/ (def), но которые есть в values-ru —
         # например добавили перевод напрямую, не заведя исходник. Поиск по
@@ -479,55 +377,6 @@ def module_translation_stats(module_path: Path) -> tuple[int, int, int]:
     return total, translated, len(rows)
 
 
-def _apply_row_to_xml(root: ET.Element, row: PlaceholderRow, ru_text: str) -> bool:
-    for child in root:
-        if child.attrib.get("name") != row.name or child.tag != row.tag:
-            continue
-        if row.tag == "string":
-            child.text = ru_text
-            return True
-        if row.tag == "plurals" and row.sub_key:
-            it = find_item_quantity(child, row.sub_key)
-            if it is not None:
-                it.text = ru_text
-                return True
-            new_item = ET.SubElement(child, "item", {"quantity": row.sub_key})
-            new_item.text = ru_text
-            return True
-        if row.tag == "string-array" and row.sub_key is not None:
-            items = child.findall("item")
-            idx = int(row.sub_key)
-            if idx < len(items):
-                items[idx].text = ru_text
-                return True
-            # строка есть в источнике на этой позиции, но values-ru короче —
-            # добьём пустыми элементами до нужного индекса
-            for _ in range(idx - len(items)):
-                ET.SubElement(child, "item").text = ""
-            ET.SubElement(child, "item").text = ru_text
-            return True
-
-    # элемента для этого ключа в values-ru ещё нет вообще (строка была в
-    # values/, но её никогда не копировали в ru) — создаём с нуля
-    if row.tag == "string":
-        new_el = ET.SubElement(root, "string", {"name": row.name})
-        new_el.text = ru_text
-        return True
-    if row.tag == "plurals" and row.sub_key:
-        new_pl = ET.SubElement(root, "plurals", {"name": row.name})
-        new_item = ET.SubElement(new_pl, "item", {"quantity": row.sub_key})
-        new_item.text = ru_text
-        return True
-    if row.tag == "string-array" and row.sub_key is not None:
-        new_arr = ET.SubElement(root, "string-array", {"name": row.name})
-        idx = int(row.sub_key)
-        for _ in range(idx):
-            ET.SubElement(new_arr, "item").text = ""
-        ET.SubElement(new_arr, "item").text = ru_text
-        return True
-    return False
-
-
 def apply_placeholder_translations(
     module_path: Path,
     rows: list[PlaceholderRow],
@@ -575,29 +424,16 @@ def apply_placeholder_translations(
         by_xml.setdefault(row.xml_file, []).append((row, ru_raw))
 
     applied: set[str] = set()
-    xml_count = 0
     for xml_name, pairs in by_xml.items():
-        ru_path = module_path / "res" / "values-ru" / xml_name
-        if ru_path.is_file():
-            try:
-                root = ET.parse(ru_path).getroot()
-            except ET.ParseError:
-                continue
-        else:
-            # values-ru/<xml_name> ещё не существует — строка была только в
-            # values/, файл создаём с нуля, а не пропускаем правку молча
-            root = ET.Element("resources")
-        changed = False
-        def_root = parse_xml(module_path / "res" / "values" / xml_name)
-        for row, ru_text in pairs:
-            if row.tag == "string-array":
-                complete_array(root, def_root, row.name)
-            if _apply_row_to_xml(root, row, ru_text):
-                xml_count += 1
-                applied.add(row.row_id)
-                changed = True
-        if changed:
-            _write_resources_xml(ru_path, root)
+        # create: строка была только в values/ — ресурс и файл заводим с нуля,
+        # а не пропускаем правку молча
+        applied |= update_ru_file(
+            module_path,
+            xml_name,
+            [(r.row_id, r.tag, r.name, r.sub_key, text) for r, text in pairs],
+            create=True,
+        )
+    xml_count = len(applied)
 
     if manual and not restore and applied:
         # Человек сам записал исходник как перевод — это решение «оставить как

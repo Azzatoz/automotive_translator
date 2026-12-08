@@ -101,6 +101,7 @@ gui_pkg/
 | Файл                                           | Функция                                                                                    |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `paths.py`                                     | **Канонические пути:** словари, pending, resolutions, reports, `vendor/apktools`           |
+| `resources.py`                                 | Вся работа с `res/values*/*.xml`: чтение, обход строк, ключи, запись |
 | `source_resolve.py`                            | Locale-папки, поиск в словарях, заглушки; `apply_ru_to_track_maps` — единая запись в JSON |
 | `apk_toolchain.py`                             | Распаковка apktool, сборка, zipalign, apksigner, adb push (без `/usr/local/bin`)          |
 | `library_persist.py`                           | Загрузка/сохранение JSON-словарей, `save_track_map`, сортировка ключей, pending            |

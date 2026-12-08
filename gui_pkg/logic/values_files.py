@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gui_pkg.config import REPO_ROOT
+from resources import parse_xml, write_resources_xml
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
-from source_resolve import parse_xml, write_resources_xml  # noqa: E402
 
 
 @dataclass(frozen=True)

@@ -12,12 +12,8 @@ sys.path.insert(0, str(ROOT / "library"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import fill_values_ru_from_library as fill  # noqa: E402
-from source_resolve import (  # noqa: E402
-    SourceVariant,
-    complete_array,
-    ensure_ru_from_track_maps,
-    is_code_array,
-)
+from source_resolve import SourceVariant, ensure_ru_from_track_maps  # noqa: E402
+from resources import complete_array, is_code_array  # noqa: E402
 
 
 def _arr(name: str, *items: str) -> ET.Element:

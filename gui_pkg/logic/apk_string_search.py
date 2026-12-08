@@ -7,19 +7,21 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
+from resources import (
+    TRANSLATABLE_XML,
+    elements_by_key,
+    load_locale_roots,
+    parse_row_id,
+    resource_id,
+    make_row_id,
+    sub_keys,
+    unit,
+    update_ru_file,
+)
 
-from gui_pkg.config import TRANSLATABLE_XML
 
 if TYPE_CHECKING:  # только аннотация — иначе цикл scanner → logic → сюда → scanner
     from gui_pkg.scanner import ModuleInfo
-from source_resolve import (
-    complete_array,
-    parse_xml,
-    elements_by_key,
-    find_item_quantity,
-    load_locale_roots,
-    write_resources_xml,
-)
 
 # Локали, по которым ищем: оригинал (values), английский, zh и сам перевод ru.
 _SEARCH_LOCALES = ("def", "en", "zh_cn", "zh", "ru")
@@ -72,67 +74,6 @@ def replace_substring(
     return re.sub(re.escape(find), lambda _m: repl, src, flags=re.IGNORECASE)
 
 
-def parse_row_id(row_id: str) -> tuple[str, str, str, str | None]:
-    """
-    Parse search row_id → (xml_file, tag, name, sub_key).
-    Formats:
-      strings.xml::string/name
-      strings.xml::plurals/name#q=one
-      arrays.xml::array/name#[0]
-    """
-    if "::" not in row_id:
-        raise ValueError(f"bad row_id: {row_id!r}")
-    xml_file, rest = row_id.split("::", 1)
-    if rest.startswith("string/"):
-        return xml_file, "string", rest[len("string/") :], None
-    if rest.startswith("plurals/"):
-        body, sep, qty = rest.partition("#q=")
-        if not sep:
-            raise ValueError(f"bad plurals row_id: {row_id!r}")
-        return xml_file, "plurals", body[len("plurals/") :], qty
-    if rest.startswith("array/"):
-        body, sep, idx_part = rest.partition("#[")
-        if not sep:
-            raise ValueError(f"bad array row_id: {row_id!r}")
-        return xml_file, "string-array", body[len("array/") :], idx_part.rstrip("]")
-    raise ValueError(f"bad row_id: {row_id!r}")
-
-
-def _apply_text_to_xml(
-    root: ET.Element,
-    *,
-    tag: str,
-    name: str,
-    sub_key: str | None,
-    ru_text: str,
-) -> bool:
-    for child in root:
-        if child.attrib.get("name") != name or child.tag != tag:
-            continue
-        if tag == "string":
-            child.text = ru_text
-            return True
-        if tag == "plurals" and sub_key is not None:
-            it = find_item_quantity(child, sub_key)
-            if it is not None:
-                it.text = ru_text
-                return True
-            new_item = ET.SubElement(child, "item", {"quantity": sub_key})
-            new_item.text = ru_text
-            return True
-        if tag == "string-array" and sub_key is not None:
-            items = child.findall("item")
-            idx = int(sub_key)
-            if idx < len(items):
-                items[idx].text = ru_text
-                return True
-            for _ in range(idx - len(items)):
-                ET.SubElement(child, "item").text = ""
-            ET.SubElement(child, "item").text = ru_text
-            return True
-    return False
-
-
 def apply_hit_ru_updates(
     hits: list[ApkRuSearchHit],
     updates: dict[str, str],
@@ -163,25 +104,8 @@ def apply_hit_ru_updates(
 
     applied: set[str] = set()
     for (module_path, xml_name), pairs in groups.items():
-        ru_path = module_path / "res" / "values-ru" / xml_name
-        if not ru_path.is_file():
-            continue
-        try:
-            root = ET.parse(ru_path).getroot()
-        except ET.ParseError:
-            continue
-        changed = False
-        def_root = parse_xml(module_path / "res" / "values" / xml_name)
-        for key, tag, name, sub_key, ru_text in pairs:
-            if tag == "string-array":
-                complete_array(root, def_root, name)
-            if _apply_text_to_xml(
-                root, tag=tag, name=name, sub_key=sub_key, ru_text=ru_text
-            ):
-                applied.add(key)
-                changed = True
-        if changed:
-            write_resources_xml(ru_path, root, validate=True)
+        # замена правит только то, что уже есть в values-ru
+        applied |= update_ru_file(module_path, xml_name, pairs, create=False)
 
     return frozenset(applied)
 
@@ -210,19 +134,6 @@ def _full_text(el: ET.Element | None) -> str:
     if el is None:
         return ""
     return "".join(el.itertext())
-
-
-def _item_by_quantity(el: ET.Element | None, qty: str) -> ET.Element | None:
-    if el is None:
-        return None
-    return find_item_quantity(el, qty)
-
-
-def _array_item(el: ET.Element | None, idx: int) -> ET.Element | None:
-    if el is None:
-        return None
-    items = el.findall("item")
-    return items[idx] if 0 <= idx < len(items) else None
 
 
 def search_module_values_ru(
@@ -276,94 +187,29 @@ def search_module_values_ru(
 
         for (tag, name) in keys:
             els = {loc: idx[loc].get((tag, name)) for loc in _SEARCH_LOCALES}
-            ru_el = els["ru"]
-
-            if tag == "string":
-                resource_id = f"string/{name}"
-                texts = [_full_text(els[loc]) for loc in _SEARCH_LOCALES]
-                # Ищем и по значению (оригинал/en/zh/ru), и по имени ресурса —
-                # "back_collision" или "string/back_collision_warning_sound"
-                # находят строку, даже если запрос не совпал ни с одним текстом.
+            for sub in sub_keys(tag, *els.values()):
+                rid = resource_id(tag, name, sub)
+                texts = [_full_text(unit(els[loc], tag, sub)) for loc in _SEARCH_LOCALES]
                 amb = ambiguous_of(*texts)
                 if only_ambiguous and not amb:
                     continue
-                if not match(*texts, resource_id):
+                # Ищем и по значению (оригинал/en/zh/ru), и по имени ресурса —
+                # "back_collision" или "string/back_collision_warning_sound"
+                # находят строку, даже если запрос не совпал ни с одним текстом.
+                if not match(*texts, rid):
                     continue
                 hits.append(
                     ApkRuSearchHit(
                         module_name=module_name,
                         module_display=module_display,
                         module_path=module_path,
-                        resource_id=resource_id,
+                        resource_id=rid,
                         xml_file=xml_name,
-                        ru=_full_text(ru_el),
-                        row_id=f"{xml_name}::string/{name}",
+                        ru=_full_text(unit(els["ru"], tag, sub)),
+                        row_id=make_row_id(xml_name, tag, name, sub),
                         ambiguous=amb,
                     )
                 )
-            elif tag == "plurals":
-                quantities: dict[str, None] = {}
-                for loc in _SEARCH_LOCALES:
-                    el = els[loc]
-                    if el is None:
-                        continue
-                    for item in el.findall("item"):
-                        quantities.setdefault(item.attrib.get("quantity", ""), None)
-                for qty in quantities:
-                    resource_id = f"plurals/{name} ({qty})"
-                    texts = [
-                        _full_text(_item_by_quantity(els[loc], qty))
-                        for loc in _SEARCH_LOCALES
-                    ]
-                    amb = ambiguous_of(*texts)
-                    if only_ambiguous and not amb:
-                        continue
-                    if not match(*texts, resource_id):
-                        continue
-                    hits.append(
-                        ApkRuSearchHit(
-                            module_name=module_name,
-                            module_display=module_display,
-                            module_path=module_path,
-                            resource_id=resource_id,
-                            xml_file=xml_name,
-                            ru=_full_text(_item_by_quantity(ru_el, qty)),
-                            row_id=f"{xml_name}::plurals/{name}#q={qty}",
-                            ambiguous=amb,
-                        )
-                    )
-            elif tag == "string-array":
-                count = max(
-                    (
-                        len(els[loc].findall("item"))
-                        for loc in _SEARCH_LOCALES
-                        if els[loc] is not None
-                    ),
-                    default=0,
-                )
-                for i in range(count):
-                    resource_id = f"array/{name} [{i}]"
-                    texts = [
-                        _full_text(_array_item(els[loc], i))
-                        for loc in _SEARCH_LOCALES
-                    ]
-                    amb = ambiguous_of(*texts)
-                    if only_ambiguous and not amb:
-                        continue
-                    if not match(*texts, resource_id):
-                        continue
-                    hits.append(
-                        ApkRuSearchHit(
-                            module_name=module_name,
-                            module_display=module_display,
-                            module_path=module_path,
-                            resource_id=resource_id,
-                            xml_file=xml_name,
-                            ru=_full_text(_array_item(ru_el, i)),
-                            row_id=f"{xml_name}::array/{name}#[{i}]",
-                            ambiguous=amb,
-                        )
-                    )
     return hits
 
 

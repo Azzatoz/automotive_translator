@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 from gui_pkg.config import REPO_ROOT, TRACKS
+from resources import parse_xml
 from gui_pkg.logic.module_align import count_module_dict_mismatches
 from gui_pkg.logic.placeholder_editor import module_stats_with_ambiguous
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
 from apk_toolchain import find_signed_apk_for_module, read_package_name  # noqa: E402
-from source_resolve import parse_xml  # noqa: E402
 
 
 def display_module_name(folder_name: str) -> str:

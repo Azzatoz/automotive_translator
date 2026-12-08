@@ -59,9 +59,6 @@ from source_resolve import (  # noqa: E402
     Track,
     canonical_variant,
     collect_source_variants,
-    elements_by_key,
-    is_code_array,
-    find_item_quantity,
     has_cjk,
     is_placeholder_ru,
     is_preserved_dictionary_ru,
@@ -72,8 +69,18 @@ from source_resolve import (  # noqa: E402
     skip_for_translation_library,
     variants_for_track,
 )
+from resources import (  # noqa: E402
+    TEXT_TAGS,
+    TRANSLATABLE_XML,
+    elements_by_key,
+    is_code_array,
+    parse_xml,
+    resource_key,
+    sub_keys,
+    text_of,
+    unit,
+)
 
-TRANSLATABLE_XML = ("strings.xml", "plurals.xml", "arrays.xml")
 
 _SKIP_NAME_PREFIXES = ("agc_",)
 _SKIP_NAMES = frozenset(
@@ -126,17 +133,12 @@ def _should_skip_name(name: str) -> bool:
 
 
 def _parse_xml(path: Path) -> ET.Element | None:
-    if not path.is_file():
-        return None
-    try:
-        return ET.parse(path).getroot()
-    except ET.ParseError as e:
-        print(f"[warn] XML parse error {path}: {e}", file=sys.stderr)
-        return None
+    root = parse_xml(path)
+    if root is None and path.is_file():
+        print(f"[warn] XML parse error {path}", file=sys.stderr)
+    return root
 
 
-_elements_by_key = elements_by_key
-_find_item_quantity = find_item_quantity
 _has_cjk = has_cjk
 _looks_technical = looks_technical
 
@@ -151,27 +153,6 @@ def _collect_resource_keys(*roots: ET.Element | None) -> set[tuple[str, str]]:
             if name and not _should_skip_name(name):
                 keys.add((el.tag, name))
     return keys
-
-
-def _plural_quantities(*elements: ET.Element | None) -> set[str]:
-    qs: set[str] = set()
-    for el in elements:
-        if el is None:
-            continue
-        for item in el.findall("item"):
-            q = item.attrib.get("quantity")
-            if q:
-                qs.add(q)
-    return qs
-
-
-def _array_item_count(*elements: ET.Element | None) -> int:
-    n = 0
-    for el in elements:
-        if el is None:
-            continue
-        n = max(n, len(el.findall("item")))
-    return n
 
 
 def _classify_translation(source: str, ru: str | None) -> str:
@@ -204,11 +185,11 @@ def _iter_pairs_for_track(
     values_en_first: bool,
 ) -> list[StringOccurrence]:
     out: list[StringOccurrence] = []
-    def_map = _elements_by_key(root_def)
-    en_map = _elements_by_key(root_en)
-    zh_cn_map = _elements_by_key(root_zh_cn)
-    zh_map = _elements_by_key(root_zh)
-    ru_map = _elements_by_key(root_ru)
+    def_map = elements_by_key(root_def)
+    en_map = elements_by_key(root_en)
+    zh_cn_map = elements_by_key(root_zh_cn)
+    zh_map = elements_by_key(root_zh)
+    ru_map = elements_by_key(root_ru)
 
     if track == "en":
         source_roots = (root_en, root_def, root_ru)
@@ -220,23 +201,33 @@ def _iter_pairs_for_track(
         def_el = def_map.get(key)
         ru_el = ru_map.get(key)
 
-        if tag == "string":
+        if tag not in TEXT_TAGS:
+            continue
+        if def_el is not None and is_code_array(def_el):
+            continue
+        en_node = en_map.get(key)
+        zh_cn_node = zh_cn_map.get(key)
+        zh_node = zh_map.get(key)
+        own = (en_node,) if track == "en" else (zh_cn_node, zh_node)
+        if tag == "plurals":
+            subs = sorted(q for q in sub_keys(tag, def_el, *own, ru_el) if q)
+        else:
+            subs = sub_keys(tag, def_el, en_node, zh_cn_node, zh_node, ru_el)
 
-            def _str_text(el: ET.Element) -> str:
-                return el.text or ""
-
+        for sub in subs:
             all_variants = collect_source_variants(
                 def_el=def_el,
-                en_el=en_map.get(key),
-                zh_cn_el=zh_cn_map.get(key),
-                zh_el=zh_map.get(key),
-                get_text=_str_text,
+                en_el=en_node,
+                zh_cn_el=zh_cn_node,
+                zh_el=zh_node,
+                get_text=lambda e, s=sub: text_of(e, tag, s),
             )
             track_variants = variants_for_track(all_variants, track)
             if not track_variants:
                 continue
 
-            ru_text = ru_el.text if ru_el is not None else None
+            ru_item = unit(ru_el, tag, sub)
+            ru_text = ru_item.text if ru_item is not None else None
             if not values_ru_exists:
                 status = "missing_no_values_ru"
             else:
@@ -254,7 +245,7 @@ def _iter_pairs_for_track(
                 out.append(
                     StringOccurrence(
                         module=module_name,
-                        resource_id=f"string/{name}",
+                        resource_id=resource_key(tag, name, sub),
                         xml_file=xml_name,
                         source=v.text,
                         ru=ru_text,
@@ -263,118 +254,6 @@ def _iter_pairs_for_track(
                         source_locale=v.locale,
                     )
                 )
-
-        elif tag == "plurals":
-            quantities = _plural_quantities(
-                def_el,
-                en_map.get(key) if track == "en" else None,
-                zh_cn_map.get(key) if track == "zh" else None,
-                zh_map.get(key) if track == "zh" else None,
-                ru_el,
-            )
-            en_node = en_map.get(key)
-            zh_cn_node = zh_cn_map.get(key)
-            zh_node = zh_map.get(key)
-
-            for q in sorted(quantities):
-
-                def _pl_text(el: ET.Element) -> str:
-                    it = _find_item_quantity(el, q)
-                    return (it.text if it is not None else "") or ""
-
-                all_variants = collect_source_variants(
-                    def_el=def_el,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_pl_text,
-                )
-                track_variants = variants_for_track(all_variants, track)
-                if not track_variants:
-                    continue
-
-                ru_item = _find_item_quantity(ru_el, q)
-                ru_text = ru_item.text if ru_item is not None else None
-                if not values_ru_exists:
-                    status = "missing_no_values_ru"
-                else:
-                    primary = canonical_variant(
-                        all_variants,
-                        values_en_first=values_en_first,
-                        track=track,
-                    )
-                    src_for_status = (
-                        primary.text if primary is not None else track_variants[0].text
-                    )
-                    status = _classify_translation(src_for_status, ru_text)
-
-                for v in track_variants:
-                    out.append(
-                        StringOccurrence(
-                            module=module_name,
-                            resource_id=f"plurals/{name}#quantity={q}",
-                            xml_file=xml_name,
-                            source=v.text,
-                            ru=ru_text,
-                            status=status,
-                            track=track,
-                            source_locale=v.locale,
-                        )
-                    )
-
-        elif tag == "string-array":
-            if def_el is not None and is_code_array(def_el):
-                continue
-            n_items = _array_item_count(def_el, en_map.get(key), zh_cn_map.get(key), zh_map.get(key), ru_el)
-            en_node = en_map.get(key)
-            zh_cn_node = zh_cn_map.get(key)
-            zh_node = zh_map.get(key)
-            ru_items = list(ru_el.findall("item")) if ru_el is not None else []
-
-            for i in range(n_items):
-
-                def _arr_text(el: ET.Element) -> str:
-                    items = el.findall("item")
-                    return (items[i].text if i < len(items) else "") or ""
-
-                all_variants = collect_source_variants(
-                    def_el=def_el,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_arr_text,
-                )
-                track_variants = variants_for_track(all_variants, track)
-                if not track_variants:
-                    continue
-
-                ru_text = ru_items[i].text if i < len(ru_items) else None
-                if not values_ru_exists:
-                    status = "missing_no_values_ru"
-                else:
-                    primary = canonical_variant(
-                        all_variants,
-                        values_en_first=values_en_first,
-                        track=track,
-                    )
-                    src_for_status = (
-                        primary.text if primary is not None else track_variants[0].text
-                    )
-                    status = _classify_translation(src_for_status, ru_text)
-
-                for v in track_variants:
-                    out.append(
-                        StringOccurrence(
-                            module=module_name,
-                            resource_id=f"array/{name}#[{i}]",
-                            xml_file=xml_name,
-                            source=v.text,
-                            ru=ru_text,
-                            status=status,
-                            track=track,
-                            source_locale=v.locale,
-                        )
-                    )
 
     return out
 

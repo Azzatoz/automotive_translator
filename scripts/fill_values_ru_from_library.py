@@ -51,7 +51,6 @@ from needs_review import mark_for_review  # noqa: E402
 from library_persist import atomic_write_text, load_track_map, save_track_map  # noqa: E402
 from source_resolve import (  # noqa: E402
     CYRILLIC_RE,
-    parse_xml,
     PLACEHOLDER_RU,
     SourceVariant,
     Track,
@@ -59,17 +58,13 @@ from source_resolve import (  # noqa: E402
     canonical_source_text,
     classify_track_for_text,
     collect_source_variants,
-    elements_by_key,
     ensure_ru_from_track_maps,
-    find_item_quantity,
-    is_code_array,
     format_specs_mismatch,
     is_apk_ru_done,
     is_placeholder_ru,
     is_real_translation,
     is_usable_library_ru,
     library_path_for_track,
-    load_locale_roots,
     lookup_ru_in_merged_map,
     module_values_en_coverage,
     pick_android_resource_reference_from_elements,
@@ -77,10 +72,21 @@ from source_resolve import (  # noqa: E402
     looks_technical,
     skip_for_translation_library,
     apply_ru_to_track_maps,
+)
+from resources import (  # noqa: E402
+    TEXT_TAGS,
+    TRANSLATABLE_XML,
+    elements_by_key,
+    is_code_array,
+    iter_units,
+    load_locale_roots,
+    parse_xml,
+    resource_key,
+    text_of,
+    unit,
     write_resources_xml,
 )
 
-TRANSLATABLE_XML = ("strings.xml", "plurals.xml", "arrays.xml")
 _DEFAULT_DICT = TOOLS_ROOT / "data" / "dictionaries"
 DEFAULT_LIBRARY_LEGACY = _DEFAULT_DICT / "translation_library_ru.json"
 DEFAULT_LIBRARY_EN = _DEFAULT_DICT / "translation_library_ru_en.json"
@@ -349,26 +355,12 @@ def _load_string_maps(*paths: Path) -> dict[str, str]:
     return merged
 
 
-def _text_rows(root: ET.Element | None, xml_name: str):
-    """(row_id как в редакторе GUI, элемент с текстом)."""
-    for el in root if root is not None else []:
-        name = el.get("name")
-        if el.tag == "string":
-            yield f"{xml_name}::string/{name}", el
-        elif el.tag == "plurals":
-            for it in el.findall("item"):
-                yield f"{xml_name}::plurals/{name}#q={it.get('quantity')}", it
-        elif el.tag == "string-array":
-            for i, it in enumerate(el.findall("item")):
-                yield f"{xml_name}::array/{name}#[{i}]", it
-
-
 def _remind_never_translate(module_dir: Path, ru_path: Path, merged_root: ET.Element) -> None:
     """Перед записью values-ru. Строки, оставленные по do_not_translate.txt,
     помечаем «на проверку»; уже стоящий русский текст (ручную правку) не трогаем."""
-    old = {rid: el.text or "" for rid, el in _text_rows(parse_xml(ru_path), ru_path.name)}
+    old = {rid: el.text or "" for rid, el in iter_units(parse_xml(ru_path), ru_path.name)}
     kept: list[tuple[str, str]] = []
-    for rid, el in _text_rows(merged_root, ru_path.name):
+    for rid, el in iter_units(merged_root, ru_path.name):
         if not is_never_translate(el.text):
             continue
         before = old.get(rid)
@@ -721,6 +713,111 @@ def _should_count_not_in_library(
     return True
 
 
+@dataclass
+class _Line:
+    """Одна строка values/, которую можно переводить."""
+
+    name: str
+    res_key: str
+    def_el: ET.Element  # весь ресурс в values/
+    src: ET.Element  # его <string> или <item>
+    tgt: ET.Element  # то же в новом values-ru
+    ru_text: str | None  # что стояло в values-ru
+    get_text: Callable[[ET.Element], str]
+    others: dict[str, ET.Element | None]  # en_el / zh_cn_el / zh_el
+
+
+def _merge_with_ru(
+    root_def: ET.Element,
+    root_ru: ET.Element | None,
+    locale_roots: dict[str, ET.Element | None],
+    report: SessionReport,
+) -> tuple[ET.Element, list[_Line]]:
+    """Новый values-ru (структура values/ + уже готовые переводы) и строки в нём."""
+    maps = {
+        arg: elements_by_key(locale_roots[loc])
+        for arg, loc in (("en_el", "en"), ("zh_cn_el", "zh_cn"), ("zh_el", "zh"))
+    }
+    ru_by_key = elements_by_key(root_ru)
+    merged_root = ET.Element("resources")
+    lines: list[_Line] = []
+
+    for child in root_def:
+        tag, name = child.tag, child.attrib.get("name")
+        if not name or tag not in TEXT_TAGS:
+            merged_root.append(fvr._deep_copy_el(child))
+            continue
+        if is_code_array(child):
+            continue  # в values-ru не пишем (и убираем старую копию)
+
+        key = (tag, name)
+        ru_node = ru_by_key.get(key)
+        others = {arg: by_key.get(key) for arg, by_key in maps.items()}
+        # (sub, исходный элемент, элемент из values-ru)
+        if tag == "string":
+            if len(child) > 0 or (ru_node is not None and len(ru_node) > 0):
+                # Вложенная разметка (<xliff:g>, <b>, …) не выражается плоским .text:
+                # пересборка элемента уничтожила бы дочерние узлы вместе с их
+                # плейсхолдерами. Переносим узел целиком (приоритет у готового ru)
+                # и не переводим — словарь хранит только плоский текст.
+                ru_has_children = ru_node is not None and len(ru_node) > 0
+                merged_root.append(fvr._deep_copy_el(ru_node if ru_has_children else child))
+                report.stats.unchanged += 1
+                continue
+            parent = merged_root
+            items = [(None, child, ru_node)]
+        else:
+            parent = ET.SubElement(merged_root, tag, child.attrib)
+            items = []
+            for i, item in enumerate(child.findall("item")):
+                sub = item.get("quantity", "") if tag == "plurals" else str(i)
+                items.append((sub, item, unit(ru_node, tag, sub)))
+
+        # Ключи с сертификатами и т.п. всегда как в values/.
+        locked = tag == "string" and fvr._values_ru_never_override(name)
+        for sub, src, ru in items:
+            if ru is not None and len(ru) > 0:
+                tgt = fvr._deep_copy_el(ru)
+            elif len(src) > 0:
+                tgt = fvr._deep_copy_el(src)
+            else:
+                tgt = ET.Element(src.tag, src.attrib)
+                # Пустая строка в values-ru — осознанный перевод («»), не повод
+                # возвращать исходник; отличаем None от "".
+                text = ru.text if ru is not None and not locked else src.text
+                tgt.text = text if text is not None else ""
+            parent.append(tgt)
+            if locked:
+                continue
+            lines.append(
+                _Line(
+                    name=name,
+                    res_key=resource_key(tag, name, sub),
+                    def_el=child,
+                    src=src,
+                    tgt=tgt,
+                    ru_text=ru.text if ru is not None else None,
+                    get_text=lambda e, t=tag, s=sub: text_of(e, t, s),
+                    others=others,
+                )
+            )
+    return merged_root, lines
+
+
+def _keep_ru_only(
+    root_def: ET.Element, merged_root: ET.Element, root_ru: ET.Element | None
+) -> None:
+    _restore_blank_array_items(root_def, merged_root)
+
+    # Ключи, существующие только в values-ru (в values их нет): переносим как есть,
+    # иначе перезапись файла молча удаляла бы локальные переводы.
+    if root_ru is not None:
+        def_keys = {(el.tag, el.attrib.get("name")) for el in root_def}
+        for el in root_ru:
+            if (el.tag, el.attrib.get("name")) not in def_keys:
+                merged_root.append(fvr._deep_copy_el(el))
+
+
 def _fill_one_xml(
     module_dir: Path,
     xml_name: str,
@@ -742,277 +839,64 @@ def _fill_one_xml(
     if not values_default.is_file():
         return 0, None, None
 
-    tree_def = ET.parse(values_default)
-    root_def = tree_def.getroot()
+    root_def = ET.parse(values_default).getroot()
+    root_ru = ET.parse(values_ru_path).getroot() if values_ru_path.is_file() else None
 
-    if values_ru_path.is_file():
-        root_ru = ET.parse(values_ru_path).getroot()
-    else:
-        root_ru = None
-
-    locale_roots = load_locale_roots(module_dir, xml_name)
-    en_map = elements_by_key(locale_roots["en"])
-    zh_cn_map = elements_by_key(locale_roots["zh_cn"])
-    zh_map = elements_by_key(locale_roots["zh"])
-
-    ru_by_key = fvr._collect_string_like_keys(root_ru) if root_ru is not None else {}
-    merged_root = ET.Element("resources")
+    merged_root, lines = _merge_with_ru(
+        root_def, root_ru, load_locale_roots(module_dir, xml_name), report
+    )
     pending: list[tuple[str, str, ET.Element, ET.Element, list[SourceVariant]]] = []
 
-    for child in root_def:
-        name = child.attrib.get("name")
-        if not name:
-            merged_root.append(fvr._deep_copy_el(child))
+    for line in lines:
+        sk = f"{xml_name}::{line.res_key}"
+        if sk in done_keys:
             continue
-
-        key = (child.tag, name)
-        ru_match = ru_by_key.get(key)
-        ru_node = ru_match[0] if ru_match else None
-
-        if child.tag == "string":
-            ru_has_children = ru_node is not None and len(ru_node) > 0
-            if len(child) > 0 or ru_has_children:
-                # Вложенная разметка (<xliff:g>, <b>, …) не выражается плоским .text:
-                # пересборка элемента уничтожила бы дочерние узлы вместе с их
-                # плейсхолдерами. Переносим узел целиком (приоритет у готового ru)
-                # и не переводим — словарь хранит только плоский текст.
-                merged_root.append(fvr._deep_copy_el(ru_node if ru_has_children else child))
-                report.stats.unchanged += 1
-                continue
-            new_el = ET.Element("string", child.attrib)
-            if fvr._values_ru_never_override(name):
-                new_el.text = child.text or ""
-            else:
-                # Пустая строка в values-ru — осознанный перевод («»), не повод
-                # возвращать исходник; отличаем None от "".
-                ru_text = ru_node.text if ru_node is not None else child.text
-                new_el.text = ru_text if ru_text is not None else ""
-            merged_root.append(new_el)
-            sk = f"{xml_name}::string/{name}"
-            if sk in done_keys or fvr._values_ru_never_override(name):
-                continue
-            if _apply_skip_passthrough(
-                new_el,
-                def_el=child,
-                en_el=en_map.get(key),
-                zh_cn_el=zh_cn_map.get(key),
-                zh_el=zh_map.get(key),
-                get_text=lambda e: e.text or "",
-                dry_run=dry_run,
-            ):
-                report.stats.unchanged += 1
-                continue
-            variants = collect_source_variants(
-                def_el=child,
-                en_el=en_map.get(key),
-                zh_cn_el=zh_cn_map.get(key),
-                zh_el=zh_map.get(key),
-                get_text=lambda e: e.text or "",
-            )
-            queued = _queue_translation(
-                library_overwrite=library_overwrite,
-                string_map=string_map,
-                skip_existing=skip_existing,
-                ru_text=ru_node.text if ru_node is not None else None,
-                source_text=child.text,
-                resource_name=name,
-                source_lang=source_lang,
+        if len(line.src) > 0:
+            report.stats.unchanged += 1
+            continue
+        if _apply_skip_passthrough(
+            line.tgt,
+            def_el=line.def_el,
+            get_text=line.get_text,
+            dry_run=dry_run,
+            **line.others,
+        ):
+            report.stats.unchanged += 1
+            continue
+        variants = collect_source_variants(
+            def_el=line.def_el, get_text=line.get_text, **line.others
+        )
+        queued = _queue_translation(
+            library_overwrite=library_overwrite,
+            string_map=string_map,
+            skip_existing=skip_existing,
+            ru_text=line.ru_text,
+            source_text=line.src.text,
+            resource_name=line.name,
+            source_lang=source_lang,
+            lang_filter=lang_filter,
+            variants=variants,
+            values_en_first=values_en_first,
+        )
+        if not queued:
+            if _count_lang_skip(
                 lang_filter=lang_filter,
+                source_text=line.src.text,
+                source_lang=source_lang,
+                queued=False,
+            ):
+                report.stats.lang_skipped += 1
+            elif library_overwrite and _should_count_not_in_library(
+                string_map=string_map,
+                source_text=line.src.text,
                 variants=variants,
                 values_en_first=values_en_first,
-            )
-            if not queued:
-                if _count_lang_skip(
-                    lang_filter=lang_filter,
-                    source_text=child.text,
-                    source_lang=source_lang,
-                    queued=False,
-                ):
-                    report.stats.lang_skipped += 1
-                elif library_overwrite and _should_count_not_in_library(
-                    string_map=string_map,
-                    source_text=child.text,
-                    variants=variants,
-                    values_en_first=values_en_first,
-                ):
-                    report.stats.not_in_library += 1
-                else:
-                    report.stats.unchanged += 1
-                continue
-            pending.append((sk, f"string/{name}", child, new_el, variants))
-
-        elif child.tag == "plurals":
-            en_node = en_map.get(key)
-            zh_cn_node = zh_cn_map.get(key)
-            zh_node = zh_map.get(key)
-            new_pl = ET.Element("plurals", child.attrib)
-            for item in child.findall("item"):
-                q = item.attrib.get("quantity", "")
-                ru_item = fvr._find_item_quantity(ru_node, q) if ru_node is not None else None
-                if len(item) > 0 or (ru_item is not None and len(ru_item) > 0):
-                    ni = fvr._deep_copy_el(ru_item if ru_item is not None and len(ru_item) > 0 else item)
-                else:
-                    ni = ET.Element("item", item.attrib)
-                    # Пустое значение — осознанное, не откатываемся к исходнику.
-                    ru_text = ru_item.text if ru_item is not None else item.text
-                    ni.text = ru_text if ru_text is not None else ""
-                new_pl.append(ni)
-            merged_root.append(new_pl)
-            for item in child.findall("item"):
-                q = item.attrib.get("quantity", "")
-                sk = f"{xml_name}::plurals/{name}#quantity={q}"
-                if sk in done_keys:
-                    continue
-                ru_item = fvr._find_item_quantity(ru_node, q) if ru_node is not None else None
-                src_it = fvr._find_item_quantity(child, q)
-                tgt_it = fvr._find_item_quantity(new_pl, q)
-                if src_it is None or tgt_it is None:
-                    continue
-                if len(src_it) > 0:
-                    report.stats.unchanged += 1
-                    continue
-
-                def _pl_text(el: ET.Element) -> str:
-                    it = fvr._find_item_quantity(el, q)
-                    return (it.text if it is not None else "") or ""
-
-                if _apply_skip_passthrough(
-                    tgt_it,
-                    def_el=child,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_pl_text,
-                    dry_run=dry_run,
-                ):
-                    report.stats.unchanged += 1
-                    continue
-                variants = collect_source_variants(
-                    def_el=child,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_pl_text,
-                )
-                queued = _queue_translation(
-                    library_overwrite=library_overwrite,
-                    string_map=string_map,
-                    skip_existing=skip_existing,
-                    ru_text=ru_item.text if ru_item is not None else None,
-                    source_text=src_it.text,
-                    resource_name=name,
-                    source_lang=source_lang,
-                    lang_filter=lang_filter,
-                    variants=variants,
-                    values_en_first=values_en_first,
-                )
-                if not queued:
-                    if _count_lang_skip(
-                        lang_filter=lang_filter,
-                        source_text=src_it.text,
-                        source_lang=source_lang,
-                        queued=False,
-                    ):
-                        report.stats.lang_skipped += 1
-                    elif library_overwrite and _should_count_not_in_library(
-                        string_map=string_map,
-                        source_text=src_it.text,
-                        variants=variants,
-                        values_en_first=values_en_first,
-                    ):
-                        report.stats.not_in_library += 1
-                    else:
-                        report.stats.unchanged += 1
-                    continue
-                pending.append((sk, f"plurals/{name}#quantity={q}", src_it, tgt_it, variants))
-
-        elif is_code_array(child):
-            continue  # в values-ru не пишем (и убираем старую копию)
-
-        elif child.tag == "string-array":
-            en_node = en_map.get(key)
-            zh_cn_node = zh_cn_map.get(key)
-            zh_node = zh_map.get(key)
-            new_arr = ET.Element("string-array", child.attrib)
-            ru_items = list(ru_node.findall("item")) if ru_node is not None else []
-            for i, item in enumerate(child.findall("item")):
-                if len(item) > 0:
-                    ru_it_el = ru_items[i] if i < len(ru_items) else None
-                    ni = fvr._deep_copy_el(
-                        ru_it_el if ru_it_el is not None and len(ru_it_el) > 0 else item
-                    )
-                else:
-                    ni = ET.Element("item", item.attrib)
-                    # Пустое значение — осознанное, не откатываемся к исходнику.
-                    ru_text = ru_items[i].text if i < len(ru_items) else item.text
-                    ni.text = ru_text if ru_text is not None else ""
-                new_arr.append(ni)
-            merged_root.append(new_arr)
-            for i, item in enumerate(child.findall("item")):
-                sk = f"{xml_name}::array/{name}#[{i}]"
-                if sk in done_keys:
-                    continue
-                if len(item) > 0:
-                    report.stats.unchanged += 1
-                    continue
-                tgt_it = new_arr.findall("item")[i]
-                ru_it = ru_items[i].text if i < len(ru_items) else None  # noqa: PLR2004
-
-                def _arr_text(el: ET.Element) -> str:
-                    items = el.findall("item")
-                    return (items[i].text if i < len(items) else "") or ""
-
-                if _apply_skip_passthrough(
-                    tgt_it,
-                    def_el=child,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_arr_text,
-                    dry_run=dry_run,
-                ):
-                    report.stats.unchanged += 1
-                    continue
-                variants = collect_source_variants(
-                    def_el=child,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_arr_text,
-                )
-                queued = _queue_translation(
-                    library_overwrite=library_overwrite,
-                    string_map=string_map,
-                    skip_existing=skip_existing,
-                    ru_text=ru_it,
-                    source_text=item.text,
-                    resource_name=name,
-                    source_lang=source_lang,
-                    lang_filter=lang_filter,
-                    variants=variants,
-                    values_en_first=values_en_first,
-                )
-                if not queued:
-                    if _count_lang_skip(
-                        lang_filter=lang_filter,
-                        source_text=item.text,
-                        source_lang=source_lang,
-                        queued=False,
-                    ):
-                        report.stats.lang_skipped += 1
-                    elif library_overwrite and _should_count_not_in_library(
-                        string_map=string_map,
-                        source_text=item.text,
-                        variants=variants,
-                        values_en_first=values_en_first,
-                    ):
-                        report.stats.not_in_library += 1
-                    else:
-                        report.stats.unchanged += 1
-                    continue
-                pending.append((sk, f"array/{name}#[{i}]", item, tgt_it, variants))
-        else:
-            merged_root.append(fvr._deep_copy_el(child))
+            ):
+                report.stats.not_in_library += 1
+            else:
+                report.stats.unchanged += 1
+            continue
+        pending.append((sk, line.res_key, line.src, line.tgt, variants))
 
     errors = 0
     module_name = module_dir.name
@@ -1051,15 +935,7 @@ def _fill_one_xml(
             print(f"  [{idx}/{total}] {res_key}", flush=True)
             _prog(phase="item", module=module_name, xml=xml_name, idx=idx, total=total, key=res_key)
 
-    _restore_blank_array_items(root_def, merged_root)
-
-    # Ключи, существующие только в values-ru (в values их нет): переносим как есть,
-    # иначе перезапись файла молча удаляла бы локальные переводы.
-    if root_ru is not None:
-        def_keys = {(el.tag, el.attrib.get("name")) for el in root_def}
-        for el in root_ru:
-            if (el.tag, el.attrib.get("name")) not in def_keys:
-                merged_root.append(fvr._deep_copy_el(el))
+    _keep_ru_only(root_def, merged_root, root_ru)
 
     return errors, merged_root, values_ru_path
 
@@ -1089,288 +965,61 @@ def _fill_one_xml_ensure(
     if root_def is None:
         return None, None
 
-    root_en = roots["en"]
-    root_zh_cn = roots["zh_cn"]
-    root_zh = roots["zh"]
     root_ru = roots["ru"]
-
-    en_map = elements_by_key(root_en)
-    zh_cn_map = elements_by_key(root_zh_cn)
-    zh_map = elements_by_key(root_zh)
-    ru_by_key = elements_by_key(root_ru)
-
-    merged_root = ET.Element("resources")
+    merged_root, lines = _merge_with_ru(root_def, root_ru, roots, report)
     module_name = module_dir.name
     work = 0
 
-    for child in root_def:
-        name = child.attrib.get("name")
-        if not name:
-            merged_root.append(fvr._deep_copy_el(child))
+    for line in lines:
+        if len(line.src) > 0:
+            report.stats.unchanged += 1
+            continue
+        if _apply_skip_passthrough(
+            line.tgt,
+            def_el=line.def_el,
+            get_text=line.get_text,
+            dry_run=dry_run,
+            **line.others,
+        ):
+            report.stats.unchanged += 1
+            continue
+        variants = collect_source_variants(
+            def_el=line.def_el, get_text=line.get_text, **line.others
+        )
+        if not variants:
+            report.stats.unchanged += 1
+            continue
+        canon_src = canonical_source_text(
+            variants, line.src.text, values_en_first=values_en_first
+        )
+        if skip_for_translation_library(canon_src):
+            report.stats.unchanged += 1
+            continue
+        ru_apk = line.ru_text
+        if sync_dictionary_from_apk and ru_apk:
+            _sync_apk_ru_to_dictionary(
+                track_maps, dirty_tracks, variants, ru_apk, report
+            )
+        if not overwrite_apk and _should_skip_ensure(skip_existing, ru_apk, canon_src):
+            report.stats.unchanged += 1
             continue
 
-        key = (child.tag, name)
-        ru_match = ru_by_key.get(key)
-        ru_node = ru_match if ru_match is not None else None
+        ru_val, dirty, from_lib = ensure_ru_from_track_maps(
+            track_maps,
+            variants,
+            placeholder_ru=placeholder_ru,
+            values_en_first=values_en_first,
+        )
+        dirty_tracks.update(dirty)
+        if dirty:
+            report.stats.registered_placeholder += 1
+        if from_lib:
+            report.stats.applied_from_library += 1
+        if not dry_run:
+            line.tgt.text = _final_ensure_ru(ru_val, ru_apk)
+        work += 1
 
-        if child.tag == "string":
-            ru_has_children = ru_node is not None and len(ru_node) > 0
-            if len(child) > 0 or ru_has_children:
-                merged_root.append(fvr._deep_copy_el(ru_node if ru_has_children else child))
-                report.stats.unchanged += 1
-                continue
-            new_el = ET.Element("string", child.attrib)
-            if fvr._values_ru_never_override(name):
-                new_el.text = child.text or ""
-            else:
-                # Пустая строка в values-ru — осознанный перевод, отличаем None от "".
-                ru_text = ru_node.text if ru_node is not None else child.text
-                new_el.text = ru_text if ru_text is not None else ""
-
-            merged_root.append(new_el)
-            if fvr._values_ru_never_override(name):
-                continue
-
-            if _apply_skip_passthrough(
-                new_el,
-                def_el=child,
-                en_el=en_map.get(key),
-                zh_cn_el=zh_cn_map.get(key),
-                zh_el=zh_map.get(key),
-                get_text=lambda e: e.text or "",
-                dry_run=dry_run,
-            ):
-                report.stats.unchanged += 1
-                continue
-
-            variants = collect_source_variants(
-                def_el=child,
-                en_el=en_map.get(key),
-                zh_cn_el=zh_cn_map.get(key),
-                zh_el=zh_map.get(key),
-                get_text=lambda e: e.text or "",
-            )
-            if not variants:
-                report.stats.unchanged += 1
-                continue
-            canon_src = canonical_source_text(
-                variants, child.text, values_en_first=values_en_first
-            )
-            if skip_for_translation_library(canon_src):
-                report.stats.unchanged += 1
-                continue
-            ru_apk = ru_node.text if ru_node is not None else None
-            if sync_dictionary_from_apk and ru_apk:
-                _sync_apk_ru_to_dictionary(
-                    track_maps, dirty_tracks, variants, ru_apk, report
-                )
-            if not overwrite_apk and _should_skip_ensure(
-                skip_existing, ru_apk, canon_src
-            ):
-                report.stats.unchanged += 1
-                continue
-
-            ru_val, dirty, from_lib = ensure_ru_from_track_maps(
-                track_maps,
-                variants,
-                placeholder_ru=placeholder_ru,
-                values_en_first=values_en_first,
-            )
-            dirty_tracks.update(dirty)
-            if dirty:
-                report.stats.registered_placeholder += 1
-            if from_lib:
-                report.stats.applied_from_library += 1
-            if not dry_run:
-                new_el.text = _final_ensure_ru(ru_val, ru_apk)
-            work += 1
-
-        elif child.tag == "plurals":
-            new_pl = ET.Element("plurals", child.attrib)
-            en_node = en_map.get(key)
-            zh_cn_node = zh_cn_map.get(key)
-            zh_node = zh_map.get(key)
-
-            for item in child.findall("item"):
-                q = item.attrib.get("quantity", "")
-                ru_item = find_item_quantity(ru_node, q) if ru_node is not None else None
-                if len(item) > 0 or (ru_item is not None and len(ru_item) > 0):
-                    ni = fvr._deep_copy_el(ru_item if ru_item is not None and len(ru_item) > 0 else item)
-                else:
-                    ni = ET.Element("item", item.attrib)
-                    ru_text = ru_item.text if ru_item is not None else item.text
-                    ni.text = ru_text if ru_text is not None else ""
-                new_pl.append(ni)
-
-            merged_root.append(new_pl)
-
-            for item in child.findall("item"):
-                q = item.attrib.get("quantity", "")
-                src_it = find_item_quantity(child, q)
-                tgt_it = find_item_quantity(new_pl, q)
-                if src_it is None or tgt_it is None:
-                    continue
-                if len(src_it) > 0:
-                    report.stats.unchanged += 1
-                    continue
-                ru_item = find_item_quantity(ru_node, q) if ru_node is not None else None
-
-                def _pl_text(el: ET.Element) -> str:
-                    it = find_item_quantity(el, q)
-                    return (it.text if it is not None else "") or ""
-
-                if _apply_skip_passthrough(
-                    tgt_it,
-                    def_el=child,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_pl_text,
-                    dry_run=dry_run,
-                ):
-                    report.stats.unchanged += 1
-                    continue
-
-                variants = collect_source_variants(
-                    def_el=child,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_pl_text,
-                )
-                if not variants:
-                    report.stats.unchanged += 1
-                    continue
-                canon_src = canonical_source_text(
-                    variants, src_it.text, values_en_first=values_en_first
-                )
-                if skip_for_translation_library(canon_src):
-                    report.stats.unchanged += 1
-                    continue
-                ru_apk = ru_item.text if ru_item is not None else None
-                if sync_dictionary_from_apk and ru_apk:
-                    _sync_apk_ru_to_dictionary(
-                        track_maps, dirty_tracks, variants, ru_apk, report
-                    )
-                if not overwrite_apk and _should_skip_ensure(
-                    skip_existing, ru_apk, canon_src
-                ):
-                    report.stats.unchanged += 1
-                    continue
-
-                ru_val, dirty, from_lib = ensure_ru_from_track_maps(
-                    track_maps,
-                    variants,
-                    placeholder_ru=placeholder_ru,
-                    values_en_first=values_en_first,
-                )
-                dirty_tracks.update(dirty)
-                if dirty:
-                    report.stats.registered_placeholder += 1
-                if from_lib:
-                    report.stats.applied_from_library += 1
-                if not dry_run:
-                    tgt_it.text = _final_ensure_ru(ru_val, ru_apk)
-                work += 1
-
-        elif is_code_array(child):
-            continue  # в values-ru не пишем (и убираем старую копию)
-
-        elif child.tag == "string-array":
-            new_arr = ET.Element("string-array", child.attrib)
-            ru_items = list(ru_node.findall("item")) if ru_node is not None else []
-            en_node = en_map.get(key)
-            zh_cn_node = zh_cn_map.get(key)
-            zh_node = zh_map.get(key)
-
-            for i, item in enumerate(child.findall("item")):
-                if len(item) > 0:
-                    ru_it_el = ru_items[i] if i < len(ru_items) else None
-                    ni = fvr._deep_copy_el(
-                        ru_it_el if ru_it_el is not None and len(ru_it_el) > 0 else item
-                    )
-                else:
-                    ni = ET.Element("item", item.attrib)
-                    ru_text = ru_items[i].text if i < len(ru_items) else item.text
-                    ni.text = ru_text if ru_text is not None else ""
-                new_arr.append(ni)
-            merged_root.append(new_arr)
-
-            for i, item in enumerate(child.findall("item")):
-                if len(item) > 0:
-                    report.stats.unchanged += 1
-                    continue
-                tgt_it = new_arr.findall("item")[i]
-                ru_it = ru_items[i].text if i < len(ru_items) else None  # noqa: PLR2004
-
-                def _arr_text(el: ET.Element) -> str:
-                    items = el.findall("item")
-                    return (items[i].text if i < len(items) else "") or ""
-
-                if _apply_skip_passthrough(
-                    tgt_it,
-                    def_el=child,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_arr_text,
-                    dry_run=dry_run,
-                ):
-                    report.stats.unchanged += 1
-                    continue
-
-                variants = collect_source_variants(
-                    def_el=child,
-                    en_el=en_node,
-                    zh_cn_el=zh_cn_node,
-                    zh_el=zh_node,
-                    get_text=_arr_text,
-                )
-                if not variants:
-                    report.stats.unchanged += 1
-                    continue
-                canon_src = canonical_source_text(
-                    variants, item.text, values_en_first=values_en_first
-                )
-                if skip_for_translation_library(canon_src):
-                    report.stats.unchanged += 1
-                    continue
-                if sync_dictionary_from_apk and ru_it:
-                    _sync_apk_ru_to_dictionary(
-                        track_maps, dirty_tracks, variants, ru_it, report
-                    )
-                if not overwrite_apk and _should_skip_ensure(
-                    skip_existing, ru_it, canon_src
-                ):
-                    report.stats.unchanged += 1
-                    continue
-
-                ru_val, dirty, from_lib = ensure_ru_from_track_maps(
-                    track_maps,
-                    variants,
-                    placeholder_ru=placeholder_ru,
-                    values_en_first=values_en_first,
-                )
-                dirty_tracks.update(dirty)
-                if dirty:
-                    report.stats.registered_placeholder += 1
-                if from_lib:
-                    report.stats.applied_from_library += 1
-                if not dry_run:
-                    tgt_it.text = _final_ensure_ru(ru_val, ru_it)
-                work += 1
-        else:
-            merged_root.append(fvr._deep_copy_el(child))
-
-    _restore_blank_array_items(root_def, merged_root)
-
-    # Ключи, существующие только в values-ru: переносим как есть, чтобы
-    # перезапись файла не удаляла локальные переводы.
-    if root_ru is not None:
-        def_keys = {(el.tag, el.attrib.get("name")) for el in root_def}
-        for el in root_ru:
-            if (el.tag, el.attrib.get("name")) not in def_keys:
-                merged_root.append(fvr._deep_copy_el(el))
+    _keep_ru_only(root_def, merged_root, root_ru)
 
     if work:
         print(f"[{module_name}] {xml_name}: обработано {work} (словарь/заглушка)", flush=True)
