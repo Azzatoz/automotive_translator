@@ -359,8 +359,10 @@ def module_ambiguous_count(module_path: Path) -> int:
     return sum(1 for r in rows if ambiguous_variants_for_row(r))
 
 
-def module_stats_with_ambiguous(module_path: Path) -> tuple[int, int, int, int]:
-    """(всего, переведено, заглушек, неоднозначных) за один проход по XML."""
+def module_rows_and_stats(
+    module_path: Path,
+) -> tuple[list[PlaceholderRow], tuple[int, int, int, int]]:
+    """Все строки и (всего, переведено, заглушек, неоднозначных) за один проход по XML."""
     rows, total, translated = _iter_module_translatable_rows(
         module_path, placeholders_only=False
     )
@@ -368,7 +370,11 @@ def module_stats_with_ambiguous(module_path: Path) -> tuple[int, int, int, int]:
         1 for r in rows if is_untranslated_ru(r.ru, r.source, track=r.track)
     )
     ambiguous = sum(1 for r in rows if ambiguous_variants_for_row(r))
-    return total, translated, placeholders, ambiguous
+    return rows, (total, translated, placeholders, ambiguous)
+
+
+def module_stats_with_ambiguous(module_path: Path) -> tuple[int, int, int, int]:
+    return module_rows_and_stats(module_path)[1]
 
 
 def module_translation_stats(module_path: Path) -> tuple[int, int, int]:

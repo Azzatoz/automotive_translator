@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from source_resolve import Track, is_placeholder_ru
@@ -36,8 +37,16 @@ def order_string_map(string_map: dict[str, str]) -> dict[str, str]:
 
 
 def load_track_map(path: Path) -> dict[str, str]:
+    """string_map словаря. Вызывающий получает свою копию и может её менять."""
     if not path.is_file():
         return {}
+    st = path.stat()
+    # запись идёт через rename нового файла, так что меняется и inode
+    return dict(_parse_track_map(path, (st.st_mtime_ns, st.st_size, st.st_ino)))
+
+
+@lru_cache(maxsize=8)
+def _parse_track_map(path: Path, _signature: tuple[int, int, int]) -> dict[str, str]:
     data = json.loads(path.read_text(encoding="utf-8"))
     sm = data.get("string_map")
     if not isinstance(sm, dict):

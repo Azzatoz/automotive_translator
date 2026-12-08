@@ -42,6 +42,25 @@ def assert_resources_xml_readable(path: Path) -> ET.Element:
         raise ValueError(f"values XML не парсится: {path}: {e}") from e
 
 
+def _indent(root: ET.Element) -> None:
+    """ET.indent, не трогающий строки с разметкой: внутри <string>/<item> любой
+    перенос между тегами приложение покажет как лишний пробел."""
+    inner = [
+        node
+        for el in root.iter()
+        if el.tag in ("string", "item") and len(el)
+        for node in el.iter()
+        if node is not el
+    ]
+    texts = [(el, el.text) for el in root.iter() if el.tag in ("string", "item")]
+    tails = [(node, node.tail) for node in inner]
+    ET.indent(root, space="    ")
+    for el, text in texts:
+        el.text = text
+    for node, tail in tails:
+        node.tail = tail
+
+
 def write_resources_xml(
     path: Path,
     root: ET.Element,
@@ -49,7 +68,7 @@ def write_resources_xml(
     validate: bool = True,
 ) -> None:
     """Атомарная запись <resources>; при validate — перечитать файл после replace."""
-    ET.indent(root, space="    ")
+    _indent(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     # уникальный tmp: одинаковое имя «<файл>.xml.tmp» у двух писателей
     # (два окна программы / GUI + CLI) давало обрезанный файл

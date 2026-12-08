@@ -10,7 +10,7 @@ from typing import Any, Literal
 from gui_pkg.config import REPO_ROOT, TRACKS
 from resources import parse_xml
 from gui_pkg.logic.module_align import count_module_dict_mismatches
-from gui_pkg.logic.placeholder_editor import module_stats_with_ambiguous
+from gui_pkg.logic.placeholder_editor import module_rows_and_stats
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
 from apk_toolchain import find_signed_apk_for_module, read_package_name  # noqa: E402
@@ -274,8 +274,9 @@ def scan_module(
             "needs_rebuild": needs_rebuild,
         }
 
-    total, translated, placeholders, ambiguous = module_stats_with_ambiguous(module_path)
-    dict_mismatches = count_module_dict_mismatches(module_path)
+    rows, (total, translated, placeholders, ambiguous) = module_rows_and_stats(module_path)
+    # сортировка как в collect_all_module_rows — строки те же, XML второй раз не читаем
+    dict_mismatches = count_module_dict_mismatches(module_path, rows)
     status = resolve_module_status(
         total=total,
         placeholders=placeholders,

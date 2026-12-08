@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterable, Literal
 
@@ -108,7 +109,8 @@ def is_apk_ru_done(
         return False
     if _is_russian_enough(ru_s):
         return True
-    return _copy_as_is_allowed(ru_s, track=track)
+    # Иероглифы в ru — непереведённое, даже если исходник строки английский
+    return _copy_as_is_allowed(ru_s, track="zh" if has_cjk(ru_s) else track)
 
 
 def _is_russian_enough(text: str) -> bool:
@@ -392,6 +394,7 @@ def _is_format_only(s: str) -> bool:
     return not any(ch.isalpha() for ch in remainder)
 
 
+@lru_cache(maxsize=65536)
 def looks_technical(text: str) -> bool:
     s = text.strip()
     if not s:

@@ -39,12 +39,15 @@ class ModuleDictMismatch:
         return self.row.ru
 
 
-def collect_module_dict_mismatches(module_path: Path) -> list[ModuleDictMismatch]:
+def collect_module_dict_mismatches(
+    module_path: Path, rows: list[PlaceholderRow] | None = None
+) -> list[ModuleDictMismatch]:
     """
     Строки, где в словаре есть применимый перевод, а в APK — другое значение
     (включая заглушки).
     """
-    rows = collect_all_module_rows(module_path)
+    if rows is None:
+        rows = collect_all_module_rows(module_path)
     prefill_placeholders_from_library(rows, module_path)
     out: list[ModuleDictMismatch] = []
     for row in rows:
@@ -75,8 +78,10 @@ def collect_module_dict_mismatches(module_path: Path) -> list[ModuleDictMismatch
     return out
 
 
-def count_module_dict_mismatches(module_path: Path) -> int:
-    return len(collect_module_dict_mismatches(module_path))
+def count_module_dict_mismatches(
+    module_path: Path, rows: list[PlaceholderRow] | None = None
+) -> int:
+    return len(collect_module_dict_mismatches(module_path, rows))
 
 
 def mismatches_to_updates(mismatches: list[ModuleDictMismatch]) -> dict[str, str]:
