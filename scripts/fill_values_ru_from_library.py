@@ -728,6 +728,12 @@ class _Line:
     others: dict[str, ET.Element | None]  # en_el / zh_cn_el / zh_el
 
 
+def _keeps_ru(src: ET.Element, ru: ET.Element | None) -> bool:
+    """Узел values-ru с разметкой или готовым переводом: исходником не заменяем,
+    даже если перевод плоский, а в values/ есть <annotation>/<b>."""
+    return ru is not None and (len(ru) > 0 or is_apk_ru_done(src.text or "", ru.text))
+
+
 def _merge_with_ru(
     root_def: ET.Element,
     root_ru: ET.Element | None,
@@ -761,8 +767,7 @@ def _merge_with_ru(
                 # пересборка элемента уничтожила бы дочерние узлы вместе с их
                 # плейсхолдерами. Переносим узел целиком (приоритет у готового ru)
                 # и не переводим — словарь хранит только плоский текст.
-                ru_has_children = ru_node is not None and len(ru_node) > 0
-                merged_root.append(fvr._deep_copy_el(ru_node if ru_has_children else child))
+                merged_root.append(fvr._deep_copy_el(ru_node if _keeps_ru(child, ru_node) else child))
                 report.stats.unchanged += 1
                 continue
             parent = merged_root
@@ -777,7 +782,7 @@ def _merge_with_ru(
         # Ключи с сертификатами и т.п. всегда как в values/.
         locked = tag == "string" and fvr._values_ru_never_override(name)
         for sub, src, ru in items:
-            if ru is not None and len(ru) > 0:
+            if _keeps_ru(src, ru) and (len(ru) > 0 or len(src) > 0):
                 tgt = fvr._deep_copy_el(ru)
             elif len(src) > 0:
                 tgt = fvr._deep_copy_el(src)
@@ -823,6 +828,14 @@ def _read_ru(path: Path) -> ET.Element | None:
     """values-ru перед перезаписью. Повреждённый файл — не «пустой»: иначе мы
     собрали бы его заново из values/ и стёрли все переводы."""
     return assert_resources_xml_readable(path) if path.is_file() else None
+
+
+def _has_code_array_copies(module_dir: Path, ru_path: Path) -> bool:
+    if not ru_path.is_file():
+        return False
+    root_def = ET.parse(module_dir / "res" / "values" / ru_path.name).getroot()
+    codes = {el.get("name") for el in root_def if is_code_array(el)}
+    return any(el.get("name") in codes for el in ET.parse(ru_path).getroot())
 
 
 def _fill_one_xml(
@@ -1207,7 +1220,8 @@ def fill_module(
         if merged_root is not None and ru_path is not None:
             merged_by_xml[xml_name] = (merged_root, ru_path)
             translated_total += n_new
-            changed_since_save += n_new
+            # старые копии массивов кодов убираем, даже если переводить нечего
+            changed_since_save += n_new or _has_code_array_copies(module_dir, ru_path)
             if changed_since_save >= save_every:
                 flush_all()
 

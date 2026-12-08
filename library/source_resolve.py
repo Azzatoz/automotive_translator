@@ -369,6 +369,10 @@ _VERSION_FIELD_RE = re.compile(
 )
 
 
+# Анимационные кривые: path(M 0,0 C …), cubic-bezier(0.2, 0, 0, 1)
+_EASING_RE = re.compile(r"(?:path|cubic-bezier|steps)\(\s*[Mm\d.-][^()]*\)$")
+
+
 def _looks_like_svg_path(text: str) -> bool:
     s = text.strip()
     if not s.startswith(("M", "m")):
@@ -419,7 +423,7 @@ def looks_technical(text: str) -> bool:
         return True
     if _ANDROID_COMPONENT_RE.match(s) or _COMMA_IDENT_RE.match(s):
         return True
-    if _looks_like_svg_path(s):
+    if _looks_like_svg_path(s) or _EASING_RE.match(s):
         return True
     if _FONT_FAMILY_RE.match(s) or _HYPHENATED_ID_RE.match(s):
         return True

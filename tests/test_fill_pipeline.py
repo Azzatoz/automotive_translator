@@ -135,3 +135,32 @@ def test_library_overwrite_replaces_old_translation(make_module, tmp_path):
     assert _read(module, "strings.xml")["known"] == "Старое"
     _library(module, tmp_path, library_overwrite=True)
     assert _read(module, "strings.xml")["known"] == "Обогрев сиденья"
+
+
+@pytest.mark.parametrize("mode", [_library, _ensure])
+def test_fill_keeps_flat_translation_of_markup_and_easing_path(mode, make_module, tmp_path):
+    curve = "path(M 0,0 C 0.05, 0, 0.1, 0.06, 1, 1)"
+    module = make_module(files={
+        "values/strings.xml": '<string name="warn">See <b>more</b></string>'
+                              f'<string name="ease">{curve}</string>',
+        "values/arrays.xml": '<string-array name="a"><item>See <b>more</b></item></string-array>',
+        "values-ru/strings.xml": '<string name="warn">Подробнее</string>'
+                                 f'<string name="ease">{curve}</string>',
+        "values-ru/arrays.xml": '<string-array name="a"><item>Подробнее</item></string-array>',
+    })
+    bogus = {curve: "путь(М 0,0)"}
+    if mode is _ensure:
+        mode(module, {"en": bogus, "zh": {}}, tmp_path)
+    else:
+        mode(module, tmp_path, string_map=bogus)
+    assert _read(module, "strings.xml") == {"warn": "Подробнее", "ease": curve}
+    assert _read(module, "arrays.xml")["a"] == ["Подробнее"]
+
+
+def test_code_array_copies_removed_even_with_nothing_to_translate(make_module, tmp_path):
+    module = make_module(files={
+        "values/arrays.xml": '<string-array name="mode_values"><item>0</item></string-array>',
+        "values-ru/arrays.xml": '<string-array name="mode_values"><item>ноль</item></string-array>',
+    })
+    _library(module, tmp_path)
+    assert _read(module, "arrays.xml") == {}
