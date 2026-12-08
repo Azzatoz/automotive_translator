@@ -6,12 +6,10 @@
 
 ## Какой интерфейс запускается
 
-| Файл | Интерфейс | Когда использовать |
-|------|-----------|-------------------|
-| **`run.bat`** | **Tauri** (основной GUI) | По умолчанию |
-| `run_tauri.bat` | то же | Алиас `run.bat` |
-| `run_pyqt.bat` | PyQt (`python gui.py`) | Резерв; нужен PyQt6 |
-| `bin\APK Translator.exe` | Tauri напрямую | Ищет `core\` в `..\core` от `bin\` |
+| Файл | Интерфейс |
+|------|-----------|
+| **`run.bat`** | PyQt (`gui.py`) — основной, весь функционал |
+| `run_tauri.bat` | Tauri (`bin\APK Translator.exe`) — второй GUI, отстаёт по функциям |
 
 ## Что нужно заранее
 
@@ -48,12 +46,11 @@
 
 ```
 core\                       скрипты, gui_pkg, словари
-bin\APK Translator.exe        Tauri GUI
-run.bat                       основной запуск (Tauri)
-run_tauri.bat                 алиас run.bat
-run_pyqt.bat                  PyQt (резерв)
-APK Translator Setup.exe      NSIS-установщик GUI (опционально, без core)
-README.md                     эта инструкция
+bin\APK Translator.exe       Tauri GUI
+run.bat                     основной запуск (PyQt)
+run_tauri.bat               запуск Tauri
+APK Translator Setup.exe    NSIS-установщик GUI (опционально, без core)
+README.md                   эта инструкция
 ```
 
 Словари: `core\data\dictionaries\`. Их можно заменить своими (сделайте резервную копию).

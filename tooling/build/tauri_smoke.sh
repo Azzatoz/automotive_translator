@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TAURI_DIR="$ROOT/tauri-gui"
-BRIDGE="$ROOT/src/scripts/tauri_bridge.py"
+BRIDGE="$ROOT/scripts/tauri_bridge.py"
 BIN="$TAURI_DIR/src-tauri/target/release/tauri-gui"
 
 pass() { echo "  OK  $*"; }

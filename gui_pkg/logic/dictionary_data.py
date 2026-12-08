@@ -11,7 +11,7 @@ from gui_pkg.config import DICT_EN, DICT_ZH, REPO_ROOT
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
 from library_persist import load_track_map  # noqa: E402
-from source_resolve import is_placeholder_ru  # noqa: E402
+from source_resolve import is_placeholder_ru as is_placeholder_ru  # noqa: E402, F401
 
 PENDING_FILES: list[tuple[str, Path]] = [
     ("en", REPO_ROOT / "data" / "pending" / "translation_library_ru_en_pending.json"),

@@ -4,20 +4,27 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 set "AUTOMOTIVE_TRANSLATOR_ROOT=%~dp0core"
 set "PATH=%AUTOMOTIVE_TRANSLATOR_ROOT%\vendor\apktools;%PATH%"
-set "GUI_EXE=%~dp0bin\APK Translator.exe"
 
 where python >nul 2>&1
 if errorlevel 1 (
   echo Установите Python 3: https://www.python.org/downloads/
+  echo Включите "Add python.exe to PATH".
   pause
   exit /b 1
 )
 
-if not exist "%GUI_EXE%" (
-  echo Не найден: bin\APK Translator.exe
-  echo Соберите: powershell -ExecutionPolicy Bypass -File scripts\build\build_windows_app.ps1
-  echo Или запустите PyQt: run_pyqt.bat
+if not exist "%AUTOMOTIVE_TRANSLATOR_ROOT%\gui.py" (
+  echo Не найден: core\gui.py — пересоберите windows_app.
   pause
   exit /b 1
 )
-start "" "%GUI_EXE%" %*
+
+python -c "import PyQt6" 2>nul
+if errorlevel 1 (
+  echo Установка PyQt6...
+  python -m pip install -r "%AUTOMOTIVE_TRANSLATOR_ROOT%\requirements\gui.txt"
+  if errorlevel 1 ( pause & exit /b 1 )
+)
+
+cd /d "%AUTOMOTIVE_TRANSLATOR_ROOT%"
+python gui.py %*

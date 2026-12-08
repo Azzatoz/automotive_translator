@@ -61,12 +61,12 @@ fn repo_root() -> Result<PathBuf, String> {
         }
     }
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    if let Ok(root) = bridge_root(&manifest.join("../../src")) {
+    if let Some(root) = bridge_root(&manifest.join("../..")) {
         return Ok(root);
     }
     Err(format!(
         "Не найден scripts/tauri_bridge.py (ожидался {:?})",
-        manifest.join("../../src")
+        manifest.join("../..")
     ))
 }
 

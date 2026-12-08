@@ -13,6 +13,8 @@ from gui_pkg.config import TRANSLATABLE_XML
 if TYPE_CHECKING:  # только аннотация — иначе цикл scanner → logic → сюда → scanner
     from gui_pkg.scanner import ModuleInfo
 from source_resolve import (
+    complete_array,
+    parse_xml,
     elements_by_key,
     find_item_quantity,
     load_locale_roots,
@@ -169,7 +171,10 @@ def apply_hit_ru_updates(
         except ET.ParseError:
             continue
         changed = False
+        def_root = parse_xml(module_path / "res" / "values" / xml_name)
         for key, tag, name, sub_key, ru_text in pairs:
+            if tag == "string-array":
+                complete_array(root, def_root, name)
             if _apply_text_to_xml(
                 root, tag=tag, name=name, sub_key=sub_key, ru_text=ru_text
             ):

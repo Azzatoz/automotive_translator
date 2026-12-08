@@ -16,7 +16,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMenu,
@@ -1088,11 +1087,6 @@ class MainWindow(QMainWindow):
         self._cmd_coord.request_refresh_after_command(reload_modules=True)
         self._runner.run_single(args, "fill --ensure-dictionary (заглушки)")
         self._show_log_tab()
-
-    def _current_module_name(self) -> str | None:
-        if self._module_sidebar:
-            return self._module_sidebar.current_module_name()
-        return None
 
     def _current_module(self) -> ModuleInfo | None:
         if self._session is not None:

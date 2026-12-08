@@ -124,11 +124,16 @@ def _sdk_search_roots() -> list[Path]:
 
 
 def _find_zipalign_in_android_home() -> Path | None:
+    # На Windows бинарь называется zipalign.exe — без второго паттерна build-tools
+    # с этой платформы никогда не находился, даже когда SDK стоял штатно.
     for root in _sdk_search_roots():
         build_tools = root / "build-tools"
         if not build_tools.is_dir():
             continue
-        candidates = sorted(build_tools.glob("*/zipalign"), key=lambda p: p.parent.name)
+        candidates = sorted(
+            [*build_tools.glob("*/zipalign"), *build_tools.glob("*/zipalign.exe")],
+            key=lambda p: p.parent.name,
+        )
         for candidate in reversed(candidates):
             if _is_native_executable(candidate):
                 return candidate
@@ -140,10 +145,17 @@ def _zipalign_lib_dir() -> Path:
 
 
 def _zipalign_libs_ok() -> bool:
+    # libc++.so — зависимость ELF-бинарника zipalign на Linux/macOS. На Windows
+    # zipalign.exe — PE, никакой lib64/libc++.so ему не нужно (и в SDK для
+    # Windows build-tools его просто нет — там только *.dll рядом с *.exe).
+    if sys.platform.startswith("win"):
+        return True
     return (_zipalign_lib_dir() / "libc++.so").is_file()
 
 
 def _zipalign_run_env() -> dict[str, str]:
+    if sys.platform.startswith("win"):
+        return {}
     lib_dir = _zipalign_lib_dir()
     if not _zipalign_libs_ok():
         return {}
@@ -153,11 +165,14 @@ def _zipalign_run_env() -> dict[str, str]:
 
 
 def _copy_zipalign_bundle(src: Path) -> None:
-    """Скопировать zipalign и libc++.so из build-tools в vendor/apktools."""
-    zipalign_dst = VENDOR_APKTOOLS / "zipalign"
+    """Скопировать zipalign (+ libc++.so вне Windows) из build-tools в vendor/apktools."""
+    zipalign_dst = _vendor_zipalign_path()
     VENDOR_APKTOOLS.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, zipalign_dst)
     zipalign_dst.chmod(zipalign_dst.stat().st_mode | 0o111)
+
+    if sys.platform.startswith("win"):
+        return
 
     lib_src = src.parent / "lib64" / "libc++.so"
     if not lib_src.is_file():
@@ -171,9 +186,13 @@ def _copy_zipalign_bundle(src: Path) -> None:
     lib_dst.chmod(lib_dst.stat().st_mode | 0o111)
 
 
+def _vendor_zipalign_path() -> Path:
+    return VENDOR_APKTOOLS / ("zipalign.exe" if sys.platform.startswith("win") else "zipalign")
+
+
 def _ensure_vendor_zipalign(*, force: bool = False) -> Path:
     """Взять zipalign + libc++.so из Android SDK и положить в vendor/apktools."""
-    zipalign_dst = VENDOR_APKTOOLS / "zipalign"
+    zipalign_dst = _vendor_zipalign_path()
     if zipalign_dst.is_file() and not _is_native_executable(zipalign_dst):
         zipalign_dst.unlink()
     if (
@@ -204,7 +223,7 @@ def _ensure_vendor_zipalign(*, force: bool = False) -> Path:
 
 def _vendor_zipalign() -> Path:
     """zipalign только из vendor/apktools; при отсутствии — один раз подтянуть из SDK."""
-    vendor = VENDOR_APKTOOLS / "zipalign"
+    vendor = _vendor_zipalign_path()
     if vendor.is_file() and _is_native_executable(vendor) and _zipalign_libs_ok():
         return vendor
     return _ensure_vendor_zipalign()
@@ -300,9 +319,9 @@ def setup_vendor_tools(*, force: bool = False) -> dict:
             source_label = str(root)
             copy_if_needed(apktool, VENDOR_APKTOOLS / "apktool.jar")
             copy_if_needed(root / "apksigner.jar", VENDOR_APKTOOLS / "apksigner.jar")
-            zipalign_src = root / "zipalign"
-            if zipalign_src.is_file() and _is_native_executable(zipalign_src):
-                copy_if_needed(zipalign_src, VENDOR_APKTOOLS / "zipalign", executable=True)
+            zipalign_src = _vendor_zipalign_path().name
+            if (root / zipalign_src).is_file() and _is_native_executable(root / zipalign_src):
+                copy_if_needed(root / zipalign_src, _vendor_zipalign_path(), executable=True)
             copy_if_needed(
                 root / "Deepal" / "deepal_cert.pk8",
                 VENDOR_APKTOOLS / "keys" / "deepal" / "deepal_cert.pk8",
@@ -315,7 +334,6 @@ def setup_vendor_tools(*, force: bool = False) -> dict:
             copy_if_needed(root / "testkey.x509.pem", VENDOR_APKTOOLS / "keys" / "testkey.x509.pem")
             break
 
-    zipalign_dst = VENDOR_APKTOOLS / "zipalign"
     try:
         _ensure_vendor_zipalign(force=force)
     except ApkToolchainError:
@@ -567,6 +585,24 @@ _FATAL_ADB_MARKERS = (
     "device offline",
 )
 
+# Кастомный shell этой прошивки (Changan/WT) требует пароль после КАЖДОЙ
+# команды `adb shell …` и `adb remount` — сам процесс печатает
+# "please input verify password:" и ждёт строку на stdin. `adb root` и
+# `adb push`/`adb pull` идут в обход этого шелла, пароль им не нужен.
+#
+# Без пароля на stdin устройство не зависает — оно СРАЗУ уходит в цикл
+# "verify failed!" на пустом вводе и печатает его бесконечно, пока adb не
+# оборвут снаружи (за 8 секунд — 64 МБ вывода). Поэтому пароль подаётся
+# всегда и без исключений; переопределяется переменной окружения на случай
+# другой прошивки/пароля.
+DEVICE_SHELL_VERIFY_PASSWORD = os.environ.get("DEVICE_SHELL_VERIFY_PASSWORD", "")
+_SHELL_LIKE_SUBCOMMANDS = ("shell", "remount")
+# shell/remount без пароля мгновенно уходят в цикл "verify failed!" — им хватает
+# минуты. push/pull больших APK по медленному adb-over-WiFi легитимно идут дольше,
+# поэтому для них страховочный таймаут на порядок больше, но не отсутствует.
+_ADB_TIMEOUT_SEC = 60
+_ADB_TRANSFER_TIMEOUT_SEC = 600
+
 
 def _adb_run(
     tc: ApkToolchain | None,
@@ -580,8 +616,26 @@ def _adb_run(
     if not adb:
         raise ApkToolchainError("adb не найден в PATH. Установите Android platform-tools.")
     cmd = [adb, *args]
-    print(f"[{label}] $ {' '.join(cmd)}", flush=True)
-    proc = subprocess.run(cmd, text=True, capture_output=True)
+    needs_password = bool(args) and args[0] in _SHELL_LIKE_SUBCOMMANDS
+    stdin_text = f"{DEVICE_SHELL_VERIFY_PASSWORD}\n" if needs_password else None
+    timeout = _ADB_TIMEOUT_SEC if needs_password else _ADB_TRANSFER_TIMEOUT_SEC
+    print(f"[{label}] $ {' '.join(cmd)}" + (" (+ пароль на stdin)" if needs_password else ""), flush=True)
+    try:
+        proc = subprocess.run(
+            cmd, text=True, capture_output=True, input=stdin_text, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as exc:
+        # Наблюдалось: без stdin устройство уходит в цикл "verify failed!" —
+        # таймаут здесь единственная страховка, если пароль вдруг не подошёл
+        # или подкоманда всё же не относится к _SHELL_LIKE_SUBCOMMANDS.
+        raise ApkToolchainError(
+            f"adb: команда не ответила за {timeout} с ({' '.join(cmd)}). "
+            + (
+                "Возможно, устройство ждёт пароль верификации шелла на stdin."
+                if needs_password
+                else "Проверьте подключение устройства и повторите операцию."
+            )
+        ) from exc
     if proc.stdout:
         print(proc.stdout.rstrip(), flush=True)
     if proc.stderr:
@@ -592,6 +646,11 @@ def _adb_run(
             raise ApkToolchainError(
                 f"adb: {marker}. Проверьте подключение устройства и повторите операцию."
             )
+    if needs_password and "verify failed" in combined:
+        raise ApkToolchainError(
+            f"adb: устройство отклонило пароль верификации шелла ({' '.join(cmd)}). "
+            "Проверьте DEVICE_SHELL_VERIFY_PASSWORD."
+        )
     return proc
 
 

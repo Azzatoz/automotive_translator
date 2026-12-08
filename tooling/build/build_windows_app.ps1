@@ -1,5 +1,5 @@
 # Сборка exe и обновление windows_app\ (только для разработчика, НА Windows).
-#   powershell -ExecutionPolicy Bypass -File scripts\build\build_windows_app.ps1
+#   powershell -ExecutionPolicy Bypass -File tooling\build\build_windows_app.ps1
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -8,7 +8,7 @@ $TauriDir = Join-Path $Root "tauri-gui"
 
 if (-not (Test-Path (Join-Path $WinApp "core\scripts\tauri_bridge.py"))) {
     Write-Host "==> core (нет windows_app\core — копируем)"
-    & (Join-Path $Root "scripts\build\assemble_windows_app.ps1") -SkipTauri
+    & (Join-Path $Root "tooling\build\assemble_windows_app.ps1") -SkipTauri
 }
 
 Write-Host "==> tauri build"

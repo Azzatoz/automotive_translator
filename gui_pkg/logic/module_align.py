@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ambiguous_sources import any_variant_matches, is_ambiguous
+from keep_as_is import is_never_translate
+from source_resolve import CYRILLIC_RE
 from gui_pkg.logic.placeholder_editor import (
     PlaceholderRow,
     collect_all_module_rows,
@@ -62,6 +64,9 @@ def collect_module_dict_mismatches(module_path: Path) -> list[ModuleDictMismatch
         if not row_accepts_ru(row, dict_ru):
             continue
         apk_ru = (row.ru or "").strip()
+        # строка из «не переводить», но человек уже перевёл её сам — не расхождение
+        if is_never_translate(dict_ru) and CYRILLIC_RE.search(apk_ru):
+            continue
         if apk_ru == dict_ru:
             continue
         if not is_untranslated_ru(row.ru, row.source, track=row.track) and apk_ru == dict_ru:

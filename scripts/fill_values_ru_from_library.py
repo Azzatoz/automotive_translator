@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -45,8 +46,12 @@ sys.path.insert(0, str(REPO_ROOT / "functions"))
 sys.path.insert(0, str(REPO_ROOT / "library"))
 
 import fill_values_ru as fvr  # noqa: E402
-from library_persist import load_track_map, save_track_map  # noqa: E402
+from keep_as_is import is_never_translate  # noqa: E402
+from needs_review import mark_for_review  # noqa: E402
+from library_persist import atomic_write_text, load_track_map, save_track_map  # noqa: E402
 from source_resolve import (  # noqa: E402
+    CYRILLIC_RE,
+    parse_xml,
     PLACEHOLDER_RU,
     SourceVariant,
     Track,
@@ -57,7 +62,8 @@ from source_resolve import (  # noqa: E402
     elements_by_key,
     ensure_ru_from_track_maps,
     find_item_quantity,
-    is_android_resource_reference,
+    is_code_array,
+    format_specs_mismatch,
     is_apk_ru_done,
     is_placeholder_ru,
     is_real_translation,
@@ -343,6 +349,45 @@ def _load_string_maps(*paths: Path) -> dict[str, str]:
     return merged
 
 
+def _text_rows(root: ET.Element | None, xml_name: str):
+    """(row_id как в редакторе GUI, элемент с текстом)."""
+    for el in root if root is not None else []:
+        name = el.get("name")
+        if el.tag == "string":
+            yield f"{xml_name}::string/{name}", el
+        elif el.tag == "plurals":
+            for it in el.findall("item"):
+                yield f"{xml_name}::plurals/{name}#q={it.get('quantity')}", it
+        elif el.tag == "string-array":
+            for i, it in enumerate(el.findall("item")):
+                yield f"{xml_name}::array/{name}#[{i}]", it
+
+
+def _remind_never_translate(module_dir: Path, ru_path: Path, merged_root: ET.Element) -> None:
+    """Перед записью values-ru. Строки, оставленные по do_not_translate.txt,
+    помечаем «на проверку»; уже стоящий русский текст (ручную правку) не трогаем."""
+    old = {rid: el.text or "" for rid, el in _text_rows(parse_xml(ru_path), ru_path.name)}
+    kept: list[tuple[str, str]] = []
+    for rid, el in _text_rows(merged_root, ru_path.name):
+        if not is_never_translate(el.text):
+            continue
+        before = old.get(rid)
+        if before and CYRILLIC_RE.search(before):
+            el.text = before
+        elif before != el.text:
+            kept.append((rid, el.text or ""))
+    if not kept:
+        return
+    mark_for_review(module_dir.name, [rid for rid, _ in kept])
+    for rid, text in kept:
+        print(f"[проверьте] {module_dir.name} {rid}: оставлено «{text}»", flush=True)
+    print(
+        f"[проверьте] {module_dir.name}: {len(kept)} строк по списку «не переводить» — "
+        "пройдитесь по ним вручную (ПКМ по модулю → «Проверить на устройстве»)",
+        flush=True,
+    )
+
+
 def _discover_modules(root: Path) -> list[Path]:
     """Один модуль, если у root есть res/values; иначе — подкаталоги с res/values."""
     if not root.is_dir():
@@ -355,17 +400,27 @@ def _discover_modules(root: Path) -> list[Path]:
 
 
 def _checkpoint_path(module_dir: Path, tools_dir: Path) -> Path:
+    # Только имени каталога мало: модули с одинаковым basename в разных деревьях
+    # (или последовательные -m из разных корней) делили один чекпоинт, и resume
+    # молча пропускал уже «сделанные» в чужом модуле ключи.
     safe = module_dir.name.replace("/", "_")
+    digest = hashlib.sha1(str(module_dir.resolve()).encode("utf-8")).hexdigest()[:10]
     d = tools_dir / "checkpoints"
     d.mkdir(parents=True, exist_ok=True)
-    return d / f"{safe}_fill_library_ru.json"
+    return d / f"{safe}_{digest}_fill_library_ru.json"
 
 
-def _load_checkpoint(path: Path) -> set[str]:
+def _load_checkpoint(path: Path, *, module_dir: Path | None = None) -> set[str]:
     if not path.is_file():
         return set()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            module_dir is not None
+            and data.get("module")
+            and Path(str(data["module"])) != module_dir.resolve()
+        ):
+            return set()
         return set(data.get("done_keys", []))
     except (json.JSONDecodeError, OSError):
         return set()
@@ -417,7 +472,9 @@ def _save_checkpoint(path: Path, done_keys: set[str], meta: dict[str, Any]) -> N
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         **meta,
     }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    # atomic_write_text (library_persist): tmp + fsync + replace, чтобы crash
+    # посреди записи не оставлял битый JSON.
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
 def make_translator(
@@ -465,6 +522,11 @@ def make_translator(
             string_map, vlist, values_en_first=values_en_first
         )
         if ru_hit is not None and matched_src is not None:
+            if format_specs_mismatch(matched_src, ru_hit):
+                raise NotInLibrary(
+                    f"в словаре другой набор %-плейсхолдеров: "
+                    f"{matched_src!r} → {ru_hit!r}"
+                )
             report.record_library(
                 module=module_name,
                 resource_key=resource_key,
@@ -487,6 +549,10 @@ def make_translator(
             ru = string_map[src]
             track = classify_track_for_text(src)
             if is_usable_library_ru(src, ru, track=track):
+                if format_specs_mismatch(src, ru):
+                    raise NotInLibrary(
+                        f"в словаре другой набор %-плейсхолдеров: {src!r} → {ru!r}"
+                    )
                 report.record_library(
                     module=module_name,
                     resource_key=resource_key,
@@ -564,6 +630,19 @@ def _should_skip_ensure(
     if is_placeholder_ru(ru_text):
         return False
     return fvr._should_skip_filled_ru(skip_existing, ru_text, source_text)
+
+
+def _restore_blank_array_items(root_def: ET.Element, merged_root: ET.Element) -> None:
+    """Заглушка « » в массиве даёт пустой пункт списка — возвращаем исходник
+    (строка всё равно останется в «заглушках»)."""
+    sources = elements_by_key(root_def)
+    for arr in merged_root.findall("string-array"):
+        src = sources.get(("string-array", arr.get("name", "")))
+        if src is None:
+            continue
+        for item, src_item in zip(arr.findall("item"), src.findall("item")):
+            if item.text == PLACEHOLDER_RU and (src_item.text or "").strip():
+                item.text = src_item.text
 
 
 def _final_ensure_ru(ru_val: str, existing_ru: str | None) -> str:
@@ -691,11 +770,23 @@ def _fill_one_xml(
         ru_node = ru_match[0] if ru_match else None
 
         if child.tag == "string":
+            ru_has_children = ru_node is not None and len(ru_node) > 0
+            if len(child) > 0 or ru_has_children:
+                # Вложенная разметка (<xliff:g>, <b>, …) не выражается плоским .text:
+                # пересборка элемента уничтожила бы дочерние узлы вместе с их
+                # плейсхолдерами. Переносим узел целиком (приоритет у готового ru)
+                # и не переводим — словарь хранит только плоский текст.
+                merged_root.append(fvr._deep_copy_el(ru_node if ru_has_children else child))
+                report.stats.unchanged += 1
+                continue
             new_el = ET.Element("string", child.attrib)
             if fvr._values_ru_never_override(name):
                 new_el.text = child.text or ""
             else:
-                new_el.text = (ru_node.text if ru_node is not None else None) or child.text or ""
+                # Пустая строка в values-ru — осознанный перевод («»), не повод
+                # возвращать исходник; отличаем None от "".
+                ru_text = ru_node.text if ru_node is not None else child.text
+                new_el.text = ru_text if ru_text is not None else ""
             merged_root.append(new_el)
             sk = f"{xml_name}::string/{name}"
             if sk in done_keys or fvr._values_ru_never_override(name):
@@ -758,8 +849,13 @@ def _fill_one_xml(
             for item in child.findall("item"):
                 q = item.attrib.get("quantity", "")
                 ru_item = fvr._find_item_quantity(ru_node, q) if ru_node is not None else None
-                ni = ET.Element("item", item.attrib)
-                ni.text = (ru_item.text if ru_item is not None else None) or item.text or ""
+                if len(item) > 0 or (ru_item is not None and len(ru_item) > 0):
+                    ni = fvr._deep_copy_el(ru_item if ru_item is not None and len(ru_item) > 0 else item)
+                else:
+                    ni = ET.Element("item", item.attrib)
+                    # Пустое значение — осознанное, не откатываемся к исходнику.
+                    ru_text = ru_item.text if ru_item is not None else item.text
+                    ni.text = ru_text if ru_text is not None else ""
                 new_pl.append(ni)
             merged_root.append(new_pl)
             for item in child.findall("item"):
@@ -771,6 +867,9 @@ def _fill_one_xml(
                 src_it = fvr._find_item_quantity(child, q)
                 tgt_it = fvr._find_item_quantity(new_pl, q)
                 if src_it is None or tgt_it is None:
+                    continue
+                if len(src_it) > 0:
+                    report.stats.unchanged += 1
                     continue
 
                 def _pl_text(el: ET.Element) -> str:
@@ -827,6 +926,9 @@ def _fill_one_xml(
                     continue
                 pending.append((sk, f"plurals/{name}#quantity={q}", src_it, tgt_it, variants))
 
+        elif is_code_array(child):
+            continue  # в values-ru не пишем (и убираем старую копию)
+
         elif child.tag == "string-array":
             en_node = en_map.get(key)
             zh_cn_node = zh_cn_map.get(key)
@@ -834,16 +936,24 @@ def _fill_one_xml(
             new_arr = ET.Element("string-array", child.attrib)
             ru_items = list(ru_node.findall("item")) if ru_node is not None else []
             for i, item in enumerate(child.findall("item")):
-                ni = ET.Element("item")
-                if i < len(ru_items) and ru_items[i].text:
-                    ni.text = ru_items[i].text
+                if len(item) > 0:
+                    ru_it_el = ru_items[i] if i < len(ru_items) else None
+                    ni = fvr._deep_copy_el(
+                        ru_it_el if ru_it_el is not None and len(ru_it_el) > 0 else item
+                    )
                 else:
-                    ni.text = item.text or ""
+                    ni = ET.Element("item", item.attrib)
+                    # Пустое значение — осознанное, не откатываемся к исходнику.
+                    ru_text = ru_items[i].text if i < len(ru_items) else item.text
+                    ni.text = ru_text if ru_text is not None else ""
                 new_arr.append(ni)
             merged_root.append(new_arr)
             for i, item in enumerate(child.findall("item")):
                 sk = f"{xml_name}::array/{name}#[{i}]"
                 if sk in done_keys:
+                    continue
+                if len(item) > 0:
+                    report.stats.unchanged += 1
                     continue
                 tgt_it = new_arr.findall("item")[i]
                 ru_it = ru_items[i].text if i < len(ru_items) else None  # noqa: PLR2004
@@ -941,6 +1051,16 @@ def _fill_one_xml(
             print(f"  [{idx}/{total}] {res_key}", flush=True)
             _prog(phase="item", module=module_name, xml=xml_name, idx=idx, total=total, key=res_key)
 
+    _restore_blank_array_items(root_def, merged_root)
+
+    # Ключи, существующие только в values-ru (в values их нет): переносим как есть,
+    # иначе перезапись файла молча удаляла бы локальные переводы.
+    if root_ru is not None:
+        def_keys = {(el.tag, el.attrib.get("name")) for el in root_def}
+        for el in root_ru:
+            if (el.tag, el.attrib.get("name")) not in def_keys:
+                merged_root.append(fvr._deep_copy_el(el))
+
     return errors, merged_root, values_ru_path
 
 
@@ -994,11 +1114,18 @@ def _fill_one_xml_ensure(
         ru_node = ru_match if ru_match is not None else None
 
         if child.tag == "string":
+            ru_has_children = ru_node is not None and len(ru_node) > 0
+            if len(child) > 0 or ru_has_children:
+                merged_root.append(fvr._deep_copy_el(ru_node if ru_has_children else child))
+                report.stats.unchanged += 1
+                continue
             new_el = ET.Element("string", child.attrib)
             if fvr._values_ru_never_override(name):
                 new_el.text = child.text or ""
             else:
-                new_el.text = (ru_node.text if ru_node is not None else None) or child.text or ""
+                # Пустая строка в values-ru — осознанный перевод, отличаем None от "".
+                ru_text = ru_node.text if ru_node is not None else child.text
+                new_el.text = ru_text if ru_text is not None else ""
 
             merged_root.append(new_el)
             if fvr._values_ru_never_override(name):
@@ -1067,8 +1194,12 @@ def _fill_one_xml_ensure(
             for item in child.findall("item"):
                 q = item.attrib.get("quantity", "")
                 ru_item = find_item_quantity(ru_node, q) if ru_node is not None else None
-                ni = ET.Element("item", item.attrib)
-                ni.text = (ru_item.text if ru_item is not None else None) or item.text or ""
+                if len(item) > 0 or (ru_item is not None and len(ru_item) > 0):
+                    ni = fvr._deep_copy_el(ru_item if ru_item is not None and len(ru_item) > 0 else item)
+                else:
+                    ni = ET.Element("item", item.attrib)
+                    ru_text = ru_item.text if ru_item is not None else item.text
+                    ni.text = ru_text if ru_text is not None else ""
                 new_pl.append(ni)
 
             merged_root.append(new_pl)
@@ -1078,6 +1209,9 @@ def _fill_one_xml_ensure(
                 src_it = find_item_quantity(child, q)
                 tgt_it = find_item_quantity(new_pl, q)
                 if src_it is None or tgt_it is None:
+                    continue
+                if len(src_it) > 0:
+                    report.stats.unchanged += 1
                     continue
                 ru_item = find_item_quantity(ru_node, q) if ru_node is not None else None
 
@@ -1139,6 +1273,9 @@ def _fill_one_xml_ensure(
                     tgt_it.text = _final_ensure_ru(ru_val, ru_apk)
                 work += 1
 
+        elif is_code_array(child):
+            continue  # в values-ru не пишем (и убираем старую копию)
+
         elif child.tag == "string-array":
             new_arr = ET.Element("string-array", child.attrib)
             ru_items = list(ru_node.findall("item")) if ru_node is not None else []
@@ -1147,15 +1284,22 @@ def _fill_one_xml_ensure(
             zh_node = zh_map.get(key)
 
             for i, item in enumerate(child.findall("item")):
-                ni = ET.Element("item")
-                if i < len(ru_items) and ru_items[i].text:
-                    ni.text = ru_items[i].text
+                if len(item) > 0:
+                    ru_it_el = ru_items[i] if i < len(ru_items) else None
+                    ni = fvr._deep_copy_el(
+                        ru_it_el if ru_it_el is not None and len(ru_it_el) > 0 else item
+                    )
                 else:
-                    ni.text = item.text or ""
+                    ni = ET.Element("item", item.attrib)
+                    ru_text = ru_items[i].text if i < len(ru_items) else item.text
+                    ni.text = ru_text if ru_text is not None else ""
                 new_arr.append(ni)
             merged_root.append(new_arr)
 
             for i, item in enumerate(child.findall("item")):
+                if len(item) > 0:
+                    report.stats.unchanged += 1
+                    continue
                 tgt_it = new_arr.findall("item")[i]
                 ru_it = ru_items[i].text if i < len(ru_items) else None  # noqa: PLR2004
 
@@ -1218,6 +1362,16 @@ def _fill_one_xml_ensure(
         else:
             merged_root.append(fvr._deep_copy_el(child))
 
+    _restore_blank_array_items(root_def, merged_root)
+
+    # Ключи, существующие только в values-ru: переносим как есть, чтобы
+    # перезапись файла не удаляла локальные переводы.
+    if root_ru is not None:
+        def_keys = {(el.tag, el.attrib.get("name")) for el in root_def}
+        for el in root_ru:
+            if (el.tag, el.attrib.get("name")) not in def_keys:
+                merged_root.append(fvr._deep_copy_el(el))
+
     if work:
         print(f"[{module_name}] {xml_name}: обработано {work} (словарь/заглушка)", flush=True)
 
@@ -1236,11 +1390,12 @@ def fill_module_ensure_dictionary(
     placeholder_ru: str,
     xml_files: tuple[str, ...],
     report: SessionReport,
-) -> None:
+) -> int:
     dirty_tracks: set[Track] = set()
     reg0 = report.stats.registered_placeholder
     app0 = report.stats.applied_from_library
     sync0 = report.stats.synced_to_dictionary
+    errors = 0
 
     merged_by_xml: dict[str, tuple[ET.Element, Path]] = {}
     values_en_first = _log_values_en_coverage(module_dir, lang_filter=False)
@@ -1265,10 +1420,12 @@ def fill_module_ensure_dictionary(
     if not dry_run:
         for _xml, (merged_root, ru_path) in merged_by_xml.items():
             try:
+                _remind_never_translate(module_dir, ru_path, merged_root)
                 write_resources_xml(ru_path, merged_root, validate=True)
             except ValueError as e:
                 print(f"[err] {e}", file=sys.stderr, flush=True)
                 report.stats.errors += 1
+                errors += 1
                 continue
             print(f"[save] {ru_path}", flush=True)
 
@@ -1287,6 +1444,7 @@ def fill_module_ensure_dictionary(
             f"в словарь из APK {sync_n}, в APK из словаря {app_n}",
             flush=True,
         )
+    return 2 if errors else 0
 
 
 def fill_module(
@@ -1310,7 +1468,9 @@ def fill_module(
     dirty_tracks: set[Track] | None = None,
 ) -> int:
     cp_path = _checkpoint_path(module_dir, tools_dir)
-    done_keys: set[str] = _load_checkpoint(cp_path) if resume else set()
+    done_keys: set[str] = (
+        _load_checkpoint(cp_path, module_dir=module_dir) if resume else set()
+    )
     stats_lib0 = report.stats.library
     lang_skipped0 = report.stats.lang_skipped
 
@@ -1328,6 +1488,7 @@ def fill_module(
             if dry_run:
                 continue
             try:
+                _remind_never_translate(module_dir, ru_path, merged_root)
                 write_resources_xml(ru_path, merged_root, validate=True)
             except ValueError as e:
                 print(f"[err] {e}", file=sys.stderr, flush=True)
@@ -1433,8 +1594,7 @@ def write_report(path: Path, report: SessionReport, *, meta: dict[str, Any]) -> 
         "library_sample": report.library_sample,
         "meta": meta,
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
 def _on_off(flag: bool) -> str:
@@ -1608,7 +1768,9 @@ def main() -> int:
             "zh": load_track_map(library_paths["zh"]),
         }
         both_libs = [library_paths["en"], library_paths["zh"]]
-        string_map = _load_string_maps(*both_libs, *lib_paths)
+        # Явные --library/--extra-library идут первыми: слияние «первый выигрывает»,
+        # пользовательский словарь должен перекрывать автозагруженные en/zh.
+        string_map = _load_string_maps(*lib_paths, *both_libs)
         if not string_map:
             print(f"Пустая библиотека: {both_libs + lib_paths}", file=sys.stderr)
             return 1
@@ -1625,7 +1787,7 @@ def main() -> int:
             library_path_for_track(tools_dir, "en"),
             library_path_for_track(tools_dir, "zh"),
         ]
-        string_map = _load_string_maps(*both_libs, *lib_paths)
+        string_map = _load_string_maps(*lib_paths, *both_libs)
         if not string_map:
             print(f"Пустая библиотека: {both_libs + lib_paths}", file=sys.stderr)
             return 1
@@ -1715,7 +1877,7 @@ def main() -> int:
         _prog(phase="module_start", module=mod.name)
         if args.ensure_dictionary:
             overwrite = not args.no_overwrite
-            fill_module_ensure_dictionary(
+            r = fill_module_ensure_dictionary(
                 mod,
                 track_maps=track_maps,
                 library_paths=library_paths,
@@ -1727,6 +1889,7 @@ def main() -> int:
                 xml_files=xml_files,
                 report=report,
             )
+            rc = max(rc, r)
             _prog(phase="module_done", module=mod.name)
             continue
         module_dirty: set[Track] = set()

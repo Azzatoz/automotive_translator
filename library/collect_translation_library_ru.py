@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 
 # Windows-консоли часто используют кодовые страницы вроде cp1251, где нет
@@ -47,7 +46,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Iterable
 
 _LIB_DIR = Path(__file__).resolve().parent
 if str(_LIB_DIR) not in sys.path:
@@ -61,6 +60,7 @@ from source_resolve import (  # noqa: E402
     canonical_variant,
     collect_source_variants,
     elements_by_key,
+    is_code_array,
     find_item_quantity,
     has_cjk,
     is_placeholder_ru,
@@ -323,14 +323,12 @@ def _iter_pairs_for_track(
                     )
 
         elif tag == "string-array":
+            if def_el is not None and is_code_array(def_el):
+                continue
             n_items = _array_item_count(def_el, en_map.get(key), zh_cn_map.get(key), zh_map.get(key), ru_el)
             en_node = en_map.get(key)
             zh_cn_node = zh_cn_map.get(key)
             zh_node = zh_map.get(key)
-            def_items = list(def_el.findall("item")) if def_el is not None else []
-            en_items = list(en_node.findall("item")) if en_node is not None else []
-            zh_cn_items = list(zh_cn_node.findall("item")) if zh_cn_node is not None else []
-            zh_items = list(zh_node.findall("item")) if zh_node is not None else []
             ru_items = list(ru_el.findall("item")) if ru_el is not None else []
 
             for i in range(n_items):

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import difflib
 import json
-from pathlib import Path
 
 from gui_pkg.config import DICT_EN, DICT_ZH
 

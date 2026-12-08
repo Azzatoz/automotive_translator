@@ -81,7 +81,7 @@
 
 - Подсчёт строк: `python3 scripts/count_py_lines.py --skip Deepal_ApkTranslate_sources_2026-06-19 --skip .cursor`
 - Карта проекта: `roadmap.md`
-- Инструкции: `README_2.md`
+- Инструкции: `README.md`
 
 ---
 

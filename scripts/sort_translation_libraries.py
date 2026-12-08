@@ -42,7 +42,6 @@ def sort_library_file(path: Path, *, dry_run: bool = False) -> tuple[int, int, i
     if not isinstance(sm, dict):
         raise ValueError(f"{path}: нет объекта string_map")
     raw = {str(k): str(v) for k, v in sm.items()}
-    n_ph_before = sum(1 for v in raw.values() if is_placeholder_ru(v))
     ordered = order_string_map(raw)
     n_ph = sum(1 for v in ordered.values() if is_placeholder_ru(v))
     data["string_map"] = ordered

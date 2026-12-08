@@ -1,5 +1,5 @@
 {
-  "source": "/opt/apktools/Resources",
+  "source": "bundled",
   "files": [
     "README.md",
     "apksigner.jar",

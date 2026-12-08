@@ -1,6 +1,6 @@
 # Карта проекта automotive_translator
 
-Документ описывает, **где что лежит** и **что делает каждый компонент**. Инструкции и команды — в **[README_2.md](README_2.md)**.
+Документ описывает, **где что лежит** и **что делает каждый компонент**. Инструкции и команды — в **[README.md](README.md)**.
 
 ## Корень репозитория
 
@@ -8,7 +8,7 @@
 | Файл         | Назначение                                 |
 | ------------ | ------------------------------------------ |
 | `gui.py`     | Единственная точка входа: запуск PyQt6 GUI |
-| `README_2.md` | Инструкция, команды, типичные сценарии       |
+| `README.md` | Инструкция, команды, типичные сценарии       |
 | `roadmap.md` | Навигация по проекту                       |
 
 
@@ -18,7 +18,7 @@
 
 ## `gui_pkg/` — графический интерфейс
 
-Десктопное приложение поверх существующих скриптов. **Не импортирует** логику fill/collect — только запускает процессы.
+Десктопное приложение (PyQt6). Fill, APK и layout запускаются отдельными процессами; поиск, редакторы и статистика импортируют `library/` напрямую.
 
 ```
 gui_pkg/
@@ -40,16 +40,24 @@ gui_pkg/
 | `core/command_coordinator.py` | Действия после завершения команд (reload, conflicts, apply APK) |
 | `panels/overview_panel.py` | Вкладка **Обзор**: сводка проекта, быстрые действия |
 | `panels/translate_panel.py` | Fill APK / словарь, 4 режима, область модулей |
-| `panels/layout_panel.py` | Хардкод в layout → strings |
+| `logic/layout_hardcode.py` | Хардкод в layout → strings (аргументы для `extract_layout_hardcode.py`) |
 | `panels/apk_panel.py` | Распаковка, сборка, подпись, push APK |
-| `panels/dictionary_panel.py` | Заглушки, pending |
+| `panels/dictionary_panel.py` | Вкладка **Словарь**: словари, pending, конфликты |
+| `panels/dictionary_browser.py` | Таблица словарей с фильтрами и правкой |
 | `panels/conflicts_panel.py` | Выбор варианта перевода, запись в APK |
 | `panels/module_sidebar.py` | Список `*_src` и `.apk`, фильтр, сортировка, PKM |
-| `dialogs/placeholders_dialog.py` | Редактор заглушек модуля |
-| `dialogs/values_ru_editor_dialog.py` | Редактор `values-ru` с исходником из `values-en` |
-| `dialogs/*_search_dialog.py` | Поиск в APK-строках и в словарях |
+| `dialogs/module_editor_dialog.py` | Единый редактор строк модуля: заглушки / все строки / расхождения |
+| `dialogs/values_editor_dialog.py` | Просмотр и правка XML любой `res/values-*` |
+| `dialogs/search_dialog.py` | Поиск по модулям: values-ru, все файлы, smali |
+| `dialogs/dictionary_search_dialog.py` | Поиск и правка словаря |
+| `dialogs/fill_module_dialog.py`, `similar_translations_dialog.py`, `device_apk_dialog.py` | Настройки fill, похожие переводы, выкачка APK с устройства |
 | `logic/dictionary_data.py` | Загрузка словарей, pending |
 | `logic/module_align.py` | Сверка APK ↔ словарь |
+| `logic/module_editor.py`, `placeholder_editor.py`, `placeholder_undo.py`, `values_files.py` | Модели редакторов строк (без Qt), запись в XML, отмена |
+| `logic/apk_string_search.py`, `deep_module_search.py`, `smali_hardcode_search.py`, `cjk_scan.py` | Поиск по values-ru, файлам модуля, smali, остаткам CJK |
+| `logic/similar_search.py`, `review_marks.py` | Похожие ключи; пометки «проверить на устройстве» |
+| `dictionary_search.py` | Поиск и правка записей словарей |
+| `core/session_scope.py` | Доступ панелей и диалогов к текущему проекту |
 | `scanner.py` | `discover_project_entries`: `*_src` + `.apk`, статистика |
 | `process.py` | Очередь `QProcess`, лог stdout/stderr, парсинг `[prog]` |
 | `workers.py` | Фоновое сканирование (`QThread`) |
@@ -57,7 +65,7 @@ gui_pkg/
 | `theme.py`, `responsive.py`, `widgets.py` | Тема, адаптивная вёрстка, виджеты |
 
 
-**Вкладки:** Обзор · Действия · Конфликты · Словарь · Лог.
+**Вкладки:** Обзор · Действия · Словарь · Настройки · Лог.
 
 **Запуск:** `python3 gui.py` (нужен `pip install -r requirements/gui.txt`).
 
@@ -77,6 +85,8 @@ gui_pkg/
 | `run_fill_values_ru_from_library.sh`  | Интерактивный fill на Linux                                                        |
 | `run_fill_values_ru_from_library.ps1` | То же для Windows                                                                                                 |
 | `run_fill_values_ru_from_library.cmd` | Обёртка для `.ps1`                                                                                                |
+| `module_dict_diff.py` | Расхождения `values-ru` модуля со словарём без GUI |
+| `tauri_bridge.py` | JSON-API для Tauri GUI |
 
 
 **Рабочая директория процессов:** корень репозитория (`library/paths.py` → `REPO_ROOT`).
@@ -99,6 +109,11 @@ gui_pkg/
 | `apply_translation_conflict_resolutions_ru.py` | `--init` / `--apply` для ручного выбора варианта при конфликтах                            |
 | `audit_translation_library.py`                 | Эвристический аудит типичных ошибок автоперевода                                           |
 | `fix_library_date_formats.py`                  | Массовое исправление шаблонов дат в словарях                                               |
+| `ambiguous_sources.py` | Исходники без одного верного перевода (`data/ambiguous_sources.json`) |
+| `keep_as_is.py` | Строки, оставленные как оригинал (`data/keep_as_is.json`) |
+| `needs_review.py` | Пометки «проверить на живую» |
+| `resolve_dictionary_placeholders.py` | Закрытие заглушек для техстрок (ru = source) |
+| `apply_manual_translations.py` | Заливка ручных переводов source→ru в словари |
 
 
 ---
@@ -130,7 +145,7 @@ gui_pkg/
 | `keys/deepal/`      | Ключи подписи Deepal (не коммитить приватные)  |
 | `README.md`         | Первый запуск: `python3 scripts/setup_apk_tools.py` |
 
-Артефакты сборки: `{Модуль}_src-signed.apk` рядом с папкой модуля. Push — `adb root` + `remount` + `pm path` (как `push_common.sh`).
+Артефакты сборки: `{Модуль}_src-signed.apk` рядом с папкой модуля. Push — `adb root` + `remount` + `pm path`.
 
 ---
 
@@ -159,13 +174,13 @@ gui_pkg/
 
 ---
 
-## `tor/` — словарь AdsHmi TOR
+## `tauri-gui/` — второй GUI
 
+Tauri (Rust, `src-tauri/`) + Svelte (`src/`). Данные получает из `scripts/tauri_bridge.py`, длинные команды запускает как процессы. Подробнее — [tauri-gui/README.md](tauri-gui/README.md).
 
-| Файл                             | Функция                                                     |
-| -------------------------------- | ----------------------------------------------------------- |
-| `translate_tor_dictionary_ru.py` | Перевод TOR-словаря; чекпоинты в `checkpoints/` (gitignore) |
+## `tooling/`, `tests/`
 
+`tooling/build/` — portable Linux/Windows и smoke (в `scripts/` лежат обёртки); `tooling/dev/` — разовые скрипты, не часть приложения. `tests/` — pytest.
 
 ---
 

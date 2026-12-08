@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import codecs
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,6 +12,10 @@ if TYPE_CHECKING:  # только аннотация — иначе цикл sca
     from gui_pkg.scanner import ModuleInfo
 
 _SKIP_DIRS = frozenset({".git", "original", "__pycache__"})
+# Картинки/звук/видео/шрифты: текста там нет, а в модуле это десятки мегабайт.
+_SKIP_EXT = frozenset(
+    ".png .jpg .jpeg .webp .gif .bmp .mp3 .mp4 .wav .ogg .ttf .otf .ttc".split()
+)
 _MAX_FILE_BYTES = 2 * 1024 * 1024
 _HIT_LIMIT = 2000
 
@@ -48,36 +53,33 @@ def _query_needles(query: str) -> list[str]:
 
 
 def _matches(
-    line: str, needles: list[str], *, case_sensitive: bool, exact: bool = False
+    line: str, needles: list[tuple[str, str]], *, case_sensitive: bool, exact: bool
 ) -> str | None:
+    """needles — пары (как искали, подготовленная для сравнения)."""
     hay = line if case_sensitive else line.casefold()
-    stripped = hay.strip()
-    for needle in needles:
-        n = needle if case_sensitive else needle.casefold()
-        if not n:
-            continue
-        if exact:
-            if stripped == n.strip():
-                return needle
-        elif n in hay:
+    if exact:
+        hay = hay.strip()
+    for needle, n in needles:
+        if (hay == n) if exact else (n in hay):
             return needle
     return None
 
 
 def _iter_module_files(module_path: Path):
-    if not module_path.is_dir():
-        return
-    for path in module_path.rglob("*"):
-        if not path.is_file():
-            continue
-        if any(part in _SKIP_DIRS for part in path.parts):
-            continue
-        try:
-            if path.stat().st_size > _MAX_FILE_BYTES:
+    for root, dirs, files in os.walk(module_path):
+        # build/ в корне модуля — выхлоп apktool, а не исходники
+        top = root == str(module_path)
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not (top and d == "build")]
+        for name in files:
+            if os.path.splitext(name)[1].lower() in _SKIP_EXT:
                 continue
-        except OSError:
-            continue
-        yield path
+            path = os.path.join(root, name)
+            try:
+                if os.path.getsize(path) > _MAX_FILE_BYTES:
+                    continue
+            except OSError:
+                continue
+            yield path
 
 
 def search_module_deep(
@@ -90,22 +92,28 @@ def search_module_deep(
     exact: bool = False,
     limit: int = _HIT_LIMIT,
 ) -> list[DeepSearchHit]:
-    needles = _query_needles(query)
+    needles = [
+        (raw, n)
+        for raw in _query_needles(query)
+        for n in [raw if case_sensitive else raw.casefold()]
+    ]
+    if exact:
+        needles = [(raw, n.strip()) for raw, n in needles]
     if not needles:
         return []
     hits: list[DeepSearchHit] = []
     for file_path in _iter_module_files(module_path):
         try:
-            text = file_path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            try:
-                text = file_path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-        try:
-            rel = file_path.relative_to(module_path).as_posix()
-        except ValueError:
-            rel = file_path.name
+            with open(file_path, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        # сначала весь файл разом: почти во всех совпадений нет, и разбирать
+        # их построчно — это и были основные секунды
+        whole = text if case_sensitive else text.casefold()
+        if not any(n in whole for _raw, n in needles):
+            continue
+        rel = os.path.relpath(file_path, module_path).replace(os.sep, "/")
         for line_no, line in enumerate(text.splitlines(), start=1):
             matched = _matches(line, needles, case_sensitive=case_sensitive, exact=exact)
             if matched is None:

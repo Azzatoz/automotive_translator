@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ PLACEHOLDER_RU = " "
 
 # Доля имён ресурсов в values-en от values: при ≥30% модуль считается en-ориентированным.
 VALUES_EN_MIN_COVERAGE = 0.30
+
+from keep_as_is import is_never_translate
 
 TRANSLATABLE_XML = ("strings.xml", "plurals.xml", "arrays.xml")
 _NAMED_RESOURCE_TAGS = frozenset({"string", "plurals", "string-array"})
@@ -155,6 +158,13 @@ def is_real_translation(source: str, ru: str | None) -> bool:
     # Требовать кириллицу нельзя: «华为» → «Huawei», «yyyy年MM月dd日» →
     # «dd.MM.yyyy» — полноценные переводы.
     if has_cjk(ru_s) and _cjk_share_dominates(ru_s):
+        return False
+    # SVG pathData (android:pathData векторных иконок) хранится как string-ресурс,
+    # но это не текст: любое отличающееся "ru"-значение — испорченный путь
+    # (лишняя строчная команда, точка заменена на запятую и т.п.), а не перевод.
+    # Баг Q05: такое "ru" из общей translation-memory одного apk подставлялось
+    # как валидный перевод в другой apk с тем же исходным pathData.
+    if _looks_like_svg_path(src):
         return False
     return True
 
@@ -310,6 +320,7 @@ def is_digits_only_source(text: str) -> bool:
 
 
 _SVG_PATH_CMD_RE = re.compile(r"[CLHVQSATclhvqsat]")
+_SVG_COMMAND_LETTERS = frozenset("MmZzLlHhVvCcSsQqTtAa")
 _NULLISH_RE = re.compile(r"^@null$", re.I)
 _BOOL_LITERAL_RE = re.compile(r"^(?:true|false)$", re.I)
 _RESOLUTION_RE = re.compile(r"^\d+x\d+")
@@ -362,6 +373,10 @@ def _looks_like_svg_path(text: str) -> bool:
     if not s.startswith(("M", "m")):
         return False
     if len(s) < 8:
+        return False
+    # Любая буква вне набора команд pathData ("Method 1:", "MAP 1.2 (Default)")
+    # значит это обычный текст, а не координаты — иначе ловим ложные срабатывания.
+    if any(ch.isalpha() and ch not in _SVG_COMMAND_LETTERS for ch in s):
         return False
     if _SVG_PATH_CMD_RE.search(s) and re.search(r"\d", s):
         return True
@@ -520,6 +535,36 @@ def elements_by_key(root: ET.Element | None) -> dict[tuple[str, str], ET.Element
         if name:
             out[(el.tag, name)] = el
     return out
+
+
+# Коды вроде disabled / drm-only / MODE_1 / 720x480/142 — не подписи.
+_CODE_ITEM_RE = re.compile(r"(?:[a-z0-9_.\-][A-Za-z0-9_.,;:/|+\-]*|[A-Z0-9_]{2,})?")
+
+
+def is_code_array(el: ET.Element) -> bool:
+    """string-array с внутренними значениями (entryValues): программа сравнивает
+    настройку с ними, поэтому копии в values-ru быть не должно."""
+    return (
+        el.tag == "string-array"
+        and re.search(r"(?i)(values?|keys?)$", el.get("name", "")) is not None
+        and all(
+            len(i) == 0 and _CODE_ITEM_RE.fullmatch((i.text or "").strip())
+            for i in el.findall("item")
+        )
+    )
+
+
+def complete_array(ru_root: ET.Element, def_root: ET.Element | None, name: str) -> None:
+    """Перед правкой одного пункта: массив в values-ru должен быть полной длины,
+    недостающие пункты берём из values (пустые ломают списки в приложении)."""
+    src = elements_by_key(def_root).get(("string-array", name))
+    if src is None:
+        return
+    ru = elements_by_key(ru_root).get(("string-array", name))
+    if ru is None:
+        ru = ET.SubElement(ru_root, "string-array", {"name": name})
+    for item in src.findall("item")[len(ru.findall("item")) :]:
+        ru.append(copy.deepcopy(item))
 
 
 def find_item_quantity(plurals_el: ET.Element | None, quantity: str) -> ET.Element | None:
@@ -916,6 +961,25 @@ def lookup_ru_in_track_maps(
     return None, None
 
 
+def _format_specs(text: str | None) -> list[str]:
+    """Типы %-аргументов. Номер позиции, флаги и ширина не важны — приложение
+    они не роняют. %% и обычный процент в тексте («100% sure», «80%,left»)
+    не считаются."""
+    return sorted(
+        "%" + tok[-1]
+        for tok in _FORMAT_SPEC_RE.findall(text or "")
+        if tok != "%%"
+        and (" " not in tok or "$" in tok)
+        and not re.match(r"%,[^dfg]", tok)
+    )
+
+
+def format_specs_mismatch(source: str | None, ru: str | None) -> bool:
+    """True — запись такого перевода сломает String.format в приложении."""
+    specs = _format_specs(source)
+    return bool(specs) and specs != _format_specs(ru)
+
+
 def lookup_library_ru_for_apply(
     track_maps: dict[Track, dict[str, str]],
     variants: list[SourceVariant],
@@ -924,8 +988,13 @@ def lookup_library_ru_for_apply(
 ) -> tuple[str | None, SourceVariant | None]:
     """Поиск в словарях для записи в APK: перевод или copy-as-is (map13 → map13)."""
     for v in sort_variants_for_lookup(variants, values_en_first=values_en_first):
+        if is_never_translate(v.text):
+            return v.text, v
+    for v in sort_variants_for_lookup(variants, values_en_first=values_en_first):
         ru = track_maps.get(v.track, {}).get(v.text)
-        if is_usable_library_ru(v.text, ru, track=v.track):
+        if is_usable_library_ru(v.text, ru, track=v.track) and not format_specs_mismatch(
+            v.text, ru
+        ):
             return ru, v
     return None, None
 
@@ -936,6 +1005,9 @@ def lookup_ru_in_merged_map(
     *,
     values_en_first: bool = False,
 ) -> tuple[str | None, str | None]:
+    for v in sort_variants_for_lookup(variants, values_en_first=values_en_first):
+        if is_never_translate(v.text):
+            return v.text, v.text
     for v in sort_variants_for_lookup(variants, values_en_first=values_en_first):
         ru = merged_map.get(v.text)
         if is_usable_library_ru(v.text, ru, track=v.track):

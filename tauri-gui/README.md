@@ -1,6 +1,6 @@
 # Tauri GUI
 
-Веб-оболочка над `scripts/`, `library/` и `gui_pkg/logic/`. PyQt (`python3 gui.py`) — резерв; Tauri — 100% паритета (см. [docs/tauri/MIGRATION.md](../docs/tauri/MIGRATION.md)).
+Веб-оболочка над `scripts/`, `library/` и `gui_pkg/logic/`. Основной GUI — PyQt (`python3 gui.py`). Tauri отстаёт: функций, добавленных в PyQt после июля 2026, здесь нет.
 
 **Чеклист миграции:** [docs/tauri/MIGRATION.md](../docs/tauri/MIGRATION.md)
 
@@ -42,7 +42,7 @@ npm run tauri:build        # release + .deb / .AppImage / .rpm
 ```bash
 npm run smoke                    # check + vite build + bridge + бинарь
 TAURI_SMOKE_PROJECT=/path/Translated npm run smoke   # + scan/summary
-SKIP_TAURI_BUILD=1 ../scripts/build/build_portable_linux.sh   # portable без пересборки Rust
+SKIP_TAURI_BUILD=1 ../tooling/build/build_portable_linux.sh   # portable без пересборки Rust
 ```
 
 ## Передача другому пользователю (без всего git-репозитория)
@@ -53,7 +53,7 @@ SKIP_TAURI_BUILD=1 ../scripts/build/build_portable_linux.sh   # portable без 
 
 ```bash
 # из корня репозитория
-./scripts/build/build_portable_linux.sh
+./tooling/build/build_portable_linux.sh
 ```
 
 Результат:
@@ -74,7 +74,7 @@ SKIP_TAURI_BUILD=1 ../scripts/build/build_portable_linux.sh   # portable без 
 Сборка **только на Windows**. Подробно: **[docs/WINDOWS_BUILD.md](../docs/WINDOWS_BUILD.md)**.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build\build_portable_windows.ps1
+powershell -ExecutionPolicy Bypass -File tooling\build\build_portable_windows.ps1
 ```
 
 Требования: Node.js, Rust (stable), VS Build Tools (C++), NSIS (для setup.exe), WebView2.

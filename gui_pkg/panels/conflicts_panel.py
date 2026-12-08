@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -28,6 +28,9 @@ from gui_pkg.responsive import relayout_action_grid
 from gui_pkg.scanner import ModuleInfo, modules_in_conflict, prune_conflicts_file
 from gui_pkg.theme import AppTheme
 from gui_pkg.widgets import ActionButton, ConflictEntryWidget
+
+if TYPE_CHECKING:
+    from gui_pkg.core.project_session import ProjectSession
 
 # Карточка конфликта — тяжёлый составной виджет (радиокнопки, rich-text).
 # В проектах с десятками похожих модулей конфликтов бывает 1000+: рисовать

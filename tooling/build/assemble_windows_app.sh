@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SRC="$ROOT/src"
+SRC="$ROOT"
 WIN="$ROOT/windows_app"
 CORE="$WIN/core"
 EXE_NAME="APK Translator.exe"
@@ -11,11 +11,11 @@ export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 [[ -f "$CARGO_HOME/env" ]] && source "$CARGO_HOME/env"
 
-echo "==> $WIN/core (из src/)"
+echo "==> $WIN/core (из репозитория)"
 rm -rf "$CORE"
 mkdir -p "$WIN/bin" "$CORE"
 
-RSYNC_EXCLUDES=(--exclude .git --exclude __pycache__ --exclude '*.pyc' --exclude .cursor)
+RSYNC_EXCLUDES=(--exclude .git --exclude __pycache__ --exclude '*.pyc' --exclude .cursor --exclude '*.bak*')
 SCRIPT_EXCLUDES=(
   --exclude assemble_windows_app*
   --exclude build_portable*
@@ -38,64 +38,6 @@ echo "  gui.py"
 
 mkdir -p "$CORE/reports" "$CORE/checkpoints" \
   "$CORE/data/dictionaries" "$CORE/data/pending" "$CORE/data/resolutions"
-
-cat > "$WIN/run.bat" <<'BAT'
-@echo off
-chcp 65001 >nul
-setlocal EnableExtensions
-cd /d "%~dp0"
-set "AUTOMOTIVE_TRANSLATOR_ROOT=%~dp0core"
-set "PATH=%AUTOMOTIVE_TRANSLATOR_ROOT%\vendor\apktools;%PATH%"
-
-where python >nul 2>&1
-if errorlevel 1 (
-  echo Установите Python 3: https://www.python.org/downloads/
-  echo Включите "Add python.exe to PATH".
-  pause
-  exit /b 1
-)
-
-if not exist "%AUTOMOTIVE_TRANSLATOR_ROOT%\gui.py" (
-  echo Не найден: core\gui.py — пересоберите windows_app.
-  pause
-  exit /b 1
-)
-
-python -c "import PyQt6" 2>nul
-if errorlevel 1 (
-  echo Установка PyQt6...
-  python -m pip install -r "%AUTOMOTIVE_TRANSLATOR_ROOT%\requirements\gui.txt"
-  if errorlevel 1 ( pause & exit /b 1 )
-)
-
-cd /d "%AUTOMOTIVE_TRANSLATOR_ROOT%"
-python gui.py %*
-BAT
-
-cat > "$WIN/run_tauri.bat" <<'BAT'
-@echo off
-chcp 65001 >nul
-setlocal EnableExtensions
-cd /d "%~dp0"
-set "AUTOMOTIVE_TRANSLATOR_ROOT=%~dp0core"
-set "PATH=%AUTOMOTIVE_TRANSLATOR_ROOT%\vendor\apktools;%PATH%"
-set "GUI_EXE=%~dp0bin\APK Translator.exe"
-
-where python >nul 2>&1
-if errorlevel 1 (
-  echo Установите Python 3: https://www.python.org/downloads/
-  pause
-  exit /b 1
-)
-
-if not exist "%GUI_EXE%" (
-  echo Не найден: bin\APK Translator.exe
-  echo Соберите на Windows: powershell -File tooling\build\build_windows_app.ps1
-  pause
-  exit /b 1
-)
-start "" "%GUI_EXE%" %*
-BAT
 
 build_exe() {
   local exe_src="$1"

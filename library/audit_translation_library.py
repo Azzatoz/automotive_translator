@@ -25,7 +25,6 @@ sys.path.insert(0, str(TOOLS_ROOT / "library"))
 
 from source_resolve import (  # noqa: E402
     CJK_RE,
-    CYRILLIC_RE,
     is_android_resource_reference,
     is_placeholder_ru,
 )

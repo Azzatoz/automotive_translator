@@ -30,7 +30,7 @@ from pathlib import Path
 _LIB = Path(__file__).resolve().parent
 sys.path.insert(0, str(_LIB))
 
-from keep_as_is import is_kept_as_is  # noqa: E402
+from keep_as_is import is_kept_as_is, is_never_translate  # noqa: E402
 from library_persist import load_track_map, save_track_map  # noqa: E402
 from paths import DICT_EN, DICT_ZH  # noqa: E402
 from source_resolve import (  # noqa: E402
@@ -387,7 +387,7 @@ def should_copy_source_as_ru(text: str, *, track: Track | None = None) -> bool:
     """Техстрока / шаблон / бренд — в ru копируем исходник."""
     # Явное решение человека в GUI («оставить как оригинал») сильнее любой
     # эвристики: иначе после «Обновить» строка снова считалась заглушкой.
-    if is_kept_as_is(text):
+    if is_never_translate(text) or is_kept_as_is(text):
         return True
     if text in _NEEDS_HUMAN_RU:
         return False

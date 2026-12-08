@@ -14,11 +14,15 @@ import json
 import time
 from pathlib import Path
 
-from library_persist import atomic_write_text
 from paths import DATA_DIR
 
 KEEP_AS_IS_PATH = DATA_DIR / "keep_as_is.json"
 SCHEMA_VERSION = 1
+
+# Список, который человек правит руками. В отличие от keep_as_is.json сильнее
+# словаря: даже если для строки есть перевод, в values-ru пишется оригинал.
+NEVER_TRANSLATE_PATH = DATA_DIR / "do_not_translate.txt"
+_never: tuple[int, frozenset[str]] = (-1, frozenset())
 
 _cache: set[str] | None = None
 
@@ -48,6 +52,26 @@ def is_kept_as_is(text: str | None, path: Path | None = None) -> bool:
     return bool(s) and s in load_keep_as_is(path)
 
 
+def is_never_translate(text: str | None) -> bool:
+    """Вся строка целиком есть в do_not_translate.txt (регистр не важен)."""
+    global _never
+    try:
+        mtime = NEVER_TRANSLATE_PATH.stat().st_mtime_ns
+    except OSError:
+        return False
+    if mtime != _never[0]:  # GUI живёт долго — правки файла без перезапуска
+        lines = NEVER_TRANSLATE_PATH.read_text(encoding="utf-8-sig").splitlines()
+        _never = (
+            mtime,
+            frozenset(
+                s.strip().casefold()
+                for s in lines
+                if s.strip() and not s.lstrip().startswith("#")
+            ),
+        )
+    return (text or "").strip().casefold() in _never[1]
+
+
 def remember_keep_as_is(texts, path: Path | None = None) -> int:
     """Добавить решения в список. Возвращает число новых строк."""
     target = path or KEEP_AS_IS_PATH
@@ -66,6 +90,8 @@ def remember_keep_as_is(texts, path: Path | None = None) -> int:
         "comment": "Строки, для которых перевод = исходник (решение принято вручную в GUI).",
         "sources": merged,
     }
+    from library_persist import atomic_write_text  # локально: иначе цикл импорта
+
     atomic_write_text(target, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     if path is None:
         global _cache
@@ -89,6 +115,8 @@ def forget_keep_as_is(texts, path: Path | None = None) -> int:
         "sources": remember,
     }
     target.parent.mkdir(parents=True, exist_ok=True)
+    from library_persist import atomic_write_text  # локально: иначе цикл импорта
+
     atomic_write_text(target, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     if path is None:
         global _cache

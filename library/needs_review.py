@@ -23,10 +23,18 @@ from paths import DATA_DIR
 NEEDS_REVIEW_PATH = DATA_DIR / "needs_review.json"
 SCHEMA_VERSION = 1
 
-_COMMENT = "Строки для проверки на устройстве (пометка сделана вручную в GUI)."
+_COMMENT = "Строки для проверки: помечены в GUI или при fill по списку «не переводить»."
 
-# module_name -> set(row_id); кэш на процесс, как в keep_as_is
+# module_name -> set(row_id); кэш по mtime: fill пишет пометки из подпроцесса
 _cache: dict[str, set[str]] | None = None
+_cache_mtime: int | None = None
+
+
+def _mtime(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 def _read(path: Path) -> dict[str, set[str]]:
@@ -52,14 +60,15 @@ def _read(path: Path) -> dict[str, set[str]]:
 def load_needs_review(
     path: Path | None = None, *, refresh: bool = False
 ) -> dict[str, set[str]]:
-    """Все пометки: модуль → множество row_id (кэшируется на процесс)."""
-    global _cache
+    """Все пометки: модуль → множество row_id (кэш до изменения файла)."""
+    global _cache, _cache_mtime
     target = path or NEEDS_REVIEW_PATH
-    if _cache is not None and not refresh and path is None:
+    mtime = _mtime(target)
+    if _cache is not None and not refresh and path is None and mtime == _cache_mtime:
         return _cache
     values = _read(target)
     if path is None:
-        _cache = values
+        _cache, _cache_mtime = values, mtime
     return values
 
 
@@ -74,8 +83,9 @@ def _save(data: dict[str, set[str]], path: Path | None) -> None:
     }
     atomic_write_text(target, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     if path is None:
-        global _cache
+        global _cache, _cache_mtime
         _cache = {m: set(rows) for m, rows in data.items() if rows}
+        _cache_mtime = _mtime(target)
 
 
 def marked_rows(module_name: str, path: Path | None = None) -> set[str]:

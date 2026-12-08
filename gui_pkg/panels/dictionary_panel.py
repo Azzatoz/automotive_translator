@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QClipboard
 from PyQt6.QtWidgets import (
@@ -32,6 +34,10 @@ from gui_pkg.logic.dictionary_data import (
 from gui_pkg.panels.dictionary_browser import DictionaryBrowser
 from gui_pkg.process import ProcessController
 from gui_pkg.theme import AppTheme
+from keep_as_is import NEVER_TRANSLATE_PATH
+
+if TYPE_CHECKING:
+    from gui_pkg.core.project_session import ProjectSession
 
 
 class DictionaryPanel(QWidget):
@@ -170,6 +176,10 @@ class DictionaryPanel(QWidget):
             btn.clicked.connect(signal.emit)
             row.addWidget(btn)
             self.maintenance_buttons.append(btn)
+        btn = QPushButton("Не переводить…")
+        btn.setToolTip("Открыть data/do_not_translate.txt: эти строки остаются на языке оригинала")
+        btn.clicked.connect(lambda: open_path_in_system(NEVER_TRANSLATE_PATH))
+        row.addWidget(btn)
         row.addStretch(1)
         col.addLayout(row)
         return box

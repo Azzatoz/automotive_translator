@@ -2,7 +2,7 @@
 
 Эталон: `python3 gui.py` (`gui_pkg/`). Цель: **паритет функций**, PyQt не удаляем до полного закрытия списка.
 
-**Windows portable:** `windows_app\run.bat` → Tauri. Сборка: [WINDOWS_BUILD.md](../WINDOWS_BUILD.md). PyQt — `run_pyqt.bat`.
+**Windows portable:** `windows_app\run.bat` → PyQt, `run_tauri.bat` → Tauri. Сборка: [WINDOWS_BUILD.md](../WINDOWS_BUILD.md).
 
 **Ветка:** `feature/tauri-gui` · **Запуск Tauri:** `cd tauri-gui && npm run tauri dev`
 
@@ -26,10 +26,10 @@
 - [x] Release-сборка (`npm run tauri build`)
 - [x] Разбить `+page.svelte` (~12 строк) — `AppShell`, `AppTabPanels`, `AppEffects`, `EditorModalsHost`; сторы в паттерне `export const box = $state({...})` (`project`, `runtime`, `fill`, `apk`, `ui`, `vr`, `ph`, `align`, `search`, `conflicts`, `dictTab`)
 - [x] `npm run build` + `npm run tauri:build` (Linux: deb / rpm / AppImage)
-- [x] `npm run smoke` — check + build + bridge + бинарь (`scripts/build/tauri_smoke.sh`)
+- [x] `npm run smoke` — check + build + bridge + бинарь (`tooling/build/tauri_smoke.sh`)
 - [x] E2E / smoke на проекте (`TAURI_SMOKE_PROJECT=... npm run smoke` — summary)
-- [x] Portable Linux (`scripts/build/build_portable_linux.sh`)
-- [x] Portable Windows (`scripts/build/build_portable_windows.ps1`; инструкция [WINDOWS_BUILD.md](../WINDOWS_BUILD.md))
+- [x] Portable Linux (`tooling/build/build_portable_linux.sh`)
+- [x] Portable Windows (`tooling/build/build_portable_windows.ps1`; инструкция [WINDOWS_BUILD.md](../WINDOWS_BUILD.md))
 - [ ] Коммит и merge `feature/tauri-gui` в `main`
 
 ---
@@ -281,7 +281,7 @@
 9. [x] **ПКМ словарь** — копировать source
 10. [x] **Авто-smoke** — `cd tauri-gui && npm run smoke`
 11. [x] **Smoke на проекте** — `TAURI_SMOKE_PROJECT=... npm run smoke`
-12. [x] **Паритет достигнут** → `run.bat` = Tauri, `run_pyqt.bat` = PyQt
+12. [x] Паритет на июль 2026; новое в PyQt с тех пор не перенесено → `run.bat` = PyQt, `run_tauri.bat` = Tauri
 
 ---
 
@@ -315,5 +315,5 @@
 
 - [WINDOWS_BUILD.md](../WINDOWS_BUILD.md) — сборка portable на Windows
 - [../../tauri-gui/README.md](../../tauri-gui/README.md) — запуск и архитектура Tauri
-- [../README.md](../README.md) — общая инструкция проекта
+- [../README.md](../../README.md) — общая инструкция проекта
 - PyQt: `gui_pkg/main_window.py`, `gui_pkg/panels/`, `gui_pkg/dialogs/`

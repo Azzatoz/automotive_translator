@@ -23,7 +23,10 @@ from source_resolve import (  # noqa: E402
     SourceVariant,
     canonical_variant,
     collect_source_variants,
+    complete_array,
+    parse_xml,
     elements_by_key,
+    is_code_array,
     find_item_quantity,
     is_apk_ru_done,
     is_placeholder_ru,
@@ -220,6 +223,9 @@ def _iter_module_translatable_rows(
                         )
                     )
                     continue
+
+            elif is_code_array(child):
+                continue
 
             elif child.tag == "string-array":
                 en_arr = en_map.get(key)
@@ -582,7 +588,10 @@ def apply_placeholder_translations(
             # values/, файл создаём с нуля, а не пропускаем правку молча
             root = ET.Element("resources")
         changed = False
+        def_root = parse_xml(module_path / "res" / "values" / xml_name)
         for row, ru_text in pairs:
+            if row.tag == "string-array":
+                complete_array(root, def_root, row.name)
             if _apply_row_to_xml(root, row, ru_text):
                 xml_count += 1
                 applied.add(row.row_id)

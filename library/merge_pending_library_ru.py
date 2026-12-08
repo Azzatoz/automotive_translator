@@ -31,7 +31,6 @@ if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
 from library_persist import (  # noqa: E402
-    PENDING_KIND,
     default_pending_path,
     load_track_map,
     order_string_map,

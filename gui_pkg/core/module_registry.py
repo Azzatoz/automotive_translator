@@ -19,7 +19,6 @@ from gui_pkg.scanner import (
     ModuleInfo,
     aggregate_project_stats,
     discover_project_entries,
-    scan_module,
 )
 from gui_pkg.workers import ModuleScanWorker
 

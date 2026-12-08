@@ -12,6 +12,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import (
@@ -46,6 +47,9 @@ from apk_toolchain import (  # noqa: E402
     read_package_name,
     toolchain_status,
 )
+
+if TYPE_CHECKING:
+    from gui_pkg.core.project_session import ProjectSession
 
 _CLI = SCRIPTS_DIR / "apk_toolchain_cli.py"
 _SETUP = SCRIPTS_DIR / "setup_apk_tools.py"

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SRC="$ROOT/src"
+SRC="$ROOT"
 TAURI_DIR="$ROOT/tauri-gui"
 OUT="$ROOT/var/dist/apk-translator-portable"
 VERSION="$(grep '"version"' "$TAURI_DIR/src-tauri/tauri.conf.json" | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')"
@@ -46,12 +46,13 @@ else
   LAUNCHER='echo "Установите .deb: sudo dpkg -i \"$DIR/bin\"/*.deb"; echo "Затем: export AUTOMOTIVE_TRANSLATOR_ROOT=\"$DIR/core\""; exit 1'
 fi
 
-echo "==> Копирование backend (core/) из src/…"
+echo "==> Копирование backend (core/) из репозитория…"
 RSYNC_EXCLUDES=(
   --exclude .git
   --exclude __pycache__
   --exclude '*.pyc'
   --exclude .cursor
+  --exclude '*.bak*'
 )
 SCRIPT_EXCLUDES=(
   --exclude assemble_windows_app*
