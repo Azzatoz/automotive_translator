@@ -1,37 +1,29 @@
 {
   "schema_version": 2,
   "track": "zh-rCN",
-  "string_map": {
-    "你讲": "Говори",
-    "咋了": "Что случилось",
-    "咋了呀": "Что случилось",
-    "小事": "Пустяки",
-    "我在听": "Слушаю",
-    "看我的": "Смотри на меня",
-    "行的": "Хорошо"
-  },
-  "updated_at": "2026-08-14T14:38:27Z",
+  "kind": "pending_no_ru",
+  "string_map": {},
   "meta": {
-    "updated_at": "2026-08-14T13:15:50Z",
-    "source_root": "/media/devv/10949c9f-ce94-43f9-9784-be7b8cc34bc92/Changan/EADO/to translate",
+    "updated_at": "2026-09-21T10:43:46Z",
+    "source_root": "/mnt/windows/Job/Changan/Nevo Q05 Lidar (frida)/frida apks/Translated",
     "track": "zh-rCN",
-    "modules_scanned": 36,
+    "modules_scanned": 30,
     "stats": {
-      "modules_total": 35,
-      "modules_with_values_ru": 36,
-      "occurrences": 19822,
-      "unique_sources": 13114,
-      "string_map_size": 36960,
-      "new_entries": 795,
-      "new_translated_entries": 795,
+      "modules_total": 30,
+      "modules_with_values_ru": 30,
+      "occurrences": 22122,
+      "unique_sources": 14493,
+      "string_map_size": 38829,
+      "new_entries": 1625,
+      "new_translated_entries": 1618,
       "placeholder_entries": 0,
-      "pending_added": 7,
-      "pending_promoted": 0,
+      "pending_added": 0,
+      "pending_promoted": 7,
       "pending_removed": 0,
-      "missing_entries": 28,
-      "conflicts": 616
+      "missing_entries": 3660,
+      "conflicts": 67
     },
-    "pending_total": 7,
-    "pending_empty": 7
+    "pending_total": 0,
+    "pending_empty": 0
   }
 }
