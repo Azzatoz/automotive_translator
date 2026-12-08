@@ -76,6 +76,7 @@ from source_resolve import (  # noqa: E402
 from resources import (  # noqa: E402
     TEXT_TAGS,
     TRANSLATABLE_XML,
+    assert_resources_xml_readable,
     elements_by_key,
     is_code_array,
     iter_units,
@@ -818,6 +819,12 @@ def _keep_ru_only(
                 merged_root.append(fvr._deep_copy_el(el))
 
 
+def _read_ru(path: Path) -> ET.Element | None:
+    """values-ru перед перезаписью. Повреждённый файл — не «пустой»: иначе мы
+    собрали бы его заново из values/ и стёрли все переводы."""
+    return assert_resources_xml_readable(path) if path.is_file() else None
+
+
 def _fill_one_xml(
     module_dir: Path,
     xml_name: str,
@@ -840,7 +847,7 @@ def _fill_one_xml(
         return 0, None, None
 
     root_def = ET.parse(values_default).getroot()
-    root_ru = ET.parse(values_ru_path).getroot() if values_ru_path.is_file() else None
+    root_ru = _read_ru(values_ru_path)
 
     merged_root, lines = _merge_with_ru(
         root_def, root_ru, load_locale_roots(module_dir, xml_name), report
@@ -965,7 +972,7 @@ def _fill_one_xml_ensure(
     if root_def is None:
         return None, None
 
-    root_ru = roots["ru"]
+    root_ru = _read_ru(values_ru_path)
     merged_root, lines = _merge_with_ru(root_def, root_ru, roots, report)
     module_name = module_dir.name
     work = 0
@@ -1050,19 +1057,25 @@ def fill_module_ensure_dictionary(
     values_en_first = _log_values_en_coverage(module_dir, lang_filter=False)
 
     for xml_name in xml_files:
-        merged_root, ru_path = _fill_one_xml_ensure(
-            module_dir,
-            xml_name,
-            track_maps=track_maps,
-            dirty_tracks=dirty_tracks,
-            skip_existing=skip_existing,
-            overwrite_apk=overwrite_apk,
-            sync_dictionary_from_apk=sync_dictionary_from_apk,
-            values_en_first=values_en_first,
-            dry_run=dry_run,
-            placeholder_ru=placeholder_ru,
-            report=report,
-        )
+        try:
+            merged_root, ru_path = _fill_one_xml_ensure(
+                module_dir,
+                xml_name,
+                track_maps=track_maps,
+                dirty_tracks=dirty_tracks,
+                skip_existing=skip_existing,
+                overwrite_apk=overwrite_apk,
+                sync_dictionary_from_apk=sync_dictionary_from_apk,
+                values_en_first=values_en_first,
+                dry_run=dry_run,
+                placeholder_ru=placeholder_ru,
+                report=report,
+            )
+        except ValueError as e:
+            print(f"[err] {e} — файл не тронут", file=sys.stderr, flush=True)
+            report.stats.errors += 1
+            errors += 1
+            continue
         if merged_root is not None and ru_path is not None:
             merged_by_xml[xml_name] = (merged_root, ru_path)
 
@@ -1169,20 +1182,26 @@ def fill_module(
         )
 
         before_keys = len(done_keys)
-        errs, merged_root, ru_path = _fill_one_xml(
-            module_dir,
-            xml_name,
-            translate_for_key=tr,
-            done_keys=done_keys,
-            skip_existing=skip_existing,
-            library_overwrite=library_overwrite,
-            string_map=string_map,
-            source_lang=source_lang,
-            lang_filter=lang_filter,
-            values_en_first=values_en_first,
-            dry_run=dry_run,
-            report=report,
-        )
+        try:
+            errs, merged_root, ru_path = _fill_one_xml(
+                module_dir,
+                xml_name,
+                translate_for_key=tr,
+                done_keys=done_keys,
+                skip_existing=skip_existing,
+                library_overwrite=library_overwrite,
+                string_map=string_map,
+                source_lang=source_lang,
+                lang_filter=lang_filter,
+                values_en_first=values_en_first,
+                dry_run=dry_run,
+                report=report,
+            )
+        except ValueError as e:
+            print(f"[err] {e} — файл не тронут", file=sys.stderr, flush=True)
+            report.stats.errors += 1
+            total_errors += 1
+            continue
         total_errors += errs
         n_new = len(done_keys) - before_keys
         if merged_root is not None and ru_path is not None:

@@ -63,5 +63,33 @@ class TestNeverTranslate(unittest.TestCase):
         mark.assert_called_once_with("App_src", ["strings.xml::string/new"])
 
 
+class TestBrokenRu(unittest.TestCase):
+    def test_fill_does_not_overwrite_broken_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res = Path(tmp) / "App_src" / "res"
+            (res / "values").mkdir(parents=True)
+            (res / "values-ru").mkdir()
+            (res / "values" / "strings.xml").write_text(
+                '<resources><string name="a">Zzyzx</string></resources>', encoding="utf-8"
+            )
+            broken = '<resources><string name="a">Мой перевод</string>'
+            ru = res / "values-ru" / "strings.xml"
+            ru.write_text(broken, encoding="utf-8")
+            report = fill.SessionReport()
+            common = dict(report=report, dry_run=False, xml_files=("strings.xml",))
+            rc_ensure = fill.fill_module_ensure_dictionary(
+                res.parent, track_maps={"en": {}, "zh": {}}, library_paths={},
+                skip_existing=True, overwrite_apk=True, sync_dictionary_from_apk=True,
+                placeholder_ru=" ", **common,
+            )
+            rc_library = fill.fill_module(
+                res.parent, string_map={}, source_lang="en", tools_dir=Path(tmp),
+                resume=False, skip_existing=True, save_every=25,
+                library_overwrite=False, lang_filter=True, **common,
+            )
+            self.assertEqual(ru.read_text(encoding="utf-8"), broken)
+            self.assertEqual((rc_ensure, rc_library, report.stats.errors), (2, 2, 2))
+
+
 if __name__ == "__main__":
     unittest.main()

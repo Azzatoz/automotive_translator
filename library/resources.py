@@ -39,7 +39,7 @@ def assert_resources_xml_readable(path: Path) -> ET.Element:
     try:
         return ET.parse(path).getroot()
     except ET.ParseError as e:
-        raise ValueError(f"values XML не парсится после записи: {path}: {e}") from e
+        raise ValueError(f"values XML не парсится: {path}: {e}") from e
 
 
 def write_resources_xml(
