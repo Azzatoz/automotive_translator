@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -78,11 +77,13 @@ from resources import (  # noqa: E402
     TRANSLATABLE_XML,
     assert_resources_xml_readable,
     elements_by_key,
+    inner_xml,
     is_code_array,
     iter_units,
     load_locale_roots,
     parse_xml,
     resource_key,
+    restore_escaped_markup,
     text_of,
     unit,
     write_resources_xml,
@@ -315,6 +316,7 @@ class TranslateStats:
     registered_placeholder: int = 0
     applied_from_library: int = 0
     synced_to_dictionary: int = 0
+    changed: int = 0  # строк values-ru, текст которых действительно изменился
     errors: int = 0
 
 
@@ -322,6 +324,24 @@ class TranslateStats:
 class SessionReport:
     stats: TranslateStats = field(default_factory=TranslateStats)
     library_sample: list[dict[str, Any]] = field(default_factory=list)
+    changed_keys: set[tuple] = field(default_factory=set)
+
+    def record_changes(self, ru_path: Path, merged_root: ET.Element) -> None:
+        """Сравнить результат с файлом на диске. library считает обращения к словарю, а не правки:
+        при двух проходах en/zh число получалось в разы больше."""
+        def texts(root: ET.Element | None) -> dict[str, str]:
+            return {} if root is None else {
+                rid: "".join(el.itertext()).strip() for rid, el in iter_units(root, ru_path.name)
+            }
+
+        old = texts(parse_xml(ru_path) if ru_path.is_file() else None)
+        for rid, text in texts(merged_root).items():
+            if is_placeholder_ru(text) or old.get(rid) == text:
+                continue
+            # Строка, которой в values-ru не было и которая осталась исходником, — не перевод.
+            if rid in old or CYRILLIC_RE.search(text):
+                self.changed_keys.add((ru_path, rid))
+        self.stats.changed = len(self.changed_keys)
 
     def record_library(
         self, *, module: str, resource_key: str, xml_file: str, source: str, ru: str
@@ -392,33 +412,6 @@ def _discover_modules(root: Path) -> list[Path]:
     )
 
 
-def _checkpoint_path(module_dir: Path, tools_dir: Path) -> Path:
-    # Только имени каталога мало: модули с одинаковым basename в разных деревьях
-    # (или последовательные -m из разных корней) делили один чекпоинт, и resume
-    # молча пропускал уже «сделанные» в чужом модуле ключи.
-    safe = module_dir.name.replace("/", "_")
-    digest = hashlib.sha1(str(module_dir.resolve()).encode("utf-8")).hexdigest()[:10]
-    d = tools_dir / "checkpoints"
-    d.mkdir(parents=True, exist_ok=True)
-    return d / f"{safe}_{digest}_fill_library_ru.json"
-
-
-def _load_checkpoint(path: Path, *, module_dir: Path | None = None) -> set[str]:
-    if not path.is_file():
-        return set()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if (
-            module_dir is not None
-            and data.get("module")
-            and Path(str(data["module"])) != module_dir.resolve()
-        ):
-            return set()
-        return set(data.get("done_keys", []))
-    except (json.JSONDecodeError, OSError):
-        return set()
-
-
 def _log_values_en_coverage(
     module_dir: Path,
     *,
@@ -457,17 +450,6 @@ def _hint_lang_skips(
             "(латиница) — они должны были обработаться в проходе en.",
             flush=True,
         )
-
-
-def _save_checkpoint(path: Path, done_keys: set[str], meta: dict[str, Any]) -> None:
-    payload = {
-        "done_keys": sorted(done_keys),
-        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        **meta,
-    }
-    # atomic_write_text (library_persist): tmp + fsync + replace, чтобы crash
-    # посреди записи не оставлял битый JSON.
-    atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
 def make_translator(
@@ -634,7 +616,7 @@ def _restore_blank_array_items(root_def: ET.Element, merged_root: ET.Element) ->
         if src is None:
             continue
         for item, src_item in zip(arr.findall("item"), src.findall("item")):
-            if item.text == PLACEHOLDER_RU and (src_item.text or "").strip():
+            if is_placeholder_ru(item.text) and src_item.text and not is_placeholder_ru(src_item.text):
                 item.text = src_item.text
 
 
@@ -810,6 +792,64 @@ def _merge_with_ru(
     return merged_root, lines
 
 
+_PRINTF_RE = re.compile(r"%(?:\d+\$)?[-+ 0#,]*\d*(?:\.\d+)?[sdfxXcS]|%%")
+
+
+def _apply_markup_translations(
+    root_def: ET.Element,
+    merged_root: ET.Element,
+    string_map: dict[str, str],
+    source_lang: str,
+    report: SessionReport,
+    *,
+    dry_run: bool,
+) -> list[str]:
+    """Перевод <string> с дочерними тегами (<b>, <u>, <font>…).
+
+    Плоский .text их выразить не может, поэтому _merge_with_ru переносит такие строки
+    как есть. Здесь ищем перевод по ключу «внутренний XML» и подставляем его, только
+    если набор тегов и printf-плейсхолдеры совпали с оригиналом. Не найдено —
+    строка попадает в «ожидают перевода», а не пропадает молча.
+    Узлы с namespace (<xliff:g>) не трогаем: ET не сохранит их префикс.
+    """
+    applied: list[str] = []
+    src_by_name = {c.get("name"): c for c in root_def if c.tag == "string"}
+    for tgt in merged_root:
+        src = src_by_name.get(tgt.get("name")) if tgt.tag == "string" else None
+        if src is None or len(src) == 0 or any("{" in n.tag for n in src.iter()):
+            continue
+        if inner_xml(tgt) != inner_xml(src):
+            continue  # в values-ru уже свой перевод
+        plain = "".join(src.itertext())
+        # язык исходника не проверяем: в режиме «только словарь» он «en», а строки китайские
+        if not (_CJK_RE.search(plain) or _LATIN_RE.search(plain)):
+            continue
+        ru = string_map.get(inner_xml(src))
+        if ru is None or is_placeholder_ru(ru):
+            report.stats.not_in_library += 1
+            continue
+        try:
+            new = ET.fromstring(f"<string>{ru}</string>")
+        except ET.ParseError:
+            report.stats.errors += 1
+            continue
+        if [c.tag for c in new] != [c.tag for c in src] or sorted(
+            _PRINTF_RE.findall("".join(new.itertext()))
+        ) != sorted(_PRINTF_RE.findall(plain)):
+            report.stats.errors += 1
+            continue
+        if dry_run:
+            continue
+        tgt.text = new.text
+        for c in list(tgt):
+            tgt.remove(c)
+        for c in new:
+            tgt.append(c)
+        report.stats.applied_from_library += 1
+        applied.append(tgt.get("name"))
+    return applied
+
+
 def _keep_ru_only(
     root_def: ET.Element, merged_root: ET.Element, root_ru: ET.Element | None
 ) -> None:
@@ -861,10 +901,19 @@ def _fill_one_xml(
 
     root_def = ET.parse(values_default).getroot()
     root_ru = _read_ru(values_ru_path)
+    fixed_markup = restore_escaped_markup(root_ru, root_def, xml_name)
 
     merged_root, lines = _merge_with_ru(
         root_def, root_ru, load_locale_roots(module_dir, xml_name), report
     )
+    for name in _apply_markup_translations(
+        root_def, merged_root, string_map, source_lang, report, dry_run=dry_run
+    ):
+        done_keys.add(f"{xml_name}::{resource_key('string', name, None)}")  # запускает сохранение
+    if fixed_markup:
+        # Файл нужно сохранить, даже если переводить больше нечего. Сами строки
+        # из обработки не исключаем: ключ не совпадает с ключами lines.
+        done_keys.update(f"markup:{rid}" for rid in fixed_markup)
     pending: list[tuple[str, str, ET.Element, ET.Element, list[SourceVariant]]] = []
 
     for line in lines:
@@ -986,6 +1035,7 @@ def _fill_one_xml_ensure(
         return None, None
 
     root_ru = _read_ru(values_ru_path)
+    restore_escaped_markup(root_ru, root_def, xml_name)
     merged_root, lines = _merge_with_ru(root_def, root_ru, roots, report)
     module_name = module_dir.name
     work = 0
@@ -1090,6 +1140,7 @@ def fill_module_ensure_dictionary(
             errors += 1
             continue
         if merged_root is not None and ru_path is not None:
+            report.record_changes(ru_path, merged_root)
             merged_by_xml[xml_name] = (merged_root, ru_path)
 
     if not dry_run:
@@ -1129,7 +1180,6 @@ def fill_module(
     source_lang: str,
     tools_dir: Path,
     report: SessionReport,
-    resume: bool,
     skip_existing: bool,
     save_every: int,
     library_overwrite: bool,
@@ -1142,10 +1192,9 @@ def fill_module(
     placeholder_ru: str = PLACEHOLDER_RU,
     dirty_tracks: set[Track] | None = None,
 ) -> int:
-    cp_path = _checkpoint_path(module_dir, tools_dir)
-    done_keys: set[str] = (
-        _load_checkpoint(cp_path, module_dir=module_dir) if resume else set()
-    )
+    # Только этот проход: сохранённый список прошлых запусков не давал заполнить строки,
+    # которые с тех пор опустели или получили в словаре другой перевод.
+    done_keys: set[str] = set()
     stats_lib0 = report.stats.library
     lang_skipped0 = report.stats.lang_skipped
 
@@ -1171,12 +1220,6 @@ def fill_module(
                 total_errors += 1
                 continue
             print(f"[save] {ru_path}")
-        if not dry_run and merged_by_xml:
-            _save_checkpoint(
-                cp_path,
-                done_keys,
-                {"module": str(module_dir), "checkpoint": str(cp_path)},
-            )
         changed_since_save = 0
 
     for xml_name in xml_files:
@@ -1218,6 +1261,7 @@ def fill_module(
         total_errors += errs
         n_new = len(done_keys) - before_keys
         if merged_root is not None and ru_path is not None:
+            report.record_changes(ru_path, merged_root)
             merged_by_xml[xml_name] = (merged_root, ru_path)
             translated_total += n_new
             # старые копии массивов кодов убираем, даже если переводить нечего
@@ -1345,7 +1389,7 @@ def main() -> int:
         action="store_true",
         help="Перезаписать строки, где ru уже отличается от source",
     )
-    ap.add_argument("--no-resume", action="store_true", help="Игнорировать checkpoint")
+    ap.add_argument("--no-resume", action="store_true", help="Ничего не меняет: промежуточное состояние больше не сохраняется")
     ap.add_argument(
         "--library-only",
         action="store_true",
@@ -1584,7 +1628,6 @@ def main() -> int:
                 source_lang=pass_source_lang,
                 tools_dir=args.tools_dir.resolve(),
                 report=report,
-                resume=not args.no_resume,
                 # "не трогать готовые строки" (--no-overwrite) — тот же чекбокс, что и в
                 # --ensure-dictionary: снят → перезаписывать несовпадения со словарём тоже.
                 # --no-skip-existing остаётся отдельным CLI-эскейпхэтчем поверх чекбокса.
@@ -1624,7 +1667,7 @@ def main() -> int:
     s = report.stats
     print(
         f"[report] {args.report_output}\n"
-        f"  библиотека: {s.library}, "
+        f"  изменено строк: {s.changed}, библиотека: {s.library}, "
         f"пропущено (уже ок): {s.unchanged}, другой язык: {s.lang_skipped}, "
         f"заглушек в словарь: {s.registered_placeholder}, APK→словарь: {s.synced_to_dictionary}, "
         f"словарь→APK: {s.applied_from_library}, "

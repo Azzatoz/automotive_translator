@@ -1,19 +1,15 @@
-"""Диалог настроек fill для одного модуля."""
+"""Диалог «Перевести модуль» и команды перевода по словарю."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Literal
 
 from PyQt6.QtWidgets import (
-    QButtonGroup,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
-    QGroupBox,
     QLabel,
-    QRadioButton,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -21,54 +17,35 @@ from PyQt6.QtWidgets import (
 from gui_pkg.config import SCRIPTS_DIR
 from gui_pkg.scanner import ModuleInfo
 
-FillMode = Literal["library_only", "library_placeholders", "fill_placeholders"]
-
 
 @dataclass
 class FillModuleOptions:
-    mode: FillMode = "library_only"
+    new_strings: bool = False
     no_overwrite: bool = True
     dry_run: bool = False
     strings_only: bool = False
     auto_collect: bool = False
 
-    @classmethod
-    def from_translate_panel(cls, panel: QWidget) -> FillModuleOptions:
-        from gui_pkg.panels.translate_panel import TranslatePanel
 
-        if not isinstance(panel, TranslatePanel):
-            return cls()
-        mode_map = {
-            0: "library_only",
-            1: "library_placeholders",
-            2: "fill_placeholders",
-        }
-        mode = mode_map.get(panel._mode_group.checkedId(), "library_only")
-        return cls(
-            mode=mode,
-            no_overwrite=panel._chk_no_overwrite.isChecked(),
-            # dry_run — только в этом диалоге; в «Быстрых действиях» его нет.
-            strings_only=panel._chk_strings_only.isChecked(),
-            auto_collect=panel._chk_auto_collect.isChecked(),
-        )
+def build_fill_steps(scope: list[str], opts: FillModuleOptions) -> list[tuple[list[str], str]]:
+    """Команды перевода для области scope (--root … или -m …).
 
+    --ensure-dictionary без --no-overwrite сначала переписывает словарь текстом
+    из APK. Поэтому «словарь важнее готовых строк» — всегда отдельный проход
+    --library-only, а новые строки заводятся вторым, ничего не перезаписывая.
+    """
+    def step(mode: str, no_overwrite: bool) -> tuple[list[str], str]:
+        args = [str(SCRIPTS_DIR / "fill_values_ru_from_library.py"), mode, *scope]
+        args += ["--no-overwrite"] * no_overwrite + ["--dry-run"] * opts.dry_run
+        args += ["--strings-only"] * opts.strings_only
+        return args, "fill"
 
-def build_fill_module_args(module_path: Path, opts: FillModuleOptions) -> list[str]:
-    args = [str(SCRIPTS_DIR / "fill_values_ru_from_library.py")]
-    if opts.mode == "library_only":
-        args.append("--library-only")
-    elif opts.mode == "library_placeholders":
-        args.append("--ensure-dictionary")
-    elif opts.mode == "fill_placeholders":
-        args.append("--fill-placeholders")
-    args.extend(["-m", str(module_path)])
-    if opts.no_overwrite:
-        args.append("--no-overwrite")
-    if opts.dry_run:
-        args.append("--dry-run")
-    if opts.strings_only:
-        args.append("--strings-only")
-    return args
+    steps = []
+    if not opts.new_strings or not opts.no_overwrite:
+        steps.append(step("--library-only", opts.no_overwrite))
+    if opts.new_strings:
+        steps.append(step("--ensure-dictionary", True))
+    return steps
 
 
 class FillModuleDialog(QDialog):
@@ -80,127 +57,52 @@ class FillModuleDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self._defaults = defaults or FillModuleOptions()
-        self._module = module
-
-        self.setWindowTitle("Перевести модуль")
+        d = defaults or FillModuleOptions()
+        self.setWindowTitle(f"Перевести «{module.display}»")
         self.setMinimumWidth(520)
 
         root = QVBoxLayout(self)
-        root.setSpacing(12)
-
-        title = QLabel(f"<b>{module.display}</b>")
-        title.setWordWrap(True)
-        root.addWidget(title)
-
+        root.setSpacing(10)
         hint = QLabel(
-            "Запуск <code>fill_values_ru_from_library.py</code> только для выбранного модуля."
+            f"Готовые переводы из словаря попадут в <b>{module.display}</b> (values-ru). "
+            "Строки, которых в словаре нет, останутся без перевода."
         )
-        hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
         root.addWidget(hint)
 
-        mode_group_box = QGroupBox("Режим")
-        mode_layout = QVBoxLayout(mode_group_box)
-        self._mode_group = QButtonGroup(self)
-        self._rb_library_only = QRadioButton("Только словарь")
-        self._rb_library_placeholders = QRadioButton("Словарь + создать заглушки")
-        self._rb_fill_placeholders = QRadioButton("Словарь + заглушки в APK")
-        for i, rb in enumerate(
-            (
-                self._rb_library_only,
-                self._rb_library_placeholders,
-                self._rb_fill_placeholders,
-            )
+        self._chk_no_overwrite = QCheckBox("Не менять то, что уже переведено")
+        self._chk_no_overwrite.setToolTip("Снимите, чтобы словарь перезаписал и готовые строки там, где перевод отличается")
+        self._chk_new_strings = QCheckBox("Строки, которых нет в словаре, завести в нём без перевода")
+        self._chk_auto_collect = QCheckBox("Затем пополнить словарь переводами из этого модуля")
+        self._chk_strings_only = QCheckBox("Только strings.xml (без массивов и множественного числа)")
+        self._chk_dry_run = QCheckBox("Пробный запуск: показать результат в логе, файлы не менять")
+        for chk, value in (
+            (self._chk_no_overwrite, d.no_overwrite),
+            (self._chk_new_strings, d.new_strings),
+            (self._chk_auto_collect, d.auto_collect),
+            (self._chk_strings_only, d.strings_only),
+            (self._chk_dry_run, d.dry_run),
         ):
-            self._mode_group.addButton(rb, i)
-            mode_layout.addWidget(rb)
-        root.addWidget(mode_group_box)
+            chk.setChecked(value)
+            root.addWidget(chk)
+        self._chk_dry_run.toggled.connect(self._chk_auto_collect.setDisabled)
 
-        opts_group = QGroupBox("Параметры")
-        opts_layout = QVBoxLayout(opts_group)
-        self._chk_no_overwrite = QCheckBox("Не трогать готовые строки")
-        self._chk_no_overwrite.setToolTip(
-            "Уже переведённые строки в values-ru не перезаписывать."
-        )
-        self._chk_dry_run = QCheckBox("Пробный запуск")
-        self._chk_strings_only = QCheckBox("Только strings.xml")
-        self._chk_auto_collect = QCheckBox("После — собрать словарь из APK")
-        self._chk_auto_collect.setToolTip(
-            "Пересобрать общий словарь по этому модулю и отчёт конфликтов."
-        )
-        for chk in (
-            self._chk_no_overwrite,
-            self._chk_dry_run,
-            self._chk_strings_only,
-            self._chk_auto_collect,
-        ):
-            opts_layout.addWidget(chk)
-        root.addWidget(opts_group)
-
-        self._mode_hint = QLabel()
-        self._mode_hint.setObjectName("hintLabel")
-        self._mode_hint.setWordWrap(True)
-        root.addWidget(self._mode_hint)
-
-        self._mode_group.buttonClicked.connect(self._on_mode_changed)
-        self._chk_dry_run.stateChanged.connect(self._on_mode_changed)
-        self._apply_defaults()
-        self._on_mode_changed()
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Запустить")
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        run = QPushButton("Перевести")
+        run.setObjectName("primaryBtn")
+        run.setDefault(True)
+        buttons.addButton(run, QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        root.addSpacing(6)
         root.addWidget(buttons)
 
-    def _apply_defaults(self) -> None:
-        d = self._defaults
-        mode_buttons = {
-            "library_only": self._rb_library_only,
-            "library_placeholders": self._rb_library_placeholders,
-            "fill_placeholders": self._rb_fill_placeholders,
-            "ensure_dictionary": self._rb_library_placeholders,
-        }
-        mode_buttons.get(d.mode, self._rb_library_only).setChecked(True)
-        self._chk_no_overwrite.setChecked(d.no_overwrite)
-        self._chk_dry_run.setChecked(d.dry_run)
-        self._chk_strings_only.setChecked(d.strings_only)
-        self._chk_auto_collect.setChecked(d.auto_collect)
-
-    def _on_mode_changed(self) -> None:
-        dry = self._chk_dry_run.isChecked()
-        self._chk_auto_collect.setEnabled(not dry)
-        mode_id = self._mode_group.checkedId()
-        hints = {
-            0: (
-                "Подставляет в APK только то, что уже есть в словарях. "
-                "Пропуски — ошибка."
-            ),
-            1: (
-                "Словарь в APK; для пропусков — заглушка « » в словарь и values-ru."
-            ),
-            2: (
-                "Словарь в APK; оставшиеся пропуски — заглушка « » только в values-ru "
-                "(без ошибки)."
-            ),
-        }
-        self._mode_hint.setText(hints.get(mode_id, ""))
-
     def options(self) -> FillModuleOptions:
-        mode_map = {0: "library_only", 1: "library_placeholders", 2: "fill_placeholders"}
+        dry_run = self._chk_dry_run.isChecked()
         return FillModuleOptions(
-            mode=mode_map.get(self._mode_group.checkedId(), "library_only"),
+            new_strings=self._chk_new_strings.isChecked(),
             no_overwrite=self._chk_no_overwrite.isChecked(),
-            dry_run=self._chk_dry_run.isChecked(),
+            dry_run=dry_run,
             strings_only=self._chk_strings_only.isChecked(),
-            auto_collect=self._chk_auto_collect.isChecked() and not self._chk_dry_run.isChecked(),
+            auto_collect=self._chk_auto_collect.isChecked() and not dry_run,
         )
-
-    def wants_auto_collect(self) -> bool:
-        return self.options().auto_collect
-
-    def needs_overwrite_warning(self) -> bool:
-        return not self._chk_no_overwrite.isChecked()

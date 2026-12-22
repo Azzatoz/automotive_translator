@@ -80,6 +80,12 @@ class TestValuesFiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_values_rows(bad)
 
+    def test_removed_resource_does_not_discard_draft_or_partially_update_file(self) -> None:
+        original = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "string/removed"):
+            save_values_rows(self.path, {"string/hello": "Здравствуй", "string/removed": "Правка"})
+        self.assertEqual(self.path.read_bytes(), original)
+
 
 if __name__ == "__main__":
     unittest.main()

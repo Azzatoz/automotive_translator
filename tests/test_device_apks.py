@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "library"))
 sys.path.insert(0, str(ROOT))
@@ -20,6 +22,9 @@ from apk_toolchain import (  # noqa: E402
     list_device_apks,
     local_backup_path,
     pull_device_apks,
+    pull_framework_res,
+    pull_installed_apk,
+    push_signed_apk,
 )
 
 FIND_OUT = """/system/app/Bluetooth/Bluetooth.apk
@@ -107,10 +112,88 @@ class TestPullDeviceApks(unittest.TestCase):
         self.assertTrue((self.dest / "system" / "app" / "A" / "A.apk").is_file())
         self.assertTrue((self.dest / "data" / "app" / "x" / "base.apk").is_file())
         self.assertFalse((self.dest / "product" / "app" / "broken" / "B.apk").exists())
+        self.assertEqual(
+            (self.dest / "system/app/A/apk_pull_paths.txt").read_text(encoding="utf-8"),
+            "A.apk - /system/app/A/A.apk\n",
+        )
 
     def test_empty_selection_raises(self) -> None:
         with self.assertRaises(ApkToolchainError):
             pull_device_apks([], self.dest)
+
+
+def test_pulls_append_remote_paths_to_log(tmp_path, monkeypatch):
+    def fake_adb(_tc, args, *, label="adb"):
+        if args[:3] == ["shell", "pm", "path"]:
+            return _proc("package:/system/app/App/App.apk\n")
+        assert args[0] == "pull"
+        Path(args[2]).write_bytes(b"apk")
+        return _proc()
+
+    monkeypatch.setattr(apk_toolchain, "resolve_toolchain", lambda: None)
+    monkeypatch.setattr(apk_toolchain, "_adb_run", fake_adb)
+    pull_installed_apk("com.example.app", tmp_path)
+    pull_framework_res(tmp_path)
+    assert (tmp_path / "apk_pull_paths.txt").read_text(encoding="utf-8").splitlines() == [
+        "App.apk - /system/app/App/App.apk",
+        "1.apk - /system/framework/framework-res.apk",
+    ]
+
+
+@pytest.mark.parametrize("data, code", [(b"partial apk", 1), (b"", 0)])
+def test_failed_or_empty_pull_preserves_existing_backup(tmp_path, monkeypatch, data, code):
+    dest = tmp_path / "system/app/App/App.apk"
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"previous backup")
+
+    def fake_adb(_tc, args, *, label):
+        Path(args[2]).write_bytes(data)
+        return _proc(returncode=code)
+
+    monkeypatch.setattr(apk_toolchain, "_adb_run", fake_adb)
+    assert pull_device_apks(["/system/app/App/App.apk"], tmp_path) == (0, 1)
+    assert dest.read_bytes() == b"previous backup"
+    assert list(dest.parent.iterdir()) == [dest]
+
+
+def test_pull_does_not_write_outside_backup_root(tmp_path, monkeypatch):
+    dest_root = tmp_path / "backup"
+    monkeypatch.setattr(apk_toolchain, "_adb_run", lambda *args, **kw: pytest.fail("adb called"))
+
+    assert pull_device_apks(["/../App.apk"], dest_root) == (0, 1)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("remount_ok", [True, False])
+def test_push_stops_at_failed_remount_and_never_removes_device_files(
+    tmp_path, monkeypatch, remount_ok,
+):
+    apk = tmp_path / "app.apk"
+    apk.write_bytes(b"apk")
+    calls = []
+
+    def fake_adb(_tc, args, *, label="adb"):
+        calls.append(args)
+        if args[:3] == ["shell", "pm", "path"]:
+            return _proc("package:/system/app/App/App.apk\n")
+        if args == ["remount"]:
+            return _proc(returncode=0 if remount_ok else 1)
+        return _proc()
+
+    monkeypatch.setattr(apk_toolchain, "resolve_toolchain", lambda: None)
+    monkeypatch.setattr(apk_toolchain, "_adb_run", fake_adb)
+    if remount_ok:
+        push_signed_apk(apk, "com.example.app")
+        assert calls[-2:] == [
+            ["push", str(apk), "/system/app/App/App.apk"],
+            ["shell", "pidof", "com.example.app"],
+        ]
+    else:
+        with pytest.raises(ApkToolchainError, match="adb remount"):
+            push_signed_apk(apk, "com.example.app")
+        assert calls[-1] == ["remount"]
+        assert all(args[0] != "push" for args in calls)
+    assert all("rm " not in " ".join(args) for args in calls)
 
 
 if __name__ == "__main__":

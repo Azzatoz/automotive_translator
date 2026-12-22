@@ -6,7 +6,7 @@
 поэтому одну и ту же правку приходилось вносить трижды — и один раз забыть.
 
 Здесь вся логика без единого импорта Qt: загрузка, фильтр, черновики,
-валидация, запись и откат. GUI (PyQt сейчас, Rust/Tauri потом) остаётся
+валидация, запись и откат. GUI остаётся
 тонкой оболочкой и ведёт себя одинаково, потому что решения принимает эта
 модель, а не виджеты.
 """
@@ -25,7 +25,6 @@ from gui_pkg.logic.review_marks import (
     toggle_review_mark,
 )
 from gui_pkg.logic.placeholder_editor import (
-    ambiguous_variants_for_row,
     PlaceholderRow,
     apply_placeholder_translations,
     collect_all_module_rows,
@@ -47,10 +46,10 @@ class EditorMode(str, Enum):
 
 
 MODE_TITLES: dict[EditorMode, str] = {
-    EditorMode.PLACEHOLDERS: "Заглушки",
-    EditorMode.ALL: "Все строки values-ru",
+    EditorMode.PLACEHOLDERS: "Строки без перевода",
+    EditorMode.ALL: "Все строки",
     EditorMode.DRIFT: "Расхождения со словарём",
-    EditorMode.REVIEW: "Проверить на устройстве",
+    EditorMode.REVIEW: "Проверка на устройстве",
 }
 
 
@@ -83,6 +82,9 @@ class ModuleEditorModel:
     # значение может остаться прежним (решили оставить как в APK) — тогда при
     # перечитывании оно вернулось бы в список, хотя решение уже принято.
     resolved: set[str] = field(default_factory=set)
+    # Неоднозначные строки, которые со словарём не расходятся: они здесь только
+    # для галочки «Только неоднозначные», в списке расхождений их нет.
+    _settled: set[str] = field(default_factory=set)
     _undo: PlaceholderUndoStack = field(default_factory=PlaceholderUndoStack)
     _rows_undo: list[list[PlaceholderRow]] = field(default_factory=list)
 
@@ -96,19 +98,19 @@ class ModuleEditorModel:
         """
         if self.mode is EditorMode.DRIFT:
             # dict_ru уже лежит в row.library_ru — отдельный тип не нужен
-            self.rows = [m.row for m in collect_module_dict_mismatches(self.module_path)]
+            rows = collect_all_module_rows(self.module_path)
+            self.rows = [m.row for m in collect_module_dict_mismatches(self.module_path, rows)]
             # Неоднозначные из расхождений исключены намеренно: единственно
             # верного значения у них нет, и ругаться на отличие от словаря
             # незачем. Но разобрать их всё равно нужно человеку, а другого
             # экрана для этого нет — добавляем сюда, чтобы фильтр «Только
             # неоднозначные» не показывал пустой список.
             seen = {r.row_id for r in self.rows}
-            for row in collect_all_module_rows(self.module_path):
-                if row.row_id in seen:
-                    continue
-                if ambiguous_variants_for_row(row):
-                    row.ambiguous_variants = ambiguous_variants_for_row(row)
-                    self.rows.append(row)
+            # Те же rows: перевод из словаря в них уже подставлен. Раньше их читали
+            # заново, и «Предложение из словаря» у неоднозначных было пустым.
+            settled = [r for r in rows if r.ambiguous_variants and r.row_id not in seen]
+            self._settled = {r.row_id for r in settled}
+            self.rows += settled
         else:
             if self.mode is EditorMode.PLACEHOLDERS:
                 self.rows = collect_module_placeholders(self.module_path)
@@ -147,8 +149,30 @@ class ModuleEditorModel:
         для конкретного row_id), и если строку физически убрать отсюда,
         отмена молча ничего не запишет на диск.
         """
-        self.resolved.add(row_id)
-        self.drafts.pop(row_id, None)
+        for same in self.twins(row_id):
+            self.resolved.add(same)
+            self.drafts.pop(same, None)
+
+    @staticmethod
+    def _twin_key(row: PlaceholderRow) -> tuple:
+        # У неоднозначных решение зависит от места, каждую решают отдельно. Кроме
+        # строк с исходником на двух языках: 关闭 + Close везде значит одно и то же.
+        texts = tuple(sorted({v.text for v in row.variants})) or (row.source,)
+        if row.ambiguous_variants:
+            return (texts, row.ru, row.library_ru) if len({v.track for v in row.variants}) > 1 else (row.row_id,)
+        return row.source, row.ru, row.library_ru
+
+    def twins(self, row_id: str) -> list[str]:
+        """В расхождениях одинаковые строки (тот же исходник, APK и словарь) решают один раз.
+
+        Сама строка и все её ещё не разобранные повторы.
+        """
+        row = self.by_id().get(row_id)
+        if row is None or self.mode is not EditorMode.DRIFT:
+            return [row_id]
+        key = self._twin_key(row)
+        return [row_id] + [r.row_id for r in self.visible_rows()
+                           if r.row_id != row_id and self._twin_key(r) == key]
 
     def visible_rows(self) -> list[PlaceholderRow]:
         """Строки без уже разобранных — то, что видит пользователь."""
@@ -169,6 +193,12 @@ class ModuleEditorModel:
         rows = self.visible_rows()
         if only_ambiguous:
             rows = [r for r in rows if r.ambiguous_variants]
+        elif self.mode is EditorMode.DRIFT:
+            first: dict[tuple, PlaceholderRow] = {}
+            for r in rows:
+                if r.row_id not in self._settled:
+                    first.setdefault(self._twin_key(r), r)
+            rows = list(first.values())
         q = (needle or "").strip().casefold()
         if not q:
             return rows
@@ -201,18 +231,8 @@ class ModuleEditorModel:
         return found.ru if found else ""
 
     def suggested_ru(self, row: PlaceholderRow) -> str:
-        """Что показать в поле перевода по умолчанию.
-
-        Подставляем словарь только для заглушек — там в APK всё равно пусто.
-        В режиме расхождений поле обязано показывать текущее значение APK:
-        иначе оно совпадает с полем «В общем словаре», и расхождение выглядит
-        как «строки идентичны, а программа спорит».
-        """
-        if row.row_id in self.drafts:
-            return self.drafts[row.row_id]
-        if row.library_ru and self.mode is EditorMode.PLACEHOLDERS:
-            return row.library_ru
-        return row.ru
+        """Значение поля правки: черновик или текст с диска."""
+        return self.draft_for(row)
 
     def set_draft(self, row_id: str, text: str) -> None:
         found = self.by_id().get(row_id)
@@ -249,10 +269,15 @@ class ModuleEditorModel:
             return None
         return ru if row_accepts_ru(row, ru) else None
 
-    def dictionary_updates(self) -> dict[str, str]:
-        """Все строки, куда словарь можно подставить без ручного ввода."""
+    def dictionary_updates(self, rows: list[PlaceholderRow] | None = None) -> dict[str, str]:
+        """Строки (все или только показанные rows), куда словарь подставляется без ручного ввода.
+
+        Неоднозначные не входят: у них перевод зависит от места, выбирает человек.
+        """
         out: dict[str, str] = {}
-        for row in self.visible_rows():
+        for row in self.visible_rows() if rows is None else rows:
+            if row.ambiguous_variants:
+                continue
             ru = self.dictionary_ru(row)
             if ru:
                 out[row.row_id] = ru
@@ -287,7 +312,7 @@ class ModuleEditorModel:
             if not manual_ru_writable(text):
                 skipped.append(row.resource_id)
                 continue
-            clean[row_id] = text
+            clean.update(dict.fromkeys(self.twins(row_id), text))
         if not clean:
             return SaveResult(skipped=tuple(skipped))
 
@@ -328,8 +353,7 @@ class ModuleEditorModel:
         return self._undo.depth()
 
     def undo(self) -> SaveResult:
-        record = self._undo.pop()
-        rows_snapshot = self._rows_undo.pop() if self._rows_undo else None
+        record = self._undo.peek()
         if record is None:
             return SaveResult()
         backup_module_values_ru(self.module_path)
@@ -342,6 +366,10 @@ class ModuleEditorModel:
             update_dictionary=False,
             restore=True,
         )
+        if not applied:
+            return SaveResult()
+        self._undo.pop()
+        rows_snapshot = self._rows_undo.pop() if self._rows_undo else None
         if rows_snapshot is not None:
             self.rows = rows_snapshot
         self.drafts = {k: v for k, v in self.drafts.items() if k not in record.snapshots}
@@ -356,8 +384,8 @@ class ModuleEditorModel:
     def stats(self) -> dict[str, int]:
         marked = self.marked_ids()
         return {
-            "total": len(self.visible_rows()),
+            "total": len(self.filtered("")),
             "dirty": len(self.dirty_ids()),
-            "from_dictionary": len(self.dictionary_updates()),
+            "from_dictionary": len(self.dictionary_updates(self.filtered(""))),
             "needs_review": sum(1 for r in self.visible_rows() if r.row_id in marked),
         }

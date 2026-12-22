@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QObject, QRunnable, Qt, QThreadPool, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from gui_pkg.config import REPO_ROOT
+from gui_pkg.shortcuts import bind, focus_field
 
 _LIB = REPO_ROOT / "library"
 if str(_LIB) not in sys.path:
@@ -30,15 +31,21 @@ from apk_toolchain import list_device_apks  # noqa: E402
 _ROLE_REMOTE = Qt.ItemDataRole.UserRole
 
 
-class _ScanWorker(QThread):
+class _ScanSignals(QObject):
     finished_paths = pyqtSignal(list)
     failed = pyqtSignal(str)
 
+
+class _ScanWorker(QRunnable):
+    def __init__(self) -> None:
+        super().__init__()
+        self.signals = _ScanSignals()
+
     def run(self) -> None:
         try:
-            self.finished_paths.emit(list_device_apks())
+            self.signals.finished_paths.emit(list_device_apks())
         except Exception as exc:  # ApkToolchainError и всё, что придёт от adb
-            self.failed.emit(str(exc))
+            self.signals.failed.emit(str(exc))
 
 
 class DeviceApkDialog(QDialog):
@@ -48,7 +55,7 @@ class DeviceApkDialog(QDialog):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._worker: _ScanWorker | None = None
+        self._scan_signals: _ScanSignals | None = None
         self._updating = False
 
         self.setWindowTitle("APK на устройстве")
@@ -59,9 +66,8 @@ class DeviceApkDialog(QDialog):
         root.setSpacing(10)
 
         hint = QLabel(
-            "Поиск <code>*.apk</code> в системных папках устройства (adb). "
-            "Галочка на папке отмечает все её APK, внутри можно снять или добавить отдельные. "
-            "Скачанное ложится в <code>backup/device_apk/</code> с сохранением структуры папок."
+            "Отметьте, что скачать: папку целиком или отдельные APK. "
+            "Файлы сохранятся в <code>backup/device_apk/</code> программы, в тех же папках."
         )
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
@@ -73,7 +79,7 @@ class DeviceApkDialog(QDialog):
         self._filter.setPlaceholderText("Фильтр по пути или имени APK…")
         self._filter.textChanged.connect(self._apply_filter)
         top.addWidget(self._filter, stretch=1)
-        self._btn_rescan = QPushButton("Пересканировать")
+        self._btn_rescan = QPushButton("Обновить")
         self._btn_rescan.clicked.connect(self.rescan)
         top.addWidget(self._btn_rescan)
         root.addLayout(top)
@@ -114,34 +120,43 @@ class DeviceApkDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+        self.finished.connect(self._detach_scan)
+        bind(self, {"Ctrl+F": lambda: focus_field(self._filter), "F5": self.rescan})
 
         self.rescan()
 
     # --- скан ---
 
     def rescan(self) -> None:
-        if self._worker is not None and self._worker.isRunning():
+        if self._scan_signals is not None:
             return
         self._tree.clear()
-        self._summary.setText("Сканирование устройства (adb shell find)…")
+        self._summary.setText("Ищем APK на устройстве…")
         self._btn_rescan.setEnabled(False)
         self._btn_pull.setEnabled(False)
-        self._worker = _ScanWorker(self)
-        self._worker.finished_paths.connect(self._on_scan_done)
-        self._worker.failed.connect(self._on_scan_failed)
-        self._worker.start()
+        worker = _ScanWorker()
+        self._scan_signals = worker.signals
+        worker.signals.finished_paths.connect(self._on_scan_done)
+        worker.signals.failed.connect(self._on_scan_failed)
+        QThreadPool.globalInstance().start(worker)
 
-    def closeEvent(self, event) -> None:  # noqa: N802 (Qt)
-        if self._worker is not None and self._worker.isRunning():
-            self._worker.wait(3000)
-        super().closeEvent(event)
+    def _detach_scan(self, _result: int) -> None:
+        self._scan_signals = None
 
+    @pyqtSlot(str)
     def _on_scan_failed(self, message: str) -> None:
+        if self._scan_signals is None or self.sender() is not self._scan_signals:
+            return
+        self._scan_signals = None
         self._btn_rescan.setEnabled(True)
-        self._summary.setText("Скан не удался.")
+        self._summary.setText("Не удалось прочитать устройство. Проверьте подключение и нажмите «Обновить».")
         QMessageBox.warning(self, "APK на устройстве", message)
 
+    @pyqtSlot(list)
     def _on_scan_done(self, paths: list) -> None:
+        if self._scan_signals is None or self.sender() is not self._scan_signals:
+            return
+        self._scan_signals = None
         self._btn_rescan.setEnabled(True)
         self._updating = True
         self._tree.clear()
@@ -167,7 +182,7 @@ class DeviceApkDialog(QDialog):
 
         self._tree.expandToDepth(1)
         self._summary.setText(
-            f"Найдено APK: <b>{len(paths)}</b> в {len(folders)} папках."
+            f"Найдено APK: <b>{len(paths)}</b>"
             if paths
             else "APK не найдены (или устройство не отдало список)."
         )

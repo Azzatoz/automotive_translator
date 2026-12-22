@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,7 +46,9 @@ def build_module_index_from_reports() -> dict[str, set[str]]:
     return index
 
 
-def scan_project_module_index(project_root: Path) -> dict[str, set[str]]:
+def scan_project_module_index(
+    project_root: Path, *, should_stop: Callable[[], bool] | None = None,
+) -> dict[str, set[str]]:
     """source → модули проекта (сканирование values-* в APK)."""
     from gui_pkg.logic.placeholder_editor import collect_all_module_rows
 
@@ -53,6 +56,8 @@ def scan_project_module_index(project_root: Path) -> dict[str, set[str]]:
     if not project_root.is_dir():
         return index
     for module_path in discover_modules(project_root):
+        if should_stop is not None and should_stop():
+            break
         name = display_module_name(module_path.name)
         try:
             rows = collect_all_module_rows(module_path)

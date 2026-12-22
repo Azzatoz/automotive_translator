@@ -75,6 +75,36 @@ class TestPruneOldBackups(unittest.TestCase):
         self.assertTrue(orig.exists())
         self.assertTrue(dev.exists())
 
+    def test_keeps_latest_for_each_values_folder_and_uses_numeric_suffix(self) -> None:
+        mod = self.base / "demo_src"
+        ru = mod / f"values-ru_{_stamp(300)}"
+        en_old = mod / f"values-en_{_stamp(50)}_2"
+        en_latest = mod / f"values-en_{_stamp(50)}_10"
+        for path in (ru, en_old, en_latest):
+            _mk(path)
+
+        removed, _ = prune_old_backups(backup_dir=self.base)
+
+        self.assertEqual(removed, 1)
+        self.assertTrue(ru.is_dir())
+        self.assertTrue(en_latest.is_dir())
+        self.assertFalse(en_old.exists())
+
+    def test_skips_linked_module_directories(self) -> None:
+        base = self.base / "backups"
+        base.mkdir()
+        outside = self.base / "outside"
+        old = outside / f"values-ru_{_stamp(100)}"
+        _mk(old)
+        _mk(outside / f"values-ru_{_stamp(10)}")
+        try:
+            (base / "linked_src").symlink_to(outside, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Символические ссылки недоступны: {exc}")
+
+        self.assertEqual(prune_old_backups(backup_dir=base), (0, 0))
+        self.assertTrue(old.is_dir())
+
     def test_ignores_unrecognised_names(self) -> None:
         mod = self.base / "demo_src"
         weird = mod / "my_manual_copy"

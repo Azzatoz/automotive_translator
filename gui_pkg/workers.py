@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import logging
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, QThread, pyqtSignal
@@ -22,15 +23,19 @@ class ModuleScanWorker(QThread):
             futures = {
                 pool.submit(scan_module, mod, conflicts_cache): mod for mod in self._modules
             }
-            for fut in as_completed(futures):
+            pending = set(futures)
+            while pending:
                 if self.isInterruptionRequested():
                     pool.shutdown(wait=False, cancel_futures=True)
                     return
-                mod = futures[fut]
-                try:
-                    stats = fut.result()
-                except Exception:
-                    stats = scan_module(mod, conflicts_cache)
-                self.module_scanned.emit(mod.name, stats)
+                done, pending = wait(pending, timeout=0.1, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    mod = futures[fut]
+                    try:
+                        stats = fut.result()
+                    except Exception as exc:
+                        logging.exception("Ошибка сканирования %s", mod)
+                        stats = {"status": "scan_error", "error": str(exc)}
+                    self.module_scanned.emit(mod.name, stats)
         if not self.isInterruptionRequested():
             self.finished_scan.emit()

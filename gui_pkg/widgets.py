@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from html import escape
 from typing import Any
 
 from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
@@ -20,7 +21,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
-    QPushButton,
     QRadioButton,
     QSizePolicy,
     QVBoxLayout,
@@ -28,76 +28,6 @@ from PyQt6.QtWidgets import (
 )
 
 from gui_pkg.theme import THEME, AppTheme, StatTone
-
-
-def _wrap_button_label(text: str, fm: QFontMetrics, max_width: int) -> str:
-    if "\n" in text or fm.horizontalAdvance(text) <= max_width:
-        return text
-    lines: list[str] = []
-    current = ""
-    for word in text.split():
-        trial = f"{current} {word}".strip()
-        if fm.horizontalAdvance(trial) <= max_width:
-            current = trial
-        else:
-            if current:
-                lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    return "\n".join(lines) if lines else text
-
-
-class ActionButton(QPushButton):
-    """Кнопка с переносом текста и короткой подписью на узких ячейках."""
-
-    def __init__(
-        self,
-        full_text: str,
-        short_text: str | None = None,
-        *,
-        primary: bool = False,
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(full_text, parent)
-        self._full_text = full_text
-        self._short_text = short_text or full_text
-        self.setObjectName("primaryBtn" if primary else "actionBtn")
-        self.setToolTip(full_text)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        self.setMinimumHeight(38)
-        self._cell_width = -1
-
-    @property
-    def full_text(self) -> str:
-        return self._full_text
-
-    def update_labels(self, full: str, short: str | None = None) -> None:
-        self._full_text = full
-        self._short_text = short or full
-        self.setToolTip(full)
-        saved_w = self._cell_width
-        self._cell_width = -1
-        if saved_w > 0:
-            self.fit_cell_width(saved_w)
-        else:
-            self.setText(full)
-
-    def fit_cell_width(self, width: int) -> None:
-        width = max(80, width)
-        if width == self._cell_width:
-            return
-        self._cell_width = width
-        use_short = width < 210
-        raw = self._short_text if use_short else self._full_text
-        fm = QFontMetrics(self.font())
-        pad_v, pad_h = 18, 16
-        wrap_w = max(48, width - pad_h)
-        text = _wrap_button_label(raw, fm, wrap_w)
-        self.setText(text)
-        line_count = text.count("\n") + 1
-        height = line_count * fm.height() + pad_v
-        self.setMinimumHeight(max(38, height))
 
 
 class LogView(QPlainTextEdit):
@@ -127,6 +57,10 @@ class LogView(QPlainTextEdit):
 
 
 class StatCard(QFrame):
+    """Число с подписью. Если есть что открыть, карточка нажимается."""
+
+    clicked = pyqtSignal()
+
     def __init__(
         self,
         title: str,
@@ -155,6 +89,25 @@ class StatCard(QFrame):
     def set_value(self, value: str) -> None:
         self._value.setText(value)
         self._apply_value_style(value)
+
+    def set_openable(self, openable: bool, tip: str = "") -> None:
+        self.setEnabled(openable)
+        self.setToolTip(tip)
+        self.setProperty("openable", openable)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if openable else Qt.CursorShape.ArrowCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus if openable else Qt.FocusPolicy.NoFocus)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.clicked.emit()
+        else:
+            super().keyPressEvent(event)
 
     def apply_theme(self, theme: AppTheme) -> None:
         self._theme = theme
@@ -252,7 +205,7 @@ class ModuleListRow(QWidget):
         self._check.setChecked(checked)
         self._check.setEnabled(checkable)
         self._check.setToolTip(
-            "Отметить для сборки / push" if checkable else "Только для распакованных *_src"
+            "Отметить для перевода, сборки и установки" if checkable else "Только для распакованных *_src"
         )
         self._check.toggled.connect(self.check_toggled.emit)
         layout.addWidget(self._check)
@@ -260,11 +213,18 @@ class ModuleListRow(QWidget):
         self._name.setStyleSheet(theme.module_name_style(selected))
         self._name.setToolTip(display)
         self._name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        names.addWidget(self._name)
+        self._details = QLabel()
+        self._details.setObjectName("hintLabel")
+        self._details.setVisible(False)
+        names.addWidget(self._details)
         self._badge_label = QLabel(badge)
         self._badge_label.setStyleSheet(theme.badge_stylesheet(status, selected=selected))  # type: ignore[arg-type]
         self._badge_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self._name, stretch=1)
-        layout.addWidget(self._badge_label)
+        layout.addLayout(names, stretch=1)
+        layout.addWidget(self._badge_label, alignment=Qt.AlignmentFlag.AlignVCenter)
         self._refresh_name_elide()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -302,10 +262,14 @@ class ModuleListRow(QWidget):
         status: str,
         *,
         selected: bool,
+        details: str | None = None,
         checked: bool | None = None,
         checkable: bool | None = None,
     ) -> None:
         self._display = display
+        if details is not None:
+            self._details.setText(details)
+            self._details.setVisible(bool(details))
         self._status = status
         self._selected = selected
         self.setStyleSheet(self._theme.module_row_selected(selected))
@@ -362,7 +326,7 @@ class ConflictEntryWidget(QFrame):
         self._highlighted = False
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
-        self._group.buttonClicked.connect(lambda: self.chosen_changed.emit())
+        self._group.buttonClicked.connect(self._on_chosen)
 
         self.setObjectName("conflictEntry")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -371,7 +335,7 @@ class ConflictEntryWidget(QFrame):
         layout.setSpacing(8)
 
         header = QHBoxLayout()
-        self._mark_label = QLabel("Кликните по блоку, чтобы выделить для сохранения")
+        self._mark_label = QLabel()
         self._mark_label.setStyleSheet(f"color: {theme.text_muted}; font-size: 11px;")
         header.addWidget(self._mark_label, stretch=1)
         layout.addLayout(header)
@@ -404,7 +368,8 @@ class ConflictEntryWidget(QFrame):
             rb.setCursor(Qt.CursorShape.ArrowCursor)
             row_layout.addWidget(rb, alignment=Qt.AlignmentFlag.AlignTop)
             text = QLabel(
-                f"{ru_text}\n<span style='color:{theme.text_secondary}'>встречается в: {mod_str}</span>"
+                f"{escape(str(ru_text))}<br>"
+                f"<span style='color:{theme.text_secondary}'>модулей: {len(mods)} · {escape(mod_str)}</span>"
             )
             text.setTextFormat(Qt.TextFormat.RichText)
             text.setWordWrap(True)
@@ -432,13 +397,17 @@ class ConflictEntryWidget(QFrame):
     def _apply_card_style(self) -> None:
         self.setStyleSheet(self._theme.conflict_card_stylesheet(highlighted=self._highlighted))
         if self._highlighted:
-            self._mark_label.setText("✓ Выделено для сохранения")
+            self._mark_label.setText("✓ Отмечено для сохранения")
             self._mark_label.setStyleSheet(
                 f"color: {self._theme.text_info}; font-size: 11px; font-weight: 500;"
             )
         else:
-            self._mark_label.setText("Кликните по блоку, чтобы выделить для сохранения")
+            self._mark_label.setText("Нажмите на карточку, чтобы отметить её")
             self._mark_label.setStyleSheet(f"color: {self._theme.text_muted}; font-size: 11px;")
+
+    def _on_chosen(self) -> None:
+        self.set_highlighted(True)
+        self.chosen_changed.emit()
 
     def is_highlighted(self) -> bool:
         return self._highlighted
@@ -481,6 +450,11 @@ class ConflictEntryWidget(QFrame):
                 label.setStyleSheet(theme.conflict_source_label_style())
             elif label.text() == self.source:
                 label.setStyleSheet(f"color: {theme.text_primary}; font-size: 13px;")
+
+    def choose(self, ru: str) -> None:
+        for btn in self._group.buttons():
+            if btn.property("ru_value") == ru:
+                btn.setChecked(True)
 
     def get_chosen(self) -> str:
         btn = self._group.checkedButton()

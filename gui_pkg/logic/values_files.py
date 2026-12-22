@@ -81,6 +81,7 @@ def save_values_rows(xml_path: Path, updates: dict[str, str]) -> int:
     if root is None:
         raise ValueError(f"XML не читается: {xml_path}")
     written = 0
+    missing = set(updates)
     for child in root:
         name = child.attrib.get("name")
         if not name:
@@ -88,15 +89,22 @@ def save_values_rows(xml_path: Path, updates: dict[str, str]) -> int:
         items = child.findall("item")
         if items:
             for idx, item in enumerate(items):
-                text = updates.get(_row_id(child.tag, name, idx))
+                row_id = _row_id(child.tag, name, idx)
+                missing.discard(row_id)
+                text = updates.get(row_id)
                 if text is not None and text != (item.text or ""):
                     item.text = text
                     written += 1
         else:
-            text = updates.get(_row_id(child.tag, name, None))
+            row_id = _row_id(child.tag, name, None)
+            missing.discard(row_id)
+            text = updates.get(row_id)
             if text is not None and text != (child.text or ""):
                 child.text = text
                 written += 1
+    if missing:
+        resources = ", ".join(sorted(missing)[:5])
+        raise ValueError(f"{xml_path}: строки исчезли из файла: {resources}")
     if written:
         write_resources_xml(xml_path, root)
     return written

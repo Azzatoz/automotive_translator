@@ -1,0 +1,5 @@
+# Поиск картинок с текстом. Ставится отдельно от программы:
+#   python3 -m venv .venv-ocr
+#   .venv-ocr/bin/pip install -r requirements/ocr.txt        (Windows: .venv-ocr\Scripts\pip)
+rapidocr==3.10.1
+onnxruntime>=1.20

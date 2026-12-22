@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from gui_pkg.config import REPO_ROOT, TRACKS
-from resources import parse_xml
+from library_persist import atomic_write_text
+from resources import TRANSLATABLE_XML, parse_xml
 from gui_pkg.logic.module_align import count_module_dict_mismatches
 from gui_pkg.logic.placeholder_editor import module_rows_and_stats
 
@@ -117,12 +118,17 @@ def prune_conflicts_file(conflicts_path: Path, sources: set[str]) -> int:
         return 0
     try:
         data = json.loads(conflicts_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
+        return 0
+    if not isinstance(data, dict):
         return 0
     conflicts = data.get("conflicts") or []
     if not isinstance(conflicts, list):
         return 0
-    keep = [c for c in conflicts if str(c.get("source") or "") not in sources]
+    keep = [
+        item for item in conflicts
+        if not isinstance(item, dict) or str(item.get("source") or "") not in sources
+    ]
     removed = len(conflicts) - len(keep)
     if removed <= 0:
         return 0
@@ -131,33 +137,26 @@ def prune_conflicts_file(conflicts_path: Path, sources: set[str]) -> int:
     if isinstance(meta, dict):
         meta["pruned_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         meta["conflict_count"] = len(keep)
-    conflicts_path.parent.mkdir(parents=True, exist_ok=True)
-    conflicts_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    atomic_write_text(conflicts_path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return removed
 
 
+def read_conflict_items(path: Path) -> list[dict[str, Any]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    items = data.get("conflicts") if isinstance(data, dict) else None
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+
 def load_conflicts_cache() -> dict[str, list[dict[str, Any]]]:
-    cache: dict[str, list[dict[str, Any]]] = {}
-    for track, conflicts_path, _, _ in TRACKS:
-        if not conflicts_path.is_file():
-            cache[track] = []
-            continue
-        try:
-            data = json.loads(conflicts_path.read_text(encoding="utf-8"))
-            cache[track] = list(data.get("conflicts") or [])
-        except (OSError, json.JSONDecodeError):
-            cache[track] = []
-    return cache
+    return {track: read_conflict_items(path) for track, path, _, _ in TRACKS}
 
 
 def modules_in_conflict(item: dict[str, Any]) -> set[str]:
-    found: set[str] = set()
-    for mods in item.get("modules") or []:
-        if isinstance(mods, str):
-            found.add(mods)
+    modules = item.get("modules")
+    found = {name for name in modules if isinstance(name, str)} if isinstance(modules, list) else set()
     translations = item.get("translations") or {}
     if isinstance(translations, dict):
         for mod_list in translations.values():
@@ -245,6 +244,16 @@ def scan_module(
     module_path: Path,
     conflicts_cache: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
+    try:
+        return _scan_module(module_path, conflicts_cache)
+    except (OSError, ValueError) as exc:
+        return {"status": "scan_error", "error": str(exc)}
+
+
+def _scan_module(
+    module_path: Path,
+    conflicts_cache: dict[str, list[dict[str, Any]]] | None,
+) -> dict[str, Any]:
     values_ru = module_path / "res" / "values-ru"
     folder = module_path.name
     conflicts = count_conflicts_for_module(folder, conflicts_cache)
@@ -261,18 +270,22 @@ def scan_module(
             "needs_rebuild": needs_rebuild,
         }
 
-    # Битый values-ru/strings.xml: не маскируем под «все заглушки»
-    strings_ru = values_ru / "strings.xml"
-    if strings_ru.is_file() and parse_xml(strings_ru) is None:
-        return {
-            "total": 0,
-            "translated": 0,
-            "placeholders": 0,
-            "conflicts": conflicts,
-            "dict_mismatches": 0,
-            "status": "xml_error",
-            "needs_rebuild": needs_rebuild,
-        }
+    for xml_name in TRANSLATABLE_XML:
+        path = values_ru / xml_name
+        if not path.is_file():
+            continue
+        root = parse_xml(path)
+        if root is None or root.tag != "resources":
+            return {
+                "total": 0,
+                "translated": 0,
+                "placeholders": 0,
+                "conflicts": conflicts,
+                "dict_mismatches": 0,
+                "status": "xml_error",
+                "error": f"Некорректный XML ресурсов: {path}",
+                "needs_rebuild": needs_rebuild,
+            }
 
     rows, (total, translated, placeholders, ambiguous) = module_rows_and_stats(module_path)
     # сортировка как в collect_all_module_rows — строки те же, XML второй раз не читаем
@@ -296,48 +309,47 @@ def scan_module(
     }
 
 
-def badge_text(stats: dict[str, Any]) -> str:
-    text = _badge_text_base(stats)
-    # Неоднозначные — не проблема модуля, а работа, которую может сделать
-    # только человек: показываем рядом со статусом, не подменяя его.
-    n = int(stats.get("ambiguous", 0))
-    if n and stats.get("status") != "apk_only":
-        text += f" · {n} неоднозн."
-    if stats.get("needs_rebuild"):
-        text += " · пересобрать"
-    return text
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """Форма слова после числа: 1 модуль, 2 модуля, 5 модулей, 11 модулей."""
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
 
 
-def _badge_text_base(stats: dict[str, Any]) -> str:
+def badge_parts(stats: dict[str, Any]) -> tuple[str, str]:
+    """Статус модуля и подробности: главное видно сразу, остальное второй строкой."""
     status = stats.get("status", "unprocessed")
-    if status == "conflicts":
-        n = stats.get("conflicts", 0)
-        if n == 1:
-            return "1 конфликт"
-        if 2 <= n % 10 <= 4 and n not in (12, 13, 14):
-            return f"{n} конфликта"
-        return f"{n} конфликтов"
-    if status == "placeholders":
-        n = stats.get("placeholders", 0)
-        if n == 1:
-            return "1 заглушка"
-        if 2 <= n % 10 <= 4 and n not in (12, 13, 14):
-            return f"{n} заглушки"
-        return f"{n} заглушек"
-    if status == "ready_drift":
-        n = int(stats.get("dict_mismatches", 0))
-        if n == 1:
-            return "✓ готов · 1 расхожд."
-        if 2 <= n % 10 <= 4 and n not in (12, 13, 14):
-            return f"✓ готов · {n} расхожд."
-        return f"✓ готов · {n} расхожд."
-    if status == "ready":
-        return "✓ готов"
-    if status == "xml_error":
-        return "битый XML"
+    conflicts, empty, drift, ambiguous = (
+        int(stats.get(k, 0)) for k in ("conflicts", "placeholders", "dict_mismatches", "ambiguous")
+    )
+    title = {
+        "conflicts": f"{conflicts} {plural(conflicts, 'конфликт', 'конфликта', 'конфликтов')}",
+        "placeholders": f"{empty} без перевода",
+        "ready_drift": "✓ готов",
+        "ready": "✓ готов",
+        "xml_error": "битый XML",
+        "scan_error": "ошибка чтения",
+        "apk_only": "не распакован",
+    }.get(status, "не обработан")
     if status == "apk_only":
-        return "не распакован"
-    return "не обработан"
+        return title, ""
+    details = []
+    if empty and status != "placeholders":
+        details.append(f"{empty} без перевода")
+    if drift:
+        details.append(f"{drift} {plural(drift, 'расхождение', 'расхождения', 'расхождений')}")
+    # Неоднозначные — не проблема модуля, а работа, которую может сделать только человек.
+    if ambiguous:
+        details.append(f"{ambiguous} неоднозн.")
+    if stats.get("needs_rebuild"):
+        details.append("пересобрать")
+    return title, " · ".join(details)
+
+
+def badge_text(stats: dict[str, Any]) -> str:
+    return " · ".join(part for part in badge_parts(stats) if part)
 
 
 def aggregate_project_stats(modules: dict[str, ModuleInfo]) -> dict[str, int]:

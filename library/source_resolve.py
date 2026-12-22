@@ -53,6 +53,10 @@ _ANDROID_RESOURCE_REF_RE = re.compile(
 )
 _ASSIST_NAME_RE = re.compile(r"^\{assistName:")
 _BACKSLASH = chr(92)
+_PLACEHOLDER_TOKEN_RE = re.compile(
+    r"\s+|&#(?:0*(?:9|10|13|32|160)|[xX]0*(?:9|[aAdD]|20|[aA]0));"
+    r"|\\(?:[ntr]|u(?:000[9aAdD]|0020|00[aA]0))|\\(?=\s|&#|$)"
+)
 # Любая буква любого алфавита: не цифра, не подчёркивание, не пунктуация.
 _TRANSLATABLE_LETTER_RE = re.compile(r"[^\W\d_]", re.UNICODE)
 CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufadf]")
@@ -72,8 +76,13 @@ NON_EN_SCRIPT_RE = re.compile(
 def is_placeholder_ru(ru: str | None) -> bool:
     if ru is None:
         return False
-    s = ru.strip()
-    return s == "" or ru == PLACEHOLDER_RU
+    if not ru.strip():
+        return True
+    if _BACKSLASH not in ru and "&#" not in ru:
+        return False
+    # Некоторые XML и словари хранят пробелы как escape или буквальную XML-ссылку.
+    # Учитываем их только в строке, которая целиком состоит из пустых маркеров.
+    return not _PLACEHOLDER_TOKEN_RE.sub("", ru)
 
 
 def is_apk_ru_done(
@@ -261,9 +270,9 @@ def is_assist_name_string(text: str) -> bool:
 
 
 def skip_for_translation_library(text: str) -> bool:
-    """Не сканировать и не добавлять в словари (@string/…, {assistName:…})."""
+    """Не сканировать и не добавлять в словари (#…, @string/…, {assistName:…})."""
     s = (text or "").strip()
-    return is_android_resource_reference(s) or is_assist_name_string(s)
+    return s.startswith("#") or is_android_resource_reference(s) or is_assist_name_string(s)
 
 
 def pick_android_resource_reference(*texts: str | None) -> str | None:
@@ -392,6 +401,25 @@ def _looks_like_svg_path(text: str) -> bool:
     return False
 
 
+# Данные и идентификаторы, которые прошивки хранят в string/array. Только для
+# строк без иероглифов и целиком.
+_DATA_VALUE_RE = re.compile(
+    r"\\+#[0-9A-Fa-f]{6,8}"                                  # \#C997F1
+    r"|0x[0-9A-Fa-f]{2,8}"                                    # 0xFF000000
+    r"|(?:\\+u[0-9A-Fa-f]{4,5})+"                              # \\u1F600
+    r"|[^,]+(?:,\d+)*,0x[0-9A-Fa-f]{2}"                       # DH1(0x04),0,27,0x04
+    r"|(?:NR|LTE|CDMA|EVDO|WCDMA|TD-SCDMA)[^,]*(?:,-?\d+){3,}"  # LTE-FDD B1,1,0,100…
+    r"|(?:DFT_S|CP)_\w+\(\d+\)|\d+KHZ\(\d+\)"
+    r"|\{[a-z]+:.*\}"                                         # {key:3,value:…}
+    r"|(?:SOP|Test)Env-[\w.-]+"
+    r"|_[a-z0-9]+(?:_[a-z0-9]+)+"                              # _float_anim_switch
+    r"|[a-z]+(?:_(?:[a-z]+|%[ds]))*_%[ds](?:_(?:[a-z]+|%[ds]))*"  # pref_%d_version
+    r"|\.?(?:[\w-]+\.){2,}(?:com|cn|net)(?:/\S*)?"              # .shouji.sogou.com/x.php
+    r"|(?:[LBV] ?)?(?:%[\d$.]*[dfs]|\d+(?:\.\d+)?) ?(?:km/h|km|MB|GB)?",  # %.2fkm, L%1$d, 14.4MB
+    re.S,
+)
+
+
 def _is_format_only(s: str) -> bool:
     """True — строка целиком из %-плейсхолдеров и разделителей, переводить нечего."""
     remainder = _FORMAT_SPEC_RE.sub("", s)
@@ -401,11 +429,13 @@ def _is_format_only(s: str) -> bool:
 @lru_cache(maxsize=65536)
 def looks_technical(text: str) -> bool:
     s = text.strip()
-    if not s:
+    if not s or s.startswith("#"):
         return True
     if len(s) == 1:
         return True
     if is_android_resource_reference(s):
+        return True
+    if not CJK_RE.search(s) and _DATA_VALUE_RE.fullmatch(s):
         return True
     if _FQCN_RE.match(s) or _JAVA_CLASS_RE.match(s):
         return True

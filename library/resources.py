@@ -61,45 +61,72 @@ def _indent(root: ET.Element) -> None:
         node.tail = tail
 
 
+_BARE_APOSTROPHE = re.compile(r"(?<!\\)'")
+
+
+def escape_apostrophes(root: ET.Element) -> None:
+    """Экранировать «'» в <string>/<item>: aapt отклоняет неэкранированный апостроф
+    («Apostrophe not preceded by \\»). Строки, целиком взятые в двойные кавычки,
+    и уже экранированные апострофы не трогаем."""
+    for el in root.iter():
+        if el.tag not in ("string", "item"):
+            continue
+        if (el.text or "").lstrip().startswith('"'):
+            continue
+        if el.text:
+            el.text = _BARE_APOSTROPHE.sub(r"\\'", el.text)
+        for child in el.iter():
+            if child is el:
+                continue
+            if child.text:
+                child.text = _BARE_APOSTROPHE.sub(r"\\'", child.text)
+            if child.tail:
+                child.tail = _BARE_APOSTROPHE.sub(r"\\'", child.tail)
+
+
 def write_resources_xml(
     path: Path,
     root: ET.Element,
     *,
     validate: bool = True,
 ) -> None:
-    """Атомарная запись <resources>; при validate — перечитать файл после replace."""
+    """Записать <resources> атомарно, проверив временный файл перед заменой."""
+    escape_apostrophes(root)
     _indent(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     # уникальный tmp: одинаковое имя «<файл>.xml.tmp» у двух писателей
     # (два окна программы / GUI + CLI) давало обрезанный файл
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
     tmp = Path(tmp_name)
-    with os.fdopen(fd, "wb") as f:
-        f.write(b'<?xml version="1.0" encoding="utf-8"?>\n')
-        ET.ElementTree(root).write(f, encoding="utf-8", xml_declaration=False)
-        f.flush()
-        try:
-            os.fsync(f.fileno())
-        except OSError:
-            pass
-    tmp.replace(path)
     try:
-        with open(path, "rb") as f:
+        with os.fdopen(fd, "wb") as f:
+            f.write(b'<?xml version="1.0" encoding="utf-8"?>\n')
+            ET.ElementTree(root).write(f, encoding="utf-8", xml_declaration=False)
+            f.flush()
             os.fsync(f.fileno())
-    except OSError:
-        pass
-    if validate:
-        assert_resources_xml_readable(path)
+        if validate:
+            try:
+                ET.parse(tmp)
+            except ET.ParseError as exc:
+                raise ValueError(f"Некорректный XML для {path}: {exc}") from exc
+        if path.is_file():
+            tmp.chmod(path.stat().st_mode & 0o777)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def load_locale_roots(module_dir: Path, xml_name: str) -> dict[str, ET.Element | None]:
     res = module_dir / "res"
+    root_def = parse_xml(res / "values" / xml_name)
+    root_ru = parse_xml(res / "values-ru" / xml_name)
+    restore_escaped_markup(root_ru, root_def, xml_name)
     return {
-        "def": parse_xml(res / "values" / xml_name),
+        "def": root_def,
         "en": parse_xml(res / "values-en" / xml_name),
         "zh_cn": parse_xml(res / "values-zh-rCN" / xml_name),
         "zh": parse_xml(res / "values-zh" / xml_name),
-        "ru": parse_xml(res / "values-ru" / xml_name),
+        "ru": root_ru,
     }
 
 
@@ -240,6 +267,35 @@ def iter_units(root: ET.Element | None, xml_name: str):
                 yield make_row_id(xml_name, el.tag, el.get("name"), sub), found
 
 
+def inner_xml(el: ET.Element) -> str:
+    """Содержимое <string> вместе с дочерними тегами."""
+    return (el.text or "") + "".join(ET.tostring(c, encoding="unicode") for c in el)
+
+
+def restore_escaped_markup(
+    root_ru: ET.Element | None, root_def: ET.Element | None, xml_name: str
+) -> list[str]:
+    """В исходнике &lt;p>, а в values-ru настоящий <p>: вернуть теги в текст.
+
+    Такие строки приложение само передаёт в Html.fromHtml; настоящие теги Android
+    вырезает, и абзацы с жирным шрифтом пропадают. Возвращает row_id исправленных.
+    """
+    source = dict(iter_units(root_def, xml_name))
+    fixed = []
+    for rid, el in iter_units(root_ru, xml_name):
+        src = source.get(rid)
+        if (
+            len(el) == 0 or src is None or len(src) or "<" not in (src.text or "")
+            or any("{" in n.tag for n in el.iter())
+        ):
+            continue
+        el.text = inner_xml(el)
+        for child in list(el):
+            el.remove(child)
+        fixed.append(rid)
+    return fixed
+
+
 # --- запись в values-ru -----------------------------------------------------
 
 
@@ -254,12 +310,18 @@ def set_text(
         el = ET.SubElement(root, tag, {"name": name})
     target = unit(el, tag, sub)
     if target is None:
+        if not create:
+            return False
         if tag == "plurals":
             target = ET.SubElement(el, "item", {"quantity": sub})
         else:
             for _ in range(int(sub) - len(el.findall("item"))):
                 ET.SubElement(el, "item").text = ""
             target = ET.SubElement(el, "item")
+    # Строка с разметкой (<b>, <annotation>): замена одного .text оставила бы
+    # старые теги и задвоила текст. Такие переводит только fill целиком.
+    if len(target):
+        return False
     target.text = text
     return True
 
@@ -270,10 +332,12 @@ def update_ru_file(
     edits: list[tuple[str, str, str, str | None, str]],
     *,
     create: bool,
+    expected_plain_text: dict[str, str] | None = None,
 ) -> set[str]:
     """edits: (ключ вызывающего, tag, name, sub, текст). Возвращает записанные ключи.
 
     create — заводить отсутствующие файл и ресурсы. Битый XML не трогаем.
+    expected_plain_text — менять только простые строки с ожидаемым текущим текстом.
     """
     ru_path = module_path / "res" / "values-ru" / xml_name
     if ru_path.is_file():
@@ -285,9 +349,15 @@ def update_ru_file(
     else:
         return set()
     def_root = parse_xml(module_path / "res" / "values" / xml_name)
+    restore_escaped_markup(root, def_root, xml_name)
+    existing = elements_by_key(root) if expected_plain_text is not None else {}
     applied: set[str] = set()
     for key, tag, name, sub, text in edits:
-        if tag == "string-array":
+        if expected_plain_text is not None:
+            target = unit(existing.get((tag, name)), tag, sub)
+            if target is None or len(target) or (target.text or "") != expected_plain_text.get(key):
+                continue
+        if create and tag == "string-array":
             complete_array(root, def_root, name)
         if set_text(root, tag, name, sub, text, create=create):
             applied.add(key)

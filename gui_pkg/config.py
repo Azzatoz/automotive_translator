@@ -42,8 +42,6 @@ TAB_DICTIONARY = 2
 TAB_SETTINGS = 3
 TAB_LOG = 4
 # Конфликты и pending — не вкладки, а виды внутри «Словаря» (см. DictionaryPanel)
-TAB_PENDING = TAB_DICTIONARY
-TAB_CONFLICTS = TAB_DICTIONARY
 
 ROOT_PRESETS: list[tuple[str, Path]] = [
     ("../Translated", REPO_ROOT.parent / "Translated"),
@@ -76,11 +74,9 @@ __all__ = [
     "MAX_RECENT_ROOTS",
     "RECENT_ROOTS_KEY",
     "TAB_ACTIONS",
-    "TAB_CONFLICTS",
     "TAB_DICTIONARY",
     "TAB_LOG",
     "TAB_OVERVIEW",
-    "TAB_PENDING",
     "TAB_SETTINGS",
     "TRACKS",
     "TRANSLATABLE_XML",

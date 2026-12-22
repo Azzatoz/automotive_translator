@@ -50,7 +50,7 @@ def _ensure(module, maps, tmp_path, **kw):
 
 
 def _library(module, tmp_path, **kw):
-    opts = dict(string_map=dict(DICT), source_lang="en", tools_dir=tmp_path, resume=False,
+    opts = dict(string_map=dict(DICT), source_lang="en", tools_dir=tmp_path,
                 skip_existing=True, save_every=25, library_overwrite=False, lang_filter=True,
                 dry_run=False, xml_files=XML, report=fill.SessionReport())
     opts.update(kw)
@@ -73,6 +73,17 @@ def test_dictionary_translations_applied(filled):
     assert _read(module, "strings.xml")["known"] == "Обогрев сиденья"
     assert _read(module, "plurals.xml")["files"] == ["%d файл", "%d файлов"]
     assert _read(module, "arrays.xml")["modes"][0] == "Обогрев сиденья"
+
+
+@pytest.mark.parametrize("blank", ["&#x20;", "\\&#x20;", "\\\n &amp;#x20;"])
+def test_fill_replaces_escaped_whitespace_with_dictionary_translation(make_module, tmp_path, blank):
+    module = make_module(files={
+        "values/strings.xml": '<string name="seat">Seat heating</string>',
+        "values-ru/strings.xml": f'<string name="seat">{blank}</string>',
+    })
+    rc, _ = _library(module, tmp_path)
+    assert rc == 0
+    assert _read(module, "strings.xml")["seat"] == "Обогрев сиденья"
 
 
 def test_structure_survives(filled):
@@ -164,3 +175,21 @@ def test_code_array_copies_removed_even_with_nothing_to_translate(make_module, t
     })
     _library(module, tmp_path)
     assert _read(module, "arrays.xml") == {}
+
+
+def test_report_counts_rows_that_really_changed(make_module, tmp_path):
+    module = make_module(files=SOURCE)
+    _rc, first = _library(module, tmp_path)
+    assert first.stats.changed > 0
+    _rc, again = _library(module, tmp_path, skip_existing=False)
+    assert again.stats.changed == 0
+
+
+def test_emptied_row_is_filled_again(make_module, tmp_path):
+    """Раньше ключ, заполненный прошлым запуском, пропускался навсегда."""
+    module = make_module(files=SOURCE)
+    for _ in range(2):
+        _library(module, tmp_path)
+        assert _read(module, "strings.xml")["known"] == "Обогрев сиденья"
+        xml = module / "res" / "values-ru" / "strings.xml"
+        xml.write_text(xml.read_text(encoding="utf-8").replace("Обогрев сиденья", " "), encoding="utf-8")

@@ -1,17 +1,12 @@
-# Portable Windows: core + Tauri exe + launchers + zip.
-param([switch]$SkipTauri)
+# Portable Windows: core + run.bat + zip.
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 $assemble = Join-Path $Root "tooling\build\assemble_windows_app.ps1"
-if ($SkipTauri) {
-    & $assemble -SkipTauri
-} else {
-    & $assemble
-}
+& $assemble
 
-$Version = (Get-Content (Join-Path $Root "tauri-gui\src-tauri\tauri.conf.json") -Raw | ConvertFrom-Json).version
+$Version = Get-Date -Format 'yyyy.MM.dd'
 $Dist = Join-Path $Root "var\dist"
 $Zip = Join-Path $Dist "apk-translator-portable-${Version}-win.zip"
 New-Item -ItemType Directory -Path $Dist -Force | Out-Null

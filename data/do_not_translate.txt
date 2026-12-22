@@ -13,3 +13,6 @@ Backspace
 Esc
 Ctrl
 Alt
+SID、NID
+MCC、MNC
+{count, plural, =1 {# URL} other {# URLs} }

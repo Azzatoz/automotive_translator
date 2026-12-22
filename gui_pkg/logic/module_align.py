@@ -11,7 +11,6 @@ from source_resolve import CYRILLIC_RE
 from gui_pkg.logic.placeholder_editor import (
     PlaceholderRow,
     collect_all_module_rows,
-    is_untranslated_ru,
     prefill_placeholders_from_library,
     row_accepts_ru,
 )
@@ -39,6 +38,11 @@ class ModuleDictMismatch:
         return self.row.ru
 
 
+def _visible_text(text: str | None) -> str:
+    """Неразрывные пробел и дефис на экране не отличить от обычных: это не расхождение."""
+    return (text or "").replace("\xa0", " ").replace("\u2011", "-").strip()
+
+
 def collect_module_dict_mismatches(
     module_path: Path, rows: list[PlaceholderRow] | None = None
 ) -> list[ModuleDictMismatch]:
@@ -57,6 +61,8 @@ def collect_module_dict_mismatches(
         # отличие от словаря само по себе не расхождение. Ругаемся только если
         # в APK стоит что-то за пределами известных вариантов.
         if row.ambiguous_variants:
+            if _visible_text(row.ru).casefold() == _visible_text(row.library_ru).casefold():
+                continue  # «ВЫКЛ» и «Выкл» — один вариант
             if any(
                 any_variant_matches(v.text, row.ru)
                 for v in row.variants
@@ -70,9 +76,7 @@ def collect_module_dict_mismatches(
         # строка из «не переводить», но человек уже перевёл её сам — не расхождение
         if is_never_translate(dict_ru) and CYRILLIC_RE.search(apk_ru):
             continue
-        if apk_ru == dict_ru:
-            continue
-        if not is_untranslated_ru(row.ru, row.source, track=row.track) and apk_ru == dict_ru:
+        if _visible_text(apk_ru) == _visible_text(dict_ru):
             continue
         out.append(ModuleDictMismatch(row=row, dict_ru=dict_ru))
     return out

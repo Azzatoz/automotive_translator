@@ -4,7 +4,7 @@
 - флагами "нужен refresh после команды"
 - решениями: нужно ли полное reload модулей, или только conflicts refresh, применить sources к APK и т.д.
 
-Публикует решения через сигналы (reload_modules, conflicts_refreshed, apply_apk_sources, status_message).
+Публикует решения через сигналы (reload_modules, conflicts_refreshed, apply_apk_sources).
 MainWindow (и панели) подписываются на сигналы вместо передачи колбэков.
 
 Для доступа к панелям конфликтов и словаря — set_conflicts_panel() / set_dictionary_panel().
@@ -20,8 +20,7 @@ class CommandCoordinator(QObject):
     # Сигналы для реактивной реакции на решения координатора (P3)
     reload_modules = pyqtSignal()
     conflicts_refreshed = pyqtSignal()
-    apply_apk_sources = pyqtSignal(set)
-    status_message = pyqtSignal(str)
+    apply_apk_sources = pyqtSignal(set, set)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -59,7 +58,7 @@ class CommandCoordinator(QObject):
         return self._pending_refresh_after_cmd
 
     # --- обработка завершения команды ---
-    def handle_command_finished(self, *, runner_is_running: bool) -> None:
+    def handle_command_finished(self, *, runner_is_running: bool, succeeded: bool = True) -> None:
         if not self._pending_refresh_after_cmd or runner_is_running:
             return
 
@@ -67,26 +66,16 @@ class CommandCoordinator(QObject):
         reload_modules = self._refresh_modules_after_cmd
         self._refresh_modules_after_cmd = True
 
-        # Получаем и очищаем sources напрямую через панель (P3), без лямбд из MainWindow
-        apk_sources: set[str] = set()
         panel = self._conflicts_panel
-        if panel is not None:
-            try:
-                srcs = getattr(panel, "conflict_apply_apk_sources", None)
-                if srcs:
-                    apk_sources = set(srcs)
-                setattr(panel, "conflict_apply_apk_sources", set())
-            except Exception:
-                pass
+        apk_targets = panel.finish_apply(succeeded=succeeded) if panel is not None else None
 
         if reload_modules:
             self.reload_modules.emit()
         else:
             self.conflicts_refreshed.emit()
-            self.status_message.emit("Готово")
 
-        if apk_sources:
-            self.apply_apk_sources.emit(apk_sources)
+        if apk_targets:
+            self.apply_apk_sources.emit(*apk_targets)
 
         # Reload dictionary panel directly (P3)
         panel = self._dictionary_panel

@@ -519,7 +519,13 @@ def _load_library(path: Path) -> dict[str, str]:
     return {str(k): str(v) for k, v in sm.items()}
 
 
-def _apply_resolutions(existing: dict[str, str], res_path: Path | None, quiet: bool) -> int:
+def _apply_resolutions(
+    existing: dict[str, str], res_path: Path | None, quiet: bool, before: dict[str, str]
+) -> int:
+    """Решения по конфликтам важнее того, что собрано из модулей.
+
+    Запись, которую сбор не менял, не трогаем: её могли поправить в словаре уже после решения.
+    """
     if res_path is None:
         return 0
     res_path = res_path.expanduser().resolve()
@@ -534,6 +540,8 @@ def _apply_resolutions(existing: dict[str, str], res_path: Path | None, quiet: b
         else:
             continue
         if chosen:
+            if src in before and existing.get(src) == before[src] and not is_placeholder_ru(before[src]):
+                continue
             existing[src] = chosen
             n_res += 1
     if not quiet:
@@ -650,7 +658,7 @@ def _run_track(
                 f"убрано (уже в APK): {stats.pending_removed}"
             )
 
-    _apply_resolutions(string_map, resolutions_path, quiet)
+    _apply_resolutions(string_map, resolutions_path, quiet, existing)
 
     track_label = "en" if track == "en" else "zh-rCN"
     library_meta = {

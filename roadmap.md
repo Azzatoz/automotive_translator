@@ -38,8 +38,8 @@ gui_pkg/
 | `core/project_session.py` | Корень проекта, текущий модуль, агрегированная статистика |
 | `core/module_registry.py` | Список модулей, сканирование, обновление stats |
 | `core/command_coordinator.py` | Действия после завершения команд (reload, conflicts, apply APK) |
-| `panels/overview_panel.py` | Вкладка **Обзор**: сводка проекта, быстрые действия |
-| `panels/translate_panel.py` | Fill APK / словарь, 4 режима, область модулей |
+| `panels/overview_panel.py` | Вкладка **Обзор**: сводка проекта и карточки |
+| `panels/translate_panel.py` | «Что сделать»: перевод по словарю, пополнение словаря, новые строки |
 | `logic/layout_hardcode.py` | Хардкод в layout → strings (аргументы для `extract_layout_hardcode.py`) |
 | `panels/apk_panel.py` | Распаковка, сборка, подпись, push APK |
 | `panels/dictionary_panel.py` | Вкладка **Словарь**: словари, pending, конфликты |
@@ -49,6 +49,8 @@ gui_pkg/
 | `dialogs/module_editor_dialog.py` | Единый редактор строк модуля: заглушки / все строки / расхождения |
 | `dialogs/values_editor_dialog.py` | Просмотр и правка XML любой `res/values-*` |
 | `dialogs/search_dialog.py` | Поиск по модулям: values-ru, все файлы, smali |
+| `dialogs/image_text_dialog.py` | Картинки с надписями; ищет `scripts/find_text_images.py` в `.venv-ocr` |
+| `dialogs/never_translate_dialog.py` | Список «не переводить» (`data/do_not_translate.txt`) |
 | `dialogs/dictionary_search_dialog.py` | Поиск и правка словаря |
 | `dialogs/fill_module_dialog.py`, `similar_translations_dialog.py`, `device_apk_dialog.py` | Настройки fill, похожие переводы, выкачка APK с устройства |
 | `logic/dictionary_data.py` | Загрузка словарей, pending |
@@ -62,10 +64,16 @@ gui_pkg/
 | `process.py` | Очередь `QProcess`, лог stdout/stderr, парсинг `[prog]` |
 | `workers.py` | Фоновое сканирование (`QThread`) |
 | `backup.py`, `confirm.py`, `faq.py` | Бэкап values-ru, опасные действия, справка |
+| `shortcuts.py` | Горячие клавиши, общие для окон |
 | `theme.py`, `responsive.py`, `widgets.py` | Тема, адаптивная вёрстка, виджеты |
+| `dialogs/screen_preview_dialog.py`, `dialogs/screen_canvas.py` | Редактор по снимкам ГУ: задачи, снимок с рамками, правка |
+| `dialogs/screen_capture_bar.py` | Панель съёмки, выбор вкладок для обхода, определение активного APK |
+| `logic/screen_preview.py` | Привязка подписей к ключам, подбор по коду, запись и отмена |
+| `logic/screen_capture.py`, `logic/screen_tour.py` | Съёмка по ADB и маршруты автообхода |
+| `logic/screen_stitch.py` | Склейка снимков одного списка в прокручиваемую страницу |
 
 
-**Вкладки:** Обзор · Действия · Словарь · Настройки · Лог.
+**Вкладки:** Обзор · Сборка и установка · Словарь · Настройки · Лог.
 
 **Запуск:** `python3 gui.py` (нужен `pip install -r requirements/gui.txt`).
 
@@ -85,8 +93,9 @@ gui_pkg/
 | `run_fill_values_ru_from_library.sh`  | Интерактивный fill на Linux                                                        |
 | `run_fill_values_ru_from_library.ps1` | То же для Windows                                                                                                 |
 | `run_fill_values_ru_from_library.cmd` | Обёртка для `.ps1`                                                                                                |
+| `screen_crawler.py` | Снимки экранов ГУ по ADB без GUI; переходы только из `--allow` |
+| `find_text_images.py` | Картинки с надписями; зависимости `requirements/ocr.txt` |
 | `module_dict_diff.py` | Расхождения `values-ru` модуля со словарём без GUI |
-| `tauri_bridge.py` | JSON-API для Tauri GUI |
 
 
 **Рабочая директория процессов:** корень репозитория (`library/paths.py` → `REPO_ROOT`).
@@ -102,6 +111,8 @@ gui_pkg/
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `paths.py`                                     | **Канонические пути:** словари, pending, resolutions, reports, `vendor/apktools`           |
 | `resources.py`                                 | Вся работа с `res/values*/*.xml`: чтение, обход строк, ключи, запись |
+| `screen_snapshots.py`                          | Формат наборов снимков ГУ: индекс, разбор дампа, поиск наборов и шрифта |
+| `code_refs.py`                                 | Где код APK (`classes*.dex`, `smali*`) читает `R.string` и наборы `R.array` |
 | `source_resolve.py`                            | Locale-папки, поиск в словарях, заглушки; `apply_ru_to_track_maps` — единая запись в JSON |
 | `apk_toolchain.py`                             | Распаковка apktool, сборка, zipalign, apksigner, adb push (без `/usr/local/bin`)          |
 | `library_persist.py`                           | Загрузка/сохранение JSON-словарей, `save_track_map`, сортировка ключей, pending            |
@@ -175,13 +186,9 @@ gui_pkg/
 
 ---
 
-## `tauri-gui/` — второй GUI
-
-Tauri (Rust, `src-tauri/`) + Svelte (`src/`). Данные получает из `scripts/tauri_bridge.py`, длинные команды запускает как процессы. Подробнее — [tauri-gui/README.md](tauri-gui/README.md).
-
 ## `tooling/`, `tests/`
 
-`tooling/build/` — portable Linux/Windows и smoke (в `scripts/` лежат обёртки); `tooling/dev/` — разовые скрипты, не часть приложения. `tests/` — pytest.
+`tooling/build/` — portable Linux/Windows (в `scripts/` лежат обёртки); `tooling/dev/` — разовые скрипты, не часть приложения. `tests/` — pytest.
 
 ---
 

@@ -84,7 +84,7 @@ class TestBrokenRu(unittest.TestCase):
             )
             rc_library = fill.fill_module(
                 res.parent, string_map={}, source_lang="en", tools_dir=Path(tmp),
-                resume=False, skip_existing=True, save_every=25,
+                skip_existing=True, save_every=25,
                 library_overwrite=False, lang_filter=True, **common,
             )
             self.assertEqual(ru.read_text(encoding="utf-8"), broken)
@@ -93,3 +93,17 @@ class TestBrokenRu(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_hash_prefix_excluded_without_shifting_array_indices(make_module):
+    from gui_pkg.logic.placeholder_editor import collect_all_module_rows, collect_module_placeholders
+    from source_resolve import skip_for_translation_library
+
+    module = make_module(files={
+        "values/arrays.xml": '<string-array name="colors"><item>#FCF7B</item>'
+                             '<item>  #custom</item><item>Color #2</item></string-array>',
+    })
+    assert skip_for_translation_library("  #custom")
+    assert not skip_for_translation_library("Color #2")
+    for collect in (collect_all_module_rows, collect_module_placeholders):
+        assert [row.resource_id for row in collect(module)] == ["array/colors [2]"]

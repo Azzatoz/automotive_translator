@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -451,21 +452,48 @@ def read_package_name(src_dir: Path) -> str | None:
     return match.group(1).strip() if match else None
 
 
-def decompile_apk(apk_path: Path, *, force: bool = True) -> Path:
+def decompile_apk(apk_path: Path, *, force: bool = False) -> Path:
     apk_path = apk_path.resolve()
     if not apk_path.is_file():
         raise ApkToolchainError(f"APK не найден: {apk_path}")
-    tc = resolve_toolchain()
     out_dir = apk_path.parent / f"{apk_path.stem}_src"
-    if out_dir.exists() and force:
-        shutil.rmtree(out_dir)
-    cmd = [tc.java, "-jar", str(tc.apktool_jar), "d"]
-    if force:
-        cmd.append("-f")
-    cmd.extend([str(apk_path), "-o", str(out_dir)])
-    _run(cmd, label="apktool d")
+    if out_dir.is_symlink() or (out_dir.exists() and (not force or not out_dir.is_dir())):
+        raise ApkToolchainError(f"Папка распаковки уже существует: {out_dir}")
+    tc = resolve_toolchain()
+    with tempfile.TemporaryDirectory(prefix=f".{out_dir.name}-decode-", dir=out_dir.parent) as work_dir:
+        candidate = Path(work_dir) / out_dir.name
+        cmd = [tc.java, "-jar", str(tc.apktool_jar), "d", str(apk_path), "-o", str(candidate)]
+        _run(cmd, label="apktool d")
+        if not candidate.is_dir():
+            raise ApkToolchainError(f"apktool не создал папку распаковки: {candidate}")
+        if out_dir.exists() or out_dir.is_symlink():
+            if not force or out_dir.is_symlink() or not out_dir.is_dir():
+                raise ApkToolchainError(f"Папка распаковки уже существует: {out_dir}")
+            _replace_decoded_dir(candidate, out_dir)
+        else:
+            candidate.rename(out_dir)
     print(f"✅ Распаковано: {out_dir}", flush=True)
     return out_dir
+
+
+def _replace_decoded_dir(candidate: Path, out_dir: Path) -> None:
+    # При сбое восстановления старый проект остаётся в отдельной папке.
+    recovery_dir = Path(tempfile.mkdtemp(prefix=f".{out_dir.name}-previous-", dir=out_dir.parent))
+    previous = recovery_dir / out_dir.name
+    try:
+        out_dir.rename(previous)
+        try:
+            candidate.rename(out_dir)
+        except OSError:
+            try:
+                previous.rename(out_dir)
+            except OSError as exc:
+                raise ApkToolchainError(f"Старая папка сохранилась здесь: {previous}") from exc
+            raise
+        shutil.rmtree(previous)
+    finally:
+        if not previous.exists():
+            recovery_dir.rmdir()
 
 
 def build_signed_apk(
@@ -489,63 +517,52 @@ def build_signed_apk(
 
     out_dir = src_dir.parent
     app_basename = src_dir.name
-    build_apk = out_dir / f"{app_basename}.apk"
-    aligned_apk = out_dir / f"{app_basename}-aligned.apk"
     signed_apk = out_dir / f"{app_basename}-signed.apk"
 
-    for path in (build_apk, aligned_apk, signed_apk, Path(f"{signed_apk}.idsig")):
-        if path.is_file():
-            path.unlink()
-
     print(f"🏗️ Сборка: {src_dir}", flush=True)
-    build_cmd = [tc.java, "-jar", str(tc.apktool_jar), "b", str(src_dir), "-o", str(build_apk)]
     fw_dir = resolve_framework_dir(framework_dir=framework_dir, use_framework=use_framework)
     if fw_dir is not None:
         print(f"📚 framework-res: {fw_dir} (apktool -p)", flush=True)
-        build_cmd.extend(["-p", str(fw_dir)])
     else:
         print(
             "⚠️ framework-res не найден (нет 1.apk) — сборка без -p; "
             "системные APK могут не собраться",
             flush=True,
         )
-    _run(build_cmd, label="apktool b")
+    with tempfile.TemporaryDirectory(prefix=f".{app_basename}-build-", dir=out_dir) as work_dir:
+        work = Path(work_dir)
+        build_apk = work / f"{app_basename}.apk"
+        aligned_apk = work / f"{app_basename}-aligned.apk"
+        candidate = work / signed_apk.name
 
-    print(f"📏 zipalign → {aligned_apk}", flush=True)
-    _run(
-        [str(tc.zipalign), "-f", "4", str(build_apk), str(aligned_apk)],
-        label="zipalign",
-        env=_zipalign_run_env(),
-    )
+        build_cmd = [tc.java, "-jar", str(tc.apktool_jar), "b", str(src_dir), "-o", str(build_apk)]
+        if fw_dir is not None:
+            build_cmd.extend(["-p", str(fw_dir)])
+        _run(build_cmd, label="apktool b")
 
-    print(f"🔐 apksigner → {signed_apk}", flush=True)
-    _run(
-        [
-            tc.java,
-            "-jar",
-            str(tc.apksigner_jar),
-            "sign",
-            "--v1-signing-enabled",
-            "true",
-            "--key",
-            str(pk8),
-            "--cert",
-            str(x509),
-            "--out",
-            str(signed_apk),
-            str(aligned_apk),
-        ],
-        label="apksigner",
-    )
+        print(f"📏 zipalign → {aligned_apk}", flush=True)
+        _run(
+            [str(tc.zipalign), "-f", "4", str(build_apk), str(aligned_apk)],
+            label="zipalign",
+            env=_zipalign_run_env(),
+        )
 
-    _run(
-        [tc.java, "-jar", str(tc.apksigner_jar), "verify", "--verbose", str(signed_apk)],
-        label="verify",
-    )
-
-    for path in (build_apk, aligned_apk, Path(f"{signed_apk}.idsig")):
-        if path.is_file():
-            path.unlink()
+        print(f"🔐 apksigner → {candidate}", flush=True)
+        _run(
+            [
+                tc.java, "-jar", str(tc.apksigner_jar), "sign",
+                "--v1-signing-enabled", "true",
+                "--key", str(pk8), "--cert", str(x509),
+                "--out", str(candidate), str(aligned_apk),
+            ],
+            label="apksigner",
+        )
+        _run(
+            [tc.java, "-jar", str(tc.apksigner_jar), "verify", "--verbose", str(candidate)],
+            label="verify",
+        )
+        Path(f"{signed_apk}.idsig").unlink(missing_ok=True)
+        candidate.replace(signed_apk)
 
     if not keep_src:
         shutil.rmtree(src_dir)
@@ -677,7 +694,6 @@ def push_signed_apk(
     apk_path: Path,
     package: str,
     *,
-    clear_cache: bool = True,
     kill_app: bool = True,
 ) -> None:
     apk_path = apk_path.resolve()
@@ -720,27 +736,17 @@ def push_signed_apk(
         print(f"⚠️ не удалось проверить свободное место в {remote_dir} (df не распознан)", flush=True)
 
     _adb_run(tc, ["root"], label="adb root")
-    _adb_run(tc, ["remount"], label="adb remount")
+    remount = _adb_run(tc, ["remount"], label="adb remount")
+    if remount.returncode != 0:
+        raise ApkToolchainError("adb remount завершился с ошибкой. Push отменён.")
     proc = _adb_run(tc, ["push", str(apk_path), remote], label="adb push")
     if proc.returncode != 0:
         if "read-only file system" in (proc.stdout + proc.stderr).lower():
             raise ApkToolchainError(
-                "adb push: система осталась в режиме read-only после adb root + adb remount "
-                "(вероятно dm-verity/AVB). Нужен `adb reboot`, после загрузки — повторите push."
+                "adb push: read-only file system после adb root и adb remount. "
+                "Для APK, допускающего обычную установку, можно рассмотреть adb install -r."
             )
         raise ApkToolchainError("adb push завершился с ошибкой")
-
-    if clear_cache:
-        print(f"🧹 Очистка dalvik-кэша для {pkg}", flush=True)
-        _adb_run(
-            tc,
-            [
-                "shell",
-                f"rm -rf /data/dalvik-cache/arm64/*{pkg}* /data/dalvik-cache/arm/*{pkg}* "
-                f"/data/resource-cache/*{pkg}* 2>/dev/null; true",
-            ],
-            label="cache",
-        )
 
     if kill_app:
         proc = _adb_run(tc, ["shell", "pidof", pkg], label="pidof")
@@ -785,8 +791,32 @@ def list_device_apks(roots: tuple[str, ...] = DEVICE_APK_ROOTS) -> list[str]:
 
 def local_backup_path(remote: str, dest_root: Path) -> Path:
     """/system/app/X/X.apk → <dest_root>/system/app/X/X.apk (структура папок сохраняется)."""
-    parts = [p for p in PurePosixPath(remote).parts if p not in ("/", "")]
-    return dest_root.joinpath(*parts) if parts else dest_root
+    source = PurePosixPath(remote)
+    if not source.is_absolute() or source.suffix.lower() != ".apk" or ".." in source.parts or "\\" in remote:
+        raise ApkToolchainError(f"Некорректный путь к APK на устройстве: {remote}")
+    dest = dest_root.joinpath(*source.parts[1:])
+    if not dest.resolve().is_relative_to(dest_root.resolve()):
+        raise ApkToolchainError(f"Путь к APK выходит за пределы папки резервных копий: {remote}")
+    return dest
+
+
+def _log_apk_pull(dest: Path, remote: str) -> None:
+    with (dest.parent / "apk_pull_paths.txt").open("a", encoding="utf-8") as log:
+        log.write(f"{dest.name} - {remote}\n")
+
+
+def _pull_apk(
+    tc: ApkToolchain | None, remote: str, dest: Path, *, label: str = "adb pull",
+) -> bool:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".apk-pull-", dir=dest.parent) as work_dir:
+        candidate = Path(work_dir) / dest.name
+        proc = _adb_run(tc, ["pull", remote, str(candidate)], label=label)
+        if proc.returncode != 0 or not candidate.is_file() or candidate.stat().st_size == 0:
+            return False
+        candidate.replace(dest)
+    _log_apk_pull(dest, remote)
+    return True
 
 
 def pull_device_apks(remotes: list[str], dest_root: Path) -> tuple[int, int]:
@@ -797,11 +827,14 @@ def pull_device_apks(remotes: list[str], dest_root: Path) -> tuple[int, int]:
     ok = 0
     failed: list[str] = []
     for i, remote in enumerate(remotes, 1):
-        dest = local_backup_path(remote, dest_root)
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            dest = local_backup_path(remote, dest_root)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"⚠️ {exc}", flush=True)
+            failed.append(remote)
+            continue
         print(f"[{i}/{total}] {remote}", flush=True)
-        proc = _adb_run(None, ["pull", remote, str(dest)], label="adb pull")
-        if proc.returncode == 0 and dest.is_file():
+        if _pull_apk(None, remote, dest):
             ok += 1
         else:
             failed.append(remote)
@@ -826,10 +859,8 @@ def pull_framework_res(
     этим именем сразу, чтобы результат можно было использовать как есть.
     """
     tc = resolve_toolchain()
-    dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / FRAMEWORK_APK_NAME
-    proc = _adb_run(tc, ["pull", remote_path, str(dest)], label="adb pull framework-res")
-    if proc.returncode != 0 or not dest.is_file():
+    if not _pull_apk(tc, remote_path, dest, label="adb pull framework-res"):
         raise ApkToolchainError(
             f"adb pull framework-res не удался ({remote_path}). "
             "Проверьте подключение устройства и путь к framework-res.apk на нём."
@@ -868,10 +899,8 @@ def pull_installed_apk(package: str, dest_dir: Path) -> Path:
         raise ApkToolchainError(f"adb: пустой remote path для {pkg}")
     remote = remote_paths[0]
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / remote.rsplit("/", 1)[-1]
-    proc = _adb_run(tc, ["pull", remote, str(dest)], label="adb pull")
-    if proc.returncode != 0 or not dest.is_file():
+    if not _pull_apk(tc, remote, dest):
         raise ApkToolchainError(f"adb pull не удался для {pkg} ({remote}).")
     paths_txt = dest_dir / f"{pkg}_paths.txt"
     paths_txt.write_text("\n".join(remote_paths) + "\n", encoding="utf-8")

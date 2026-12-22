@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QThread, QUrl, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -47,6 +47,7 @@ from gui_pkg.logic import (
     scan_module_smali,
 )
 from gui_pkg.logic.cjk_scan import CjkHit, scan_module_cjk
+from gui_pkg.logic.placeholder_undo import UndoRecord
 from gui_pkg.logic.review_marks import marked_review_rows
 from gui_pkg.logic.deep_module_search import search_module_deep
 from gui_pkg.logic.apk_string_search import (
@@ -58,6 +59,7 @@ from gui_pkg.logic.apk_string_search import (
 )
 from gui_pkg.logic.smali_hardcode_search import write_report
 from gui_pkg.scanner import ModuleInfo
+from gui_pkg.shortcuts import bind, focus_field
 from gui_pkg.theme import AppTheme
 from gui_pkg.widgets import enable_table_cell_copy
 
@@ -75,40 +77,32 @@ AREA_REVIEW = "review"
 _AREAS: list[tuple[str, str, str]] = [
     (
         AREA_VALUES_RU,
-        "values-ru — строки перевода",
-        "Структурный поиск по res/values-ru: string / plurals / string-array. "
-        "Ищет по переводу, по оригиналу/en/zh и по имени ресурса "
-        "(back_collision_warning_sound или string/back_collision_warning_sound). "
-        "Только здесь доступна замена.",
+        "Переводы (values-ru), с заменой",
+        "Ищет в переводе, в исходном тексте и в имени ресурса.",
     ),
     (
         AREA_DEEP,
         "Все файлы модуля",
-        "Построчно по всем текстовым файлам модуля. Понимает \\uXXXX-эскейпы: "
-        "ищет и сам текст, и его экранированную запись.",
+        "Построчно во всех текстовых файлах модуля. Находит и текст, записанный как \\uXXXX.",
     ),
     (
         AREA_SMALI,
-        "smali — const-string",
-        "Литералы в const-string по всем smali. С фильтром «похоже на текст "
-        "для перевода»; только поиск и отчёт, ничего не меняет.",
+        "Текст в коде (smali)",
+        "Строки в коде приложения, похожие на текст для перевода. Пустой запрос покажет все.",
     ),
     (
         AREA_REVIEW,
-        "✦ Помечено «проверить на живую»",
-        "Строки, помеченные для проверки на устройстве (кнопка «Проверить на "
-        "живую» в редакторе). Строка запроса не нужна — покажет все пометки; "
-        "с запросом отфильтрует по тексту или имени ресурса.",
+        "✦ Строки на проверку",
+        "Строки, помеченные «Проверить на устройстве». Пустой запрос покажет все.",
     ),
     (
         AREA_CJK,
-        "Китайский текст — что не переведено",
-        "Ищет оставшиеся иероглифы в ресурсах и коде: строка запроса не нужна. "
-        "Отсеивает regex-диапазоны, имена слоёв иконок и библиотечный код. "
-        "res/values и values-zh считаются исходником и по умолчанию не "
-        "показываются — включите галочку, чтобы увидеть и их.",
+        "Оставшийся китайский текст",
+        "Иероглифы в ресурсах и коде, кроме исходных строк. Пустой запрос покажет все.",
     ),
 ]
+
+_EMPTY_QUERY_AREAS = (AREA_SMALI, AREA_CJK, AREA_REVIEW)
 
 _HIT_LIMIT = 2000
 # Хардкода в smali по проекту бывают десятки тысяч строк — показываем больше,
@@ -264,8 +258,10 @@ class SearchDialog(SessionScopeMixin, QDialog):
         self._hits: list = []
         self._hit_by_key: dict[str, ApkRuSearchHit] = {}
         self._worker: _SearchWorker | None = None
+        self._discard_search = False
         self._page = 0
         self._last_query = ""
+        self._result_filter: tuple | None = None
         self._undo = PlaceholderUndoStack()
         self._pending_status: str | None = None
 
@@ -279,11 +275,11 @@ class SearchDialog(SessionScopeMixin, QDialog):
         search_row = QHBoxLayout()
         self._query_edit = QLineEdit()
         self._query_edit.setPlaceholderText("Что искать…")
-        self._query_edit.returnPressed.connect(self._run_search)
+        self._query_edit.returnPressed.connect(self.start_search)
         search_row.addWidget(self._query_edit, stretch=1)
         self._btn_search = QPushButton("Поиск")
         self._btn_search.setObjectName("primaryBtn")
-        self._btn_search.clicked.connect(self._run_search)
+        self._btn_search.clicked.connect(self.start_search)
         search_row.addWidget(self._btn_search)
         root_layout.addLayout(search_row)
 
@@ -319,12 +315,15 @@ class SearchDialog(SessionScopeMixin, QDialog):
         self._module_combo.activated.connect(lambda _i: self._rb_scope_pick.setChecked(True))
         self._rb_scope_pick.toggled.connect(self._module_combo.setEnabled)
         opts_row.addWidget(self._module_combo)
-        opts_row.addSpacing(16)
+        opts_row.addStretch()
+        root_layout.addLayout(opts_row)
+        opts_row = QHBoxLayout()
+        opts_row.setSpacing(16)
         self._chk_case = QCheckBox("Учитывать регистр")
         opts_row.addWidget(self._chk_case)
         self._chk_exact = QCheckBox("Точное совпадение")
         opts_row.addWidget(self._chk_exact)
-        self._chk_unicode_only = QCheckBox("Только unicode (без фильтра хардкода)")
+        self._chk_unicode_only = QCheckBox("Весь нелатинский текст, без отбора")
         opts_row.addWidget(self._chk_unicode_only)
         self._chk_only_ambiguous = QCheckBox("Только неоднозначные")
         self._chk_only_ambiguous.setToolTip(
@@ -333,7 +332,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
             "Работает и с пустым запросом — покажет все такие строки."
         )
         opts_row.addWidget(self._chk_only_ambiguous)
-        self._chk_include_sources = QCheckBox("Включая исходники (values, values-zh)")
+        self._chk_include_sources = QCheckBox("И в исходных строках (values, values-zh)")
         self._chk_include_sources.setToolTip(
             "В res/values и values-zh китайский — это оригинал, а не недоработка.\n"
             "Включите, если нужно увидеть и его."
@@ -346,7 +345,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
         replace_layout = QHBoxLayout(self._replace_row)
         replace_layout.setContentsMargins(0, 0, 0, 0)
         self._replace_edit = QLineEdit()
-        self._replace_edit.setPlaceholderText("Заменить на…")
+        self._replace_edit.setPlaceholderText("Заменить на…  (Ctrl+H)")
         replace_layout.addWidget(self._replace_edit, stretch=1)
         self._btn_replace = QPushButton("Заменить")
         self._btn_replace.setToolTip("Заменить подстроку в выделенной строке")
@@ -430,21 +429,32 @@ class SearchDialog(SessionScopeMixin, QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
+        self.rejected.connect(self._cancel_search)
         root_layout.addWidget(buttons)
 
-        QShortcut(QKeySequence("Ctrl+F"), self, self._query_edit.setFocus)
+        bind(self, {"Ctrl+F": lambda: focus_field(self._query_edit), "Ctrl+H": lambda: focus_field(self._replace_edit)})
         QShortcut(QKeySequence.StandardKey.Undo, self, self._undo_last)
         self._query_edit.textChanged.connect(self._update_action_buttons)
         self._replace_edit.textChanged.connect(self._update_action_buttons)
+        for option in (
+            self._chk_case, self._chk_exact, self._chk_only_ambiguous,
+            self._rb_scope_all, self._rb_scope_current, self._rb_scope_pick,
+        ):
+            option.toggled.connect(self._update_action_buttons)
+        self._module_combo.currentIndexChanged.connect(self._update_action_buttons)
 
         self._populate_module_combo()
         self._on_area_changed()
+        if self._session is not None:
+            self._session.modules_changed.connect(self._on_modules_changed)
+            self._session.selection_changed.connect(self._on_current_module_changed)
 
     # ── область и режимы ────────────────────────────────────────────────
     def current_area(self) -> str:
         return str(self._area_combo.currentData() or AREA_VALUES_RU)
 
     def _on_area_changed(self) -> None:
+        self._cancel_search()
         area = self.current_area()
         for key, _title, tip in _AREAS:
             if key == area:
@@ -463,20 +473,42 @@ class SearchDialog(SessionScopeMixin, QDialog):
         self._chk_include_sources.setVisible(area == AREA_CJK)
         self._chk_only_ambiguous.setVisible(area in (AREA_VALUES_RU, AREA_REVIEW))
         self._btn_report.setVisible(area == AREA_SMALI)
+        self._btn_undo.setVisible(area == AREA_VALUES_RU)
+        self._btn_undo_all.setVisible(area == AREA_VALUES_RU)
         self._btn_copy.setVisible(area not in (AREA_VALUES_RU, AREA_REVIEW))
         self._btn_open.setText(
             "Открыть модуль" if area in (AREA_VALUES_RU, AREA_REVIEW) else "Открыть файл"
         )
         self._configure_columns(area)
         # результаты прошлой области больше не действительны
-        self._hits = []
-        self._table.setRowCount(0)
-        self._summary.setText("Введите текст и нажмите «Поиск».")
+        self._clear_results()
+        self._summary.setText(
+            "Нажмите «Поиск»." if area in _EMPTY_QUERY_AREAS else "Введите текст и нажмите «Поиск»."
+        )
+
+    def _on_modules_changed(self) -> None:
+        self._hit_by_key.clear()
+        self._undo.clear()
+        self._last_query = ""
+        self._populate_module_combo()
+        self._on_area_changed()
+
+    def _on_current_module_changed(self, _name: str | None) -> None:
+        has_current = self._has_current_module()
+        self._rb_scope_current.setEnabled(has_current)
+        if not has_current and self._rb_scope_current.isChecked():
+            self._rb_scope_all.setChecked(True)
         self._update_action_buttons()
+
+    def _clear_results(self) -> None:
+        self._hits = []
+        self._result_filter = None
+        self._page = 0
+        self._rebuild_table()
 
     def _configure_columns(self, area: str) -> None:
         if area in (AREA_VALUES_RU, AREA_REVIEW):
-            headers = ["Модуль", "Ресурс", "values-ru"]
+            headers = ["Модуль", "Ресурс", "Перевод"]
         elif area == AREA_DEEP:
             headers = ["Модуль", "Файл", "Строка", "Текст"]
         elif area == AREA_CJK:
@@ -497,10 +529,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
     # ── данные ──────────────────────────────────────────────────────────
     def _current_name(self) -> str | None:
         if self._session is not None:
-            try:
-                return self._session.current_module_name or self._current_module_name
-            except Exception:
-                pass
+            return self._session.current_module_name
         return self._current_module_name
 
     def _has_current_module(self) -> bool:
@@ -542,17 +571,18 @@ class SearchDialog(SessionScopeMixin, QDialog):
         return mods
 
     def _effective_root(self) -> Path | None:
-        # Явно переданный root (из MainWindow) важнее сессии.
-        return self._root or super()._effective_root()
+        if self._session is not None:
+            return super()._effective_root()
+        return self._root
 
     def closeEvent(self, event) -> None:
-        if self._worker and self._worker.isRunning():
-            self._worker.requestInterruption()
+        self._cancel_search()
+        if self._worker is not None and self._worker.isRunning():
             self._worker.wait(3000)
         super().closeEvent(event)
 
     def _busy(self) -> bool:
-        return bool(self._worker and self._worker.isRunning())
+        return self._worker is not None
 
     def _find_text(self) -> str:
         return self._query_edit.text().strip()
@@ -560,16 +590,30 @@ class SearchDialog(SessionScopeMixin, QDialog):
     def _case_sensitive(self) -> bool:
         return self._chk_case.isChecked()
 
+    def _values_search_filter(self) -> tuple:
+        return (
+            self._find_text(), self._case_sensitive(), self._chk_exact.isChecked(),
+            self._chk_only_ambiguous.isChecked(), frozenset(self._effective_modules()),
+        )
+
+    def _can_replace_results(self) -> bool:
+        return (
+            not self._busy() and self.current_area() == AREA_VALUES_RU
+            and bool(self._find_text()) and self._result_filter == self._values_search_filter()
+        )
+
     def _preview(self, text: str, limit: int = 90) -> str:
         one = (text or "").replace("\n", " ")
         return one if len(one) <= limit else one[: limit - 1] + "…"
 
-    def _run_search(self) -> None:
+    def start_search(self) -> None:
+        if self._busy():
+            return
         area = self.current_area()
         query = self._find_text()
         # для smali пустой запрос — валиден: показать весь хардкод;
         # с галочкой «Только неоднозначные» — тоже: она сама отбирает строки
-        allow_empty = area in (AREA_SMALI, AREA_CJK, AREA_REVIEW) or (
+        allow_empty = area in _EMPTY_QUERY_AREAS or (
             self._chk_only_ambiguous.isChecked()
             and area in (AREA_VALUES_RU, AREA_REVIEW)
         )
@@ -580,13 +624,12 @@ class SearchDialog(SessionScopeMixin, QDialog):
         if not mods:
             QMessageBox.warning(self, "Поиск", "Нет загруженных модулей.")
             return
-        if self._busy():
-            return
         self._last_query = query
-        self._page = 0
+        self._clear_results()
+        if area == AREA_VALUES_RU:
+            self._result_filter = self._values_search_filter()
         self._btn_search.setEnabled(False)
         self._summary.setText(f"Поиск «{query}»…" if query else "Сканирование…")
-        self._table.setRowCount(0)
         self._progress.setRange(0, max(1, len(mods)))
         self._progress.setValue(0)
         self._progress.setVisible(True)
@@ -604,28 +647,48 @@ class SearchDialog(SessionScopeMixin, QDialog):
         )
         self._worker.progress.connect(self._on_progress)
         self._worker.finished_hits.connect(self._on_finished)
+        self._worker.finished.connect(self._on_worker_finished)
+        self._discard_search = False
         self._worker.start()
         self._update_action_buttons()
 
     def _stop_search(self) -> None:
-        if self._worker and self._worker.isRunning():
-            self._worker.requestInterruption()
+        if self._worker is not None:
+            self._cancel_search()
             self._summary.setText("Поиск прерван.")
-        self._finish_busy_ui()
 
-    def _finish_busy_ui(self) -> None:
+    def _cancel_search(self) -> None:
+        if self._worker is not None:
+            self._discard_search = True
+            self._worker.requestInterruption()
+            self._progress.setVisible(False)
+            self._btn_stop.setVisible(False)
+        self._pending_status = None
+
+    @pyqtSlot()
+    def _on_worker_finished(self) -> None:
+        worker = self.sender()
+        if worker is not self._worker or worker is None:
+            return
+        self._worker = None
+        worker.deleteLater()
         self._btn_search.setEnabled(True)
         self._progress.setVisible(False)
         self._btn_stop.setVisible(False)
         self._update_action_buttons()
 
+    @pyqtSlot(int, int)
     def _on_progress(self, current: int, total: int) -> None:
+        if self._discard_search or self.sender() is not self._worker:
+            return
         self._progress.setRange(0, max(1, total))
         self._progress.setValue(current)
         self._summary.setText(f"Сканирование модулей: {current} / {total}…")
 
+    @pyqtSlot(list)
     def _on_finished(self, hits: list) -> None:
-        self._finish_busy_ui()
+        if self._discard_search or self.sender() is not self._worker:
+            return
         self._hits = list(hits)
         for h in self._hits:
             if isinstance(h, ApkRuSearchHit):
@@ -636,7 +699,7 @@ class SearchDialog(SessionScopeMixin, QDialog):
             self._pending_status = None
         else:
             n_mods = len({h.module_name for h in self._hits})
-            msg = f"Найдено: <b>{len(self._hits)}</b> в <b>{n_mods}</b> модулях"
+            msg = f"Найдено: <b>{len(self._hits)}</b>, модулей: <b>{n_mods}</b>"
             cap = _SMALI_LIMIT if self.current_area() == AREA_SMALI else _HIT_LIMIT
             if len(self._hits) >= cap:
                 msg += f" · показаны первые {cap}"
@@ -736,12 +799,9 @@ class SearchDialog(SessionScopeMixin, QDialog):
         area = self.current_area()
         hit = self._selected_hit()
         has_hits = self._table.rowCount() > 0
-        busy = self._busy()
-        can_replace = bool(self._find_text()) and has_hits and not busy
-        self._btn_replace_all.setEnabled(can_replace and area == AREA_VALUES_RU)
-        self._btn_replace.setEnabled(
-            can_replace and area == AREA_VALUES_RU and hit is not None
-        )
+        can_replace = has_hits and self._can_replace_results()
+        self._btn_replace_all.setEnabled(can_replace)
+        self._btn_replace.setEnabled(can_replace and hit is not None)
         self._btn_open.setEnabled(hit is not None)
         self._btn_copy.setEnabled(hit is not None)
         self._btn_report.setEnabled(has_hits and area == AREA_SMALI)
@@ -811,7 +871,12 @@ class SearchDialog(SessionScopeMixin, QDialog):
         updates: dict[str, str] = {}
         snapshots: dict[str, str] = {}
         for hit in hits:
-            new_ru = replace_substring(hit.ru, find, repl, case_sensitive=case)
+            if self._chk_exact.isChecked():
+                if not _still_matches(hit.ru, find, case_sensitive=case, exact=True):
+                    continue
+                new_ru = repl
+            else:
+                new_ru = replace_substring(hit.ru, find, repl, case_sensitive=case)
             if new_ru == (hit.ru or ""):
                 continue
             key = hit_composite_key(hit)
@@ -825,30 +890,22 @@ class SearchDialog(SessionScopeMixin, QDialog):
         snapshots: dict[str, str],
         *,
         hits: list[ApkRuSearchHit],
-    ) -> int:
+    ) -> tuple[int, list[str]]:
         if not updates:
-            return 0
+            return 0, []
         by_key = {hit_composite_key(h): h for h in hits}
         for key in updates:
             remembered = self._hit_by_key.get(key)
             if remembered is not None:
                 by_key.setdefault(key, remembered)
-        touched = {
-            (h.module_name, h.module_path)
-            for key in updates
-            if (h := by_key.get(key)) is not None
-        }
-        for _, path in touched:
-            backup_module_values_ru(path)
-
-        applied_keys = apply_hit_ru_updates(list(by_key.values()), updates)
+        applied_keys, errors = self._write_values(list(by_key.values()), updates)
         if not applied_keys:
-            return 0
-        self.modules_written.emit(sorted({name for name, _ in touched}))
+            return 0, errors
+        self.modules_written.emit(sorted({by_key[key].module_name for key in applied_keys}))
         applied_updates = {k: updates[k] for k in applied_keys if k in updates}
         applied_snap = {k: snapshots[k] for k in applied_keys if k in snapshots}
         if applied_snap:
-            self._undo.push(applied_snap)
+            self._undo.push(applied_snap, expected=applied_updates)
         for key, new_ru in applied_updates.items():
             base = by_key.get(key)
             if base is not None:
@@ -863,14 +920,32 @@ class SearchDialog(SessionScopeMixin, QDialog):
         self._hits = [
             h
             for h in self._hits
-            if _still_matches(h.ru, find, case_sensitive=case, exact=exact)
+            if hit_composite_key(h) not in applied_updates
+            or _still_matches(h.ru, find, case_sensitive=case, exact=exact)
         ]
         self._rebuild_table()
         self._update_undo_buttons()
-        return len(applied_keys)
+        return len(applied_keys), errors
+
+    def _write_values(
+        self, hits: list[ApkRuSearchHit], updates: dict[str, str],
+    ) -> tuple[frozenset[str], list[str]]:
+        targets = [hit for hit in hits if hit_composite_key(hit) in updates]
+        try:
+            for path in {hit.module_path for hit in targets}:
+                backup_module_values_ru(path)
+        except OSError as exc:
+            return frozenset(), [f"Не удалось сохранить резервную копию {path}: {exc}"]
+        errors: list[str] = []
+        applied = apply_hit_ru_updates(targets, updates, errors=errors)
+        return applied, errors
+
+    def _show_write_errors(self, title: str, errors: list[str]) -> None:
+        if errors:
+            QMessageBox.warning(self, title, "\n".join(errors[:5]))
 
     def _replace_selected(self) -> None:
-        if self._busy():
+        if not self._can_replace_results():
             return
         hit = self._selected_hit()
         if not isinstance(hit, ApkRuSearchHit):
@@ -884,15 +959,23 @@ class SearchDialog(SessionScopeMixin, QDialog):
                 self, "Замена", "В выделенной строке нечего менять."
             )
             return
-        if not self._apply_updates(updates, snapshots, hits=[hit]):
-            QMessageBox.warning(self, "Замена", "Не удалось записать изменение.")
+        count, errors = self._apply_updates(updates, snapshots, hits=[hit])
+        if errors:
+            self._show_write_errors("Замена", errors)
+            return
+        if not count:
+            QMessageBox.warning(
+                self, "Замена",
+                "Строка изменилась, отсутствует в values-ru или содержит XML-разметку.",
+            )
             return
         self._summary.setText("Заменено: <b>1</b> строка.")
 
     def _replace_all(self) -> None:
-        if self._busy() or not self._hits or not self._find_text():
+        if not self._can_replace_results() or not self._hits:
             return
-        targets = [h for h in self._hits if isinstance(h, ApkRuSearchHit)]
+        results = self._hits
+        targets = [h for h in results if isinstance(h, ApkRuSearchHit)]
         updates, snapshots = self._build_updates_for_hits(targets)
         if not updates:
             QMessageBox.information(
@@ -904,18 +987,21 @@ class SearchDialog(SessionScopeMixin, QDialog):
         if not confirm_dangerous_action(
             self,
             title="Заменить все",
-            summary=f"Заменить подстроку в {n_rows} строках ({n_mods} модулей)?",
-            details="Будет создан бэкап values-ru затронутых модулей. "
-            "Словарь не меняется. Отмена — кнопкой «Отменить» в этой сессии.",
+            summary=(f"Заменить «{self._find_text()}» на «{self._replace_edit.text()}»?"
+                     if self._replace_edit.text() else f"Удалить «{self._find_text()}» из найденных строк?")
+            + f"\nСтрок: {n_rows}, модулей: {n_mods}",
+            details="Словарь не изменится. Вернуть можно кнопкой «Отменить», пока окно открыто.",
         ):
             return
-        n = self._apply_updates(updates, snapshots, hits=targets)
-        if not n:
-            QMessageBox.warning(self, "Замена", "Не удалось записать изменения.")
+        if self._hits is not results or not self._can_replace_results():
             return
-        if n < n_rows:
+        n, errors = self._apply_updates(updates, snapshots, hits=targets)
+        if errors:
+            self._show_write_errors("Замена", [f"Записано {n} из {n_rows} строк.", *errors])
+        elif n < n_rows:
             QMessageBox.warning(
-                self, "Замена", f"Записано {n} из {n_rows} строк."
+                self, "Замена", f"Записано {n} из {n_rows} строк. "
+                "Изменившиеся, отсутствующие и размеченные строки пропущены.",
             )
         self._summary.setText(
             f"Заменено: <b>{n}</b> · осталось в таблице: <b>{len(self._hits)}</b>"
@@ -924,18 +1010,16 @@ class SearchDialog(SessionScopeMixin, QDialog):
     def _undo_last(self) -> None:
         if self._busy() or not self._undo.can_undo():
             return
-        record = self._undo.pop()
+        record = self._undo.peek()
         if record is None:
             return
-        self._restore(
-            record.snapshots,
-            status=f"Отменено: восстановлено {len(record.snapshots)} строк.",
-        )
+        self._restore(record, all_records=False)
 
     def _undo_all(self) -> None:
         if self._busy() or not self._undo.can_undo():
             return
         depth = self._undo.depth()
+        latest = self._undo.peek()
         if depth <= 1:
             self._undo_last()
             return
@@ -950,16 +1034,18 @@ class SearchDialog(SessionScopeMixin, QDialog):
             != QMessageBox.StandardButton.Yes
         ):
             return
-        snapshots = self._undo.drain_merged()
-        self._restore(
-            snapshots, status=f"Отменено всё: восстановлено {len(snapshots)} строк."
-        )
+        if self._undo.peek() is latest:
+            self._restore(self._undo.merged(), all_records=True)
 
-    def _restore(self, snapshots: dict[str, str], *, status: str) -> None:
+    def _restore(self, record: UndoRecord, *, all_records: bool) -> None:
+        snapshots = record.snapshots
         if not snapshots:
             self._update_undo_buttons()
             return
-        hits = [self._hit_by_key[k] for k in snapshots if k in self._hit_by_key]
+        hits = [
+            replace(self._hit_by_key[k], ru=record.expected[k])
+            for k in snapshots if k in self._hit_by_key and k in record.expected
+        ]
         if not hits:
             QMessageBox.warning(
                 self,
@@ -968,18 +1054,23 @@ class SearchDialog(SessionScopeMixin, QDialog):
             )
             self._update_undo_buttons()
             return
-        for path in {h.module_path for h in hits}:
-            backup_module_values_ru(path)
-        applied = apply_hit_ru_updates(hits, snapshots)
+        count = len(snapshots)
+        applied, errors = self._write_values(hits, snapshots)
         if applied:
-            self.modules_written.emit(sorted({h.module_name for h in hits}))
+            self.modules_written.emit(sorted({
+                hit.module_name for hit in hits if hit_composite_key(hit) in applied
+            }))
         for key in applied:
             base = self._hit_by_key.get(key)
             if base is not None:
                 self._hit_by_key[key] = replace(base, ru=snapshots[key])
-        if self._last_query:
+        self._undo.discard_applied(applied, all_records=all_records)
+        action = "Отменить всё" if all_records else "Отмена"
+        status = f"{action}: восстановлено {len(applied)} из {count} строк."
+        self._show_write_errors(action, errors)
+        if applied and self._last_query and self._can_replace_results():
             self._pending_status = status
-            self._run_search()
+            self.start_search()
         else:
             self._summary.setText(status)
             self._update_undo_buttons()

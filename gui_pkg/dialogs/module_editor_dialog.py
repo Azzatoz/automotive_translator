@@ -1,8 +1,8 @@
 """Единый редактор строк модуля: заглушки / все строки / расхождения.
 
 Заменяет три почти одинаковых диалога. Вся логика — в ModuleEditorModel
-(без Qt), здесь только виджеты и их синхронизация с моделью: так вторая
-реализация фронтенда (Rust/Tauri) получит ровно то же поведение.
+(без Qt), здесь только виджеты и их синхронизация с моделью: так поведение
+проверяется тестами без окна.
 """
 
 from __future__ import annotations
@@ -10,18 +10,18 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QKeySequence, QShortcut
+from PyQt6.QtGui import QAction, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QDialog,
-    QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -37,18 +37,20 @@ from gui_pkg.logic.module_editor import (
     MODE_TITLES,
     EditorMode,
     ModuleEditorModel,
+    SaveResult,
 )
 from gui_pkg.logic.placeholder_editor import PlaceholderRow, manual_ru_writable
 from gui_pkg.scanner import ModuleInfo
+from gui_pkg.shortcuts import bind, focus_field, paste_into
 from gui_pkg.theme import AppTheme
-from gui_pkg.widgets import enable_table_cell_copy
+from gui_pkg.widgets import TABLE_COPY_TEXT_ROLE, enable_table_cell_copy
+from keep_as_is import set_never_translate
 
 from .similar_translations_dialog import SimilarTranslationsDialog
 
 _COL_SOURCE = 0
-_COL_NAME = 1
-_COL_TRACK = 2
-_COL_RU = 3
+_COL_RU = 1
+_COL_LAST = 2  # в расхождениях — перевод из словаря, иначе имя ресурса
 _PAGE_SIZE = 200
 
 _LOCALE_LABELS = {
@@ -61,6 +63,7 @@ _LOCALE_LABELS = {
 
 class ModuleEditorDialog(QDialog):
     module_saved = pyqtSignal(ModuleInfo)
+    never_translate_changed = pyqtSignal()
     module_changed = pyqtSignal(ModuleInfo)
     # пометки «проверить на живую» изменились — обновить полосу в «Обзоре»
     review_marks_changed = pyqtSignal(ModuleInfo)
@@ -95,7 +98,7 @@ class ModuleEditorDialog(QDialog):
 
         self.setWindowTitle(f"{MODE_TITLES[mode]} — {module.display}")
         self.setMinimumSize(900, 560)
-        self.resize(1060, 690)
+        self.resize(1180, 740)
         # В режиме расхождений оба поля непустые и разные — подписи должны
         # прямо говорить, где что, иначе их путают между собой.
         self._drift = mode is EditorMode.DRIFT
@@ -126,8 +129,10 @@ class ModuleEditorDialog(QDialog):
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
-        self._table = QTableWidget(0, 4)
-        self._table.setHorizontalHeaderLabels(["Исходник", "Имя", "Трек", "values-ru"])
+        self._table = QTableWidget(0, 3)
+        self._table.setHorizontalHeaderLabels(
+            ["Исходник", "Сейчас в APK", "В словаре"] if self._drift else ["Исходник", "Перевод", "Ресурс"]
+        )
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._table.setAlternatingRowColors(True)
@@ -136,10 +141,7 @@ class ModuleEditorDialog(QDialog):
         self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         hdr = self._table.horizontalHeader()
-        hdr.setSectionResizeMode(_COL_SOURCE, QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(_COL_TRACK, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(_COL_RU, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         enable_table_cell_copy(self._table)
         self._table.currentCellChanged.connect(self._on_row_changed)
         splitter.addWidget(self._table)
@@ -163,7 +165,7 @@ class ModuleEditorDialog(QDialog):
         # Неоднозначный исходник: единственно верного перевода нет, показываем
         # известные варианты и даём выбрать. См. library/ambiguous_sources.py
         self._variants_caption = self._caption(
-            "Варианты перевода — выберите подходящий по месту"
+            "Варианты перевода — двойной щелчок вставит подходящий"
         )
         rl.addWidget(self._variants_caption)
         self._variants_list = QListWidget()
@@ -177,76 +179,90 @@ class ModuleEditorDialog(QDialog):
 
         # Порядок как в прежнем диалоге расхождений: сначала то, что сейчас
         # в APK (и правится), под ним — что предлагает словарь.
-        self._ru_caption = self._caption("Сейчас в APK (values-ru) — редактируется")
+        self._ru_caption = self._caption("Сейчас в APK (values-ru) — можно править")
         rl.addWidget(self._ru_caption)
         self._ru_edit = QPlainTextEdit()
+        self._ru_edit.setPlaceholderText("Перевода пока нет")
         self._ru_edit.setMinimumHeight(90)
         self._ru_edit.textChanged.connect(self._on_ru_changed)
         rl.addWidget(self._ru_edit)
 
-        self._dict_caption = self._caption("В словаре (предлагается)")
-        rl.addWidget(self._dict_caption)
+        dict_row = QHBoxLayout()
+        self._dict_caption = self._caption("Предложение из словаря")
+        dict_row.addWidget(self._dict_caption, stretch=1)
+        self._btn_from_dict = QPushButton("↑ Вставить в поле")
+        self._btn_from_dict.setToolTip("Подставить перевод из словаря в поле выше, чтобы поправить его перед сохранением")
+        self._btn_from_dict.clicked.connect(self._fill_from_dictionary)
+        dict_row.addWidget(self._btn_from_dict)
+        rl.addLayout(dict_row)
         self._dict_view = QPlainTextEdit()
         self._dict_view.setReadOnly(True)
         self._dict_view.setMaximumHeight(70)
         rl.addWidget(self._dict_view)
 
-        tools = QHBoxLayout()
-        self._btn_from_dict = QPushButton("Из словаря")
-        self._btn_from_dict.setToolTip("Подставить в поле значение из общего словаря")
-        self._btn_from_dict.clicked.connect(self._fill_from_dictionary)
-        tools.addWidget(self._btn_from_dict)
-        self._btn_keep_original = QPushButton("Оставить оригинал")
-        self._btn_keep_original.setToolTip(
-            "Записать исходный текст без изменений — для кодов, версий, брендов"
-        )
-        self._btn_keep_original.clicked.connect(self._keep_original)
-        tools.addWidget(self._btn_keep_original)
-        self._btn_ambiguous = QPushButton("В неоднозначные")
-        self._btn_ambiguous.setCheckable(True)
-        self._btn_ambiguous.setToolTip(
-            "Добавить исходник в список неоднозначных: у него нет одного верного "
-            "перевода, нужный зависит от места («About» → «О системе» / "
-            "«О приложении»).\n"
-            "Помеченные строки fill не подставляет автоматически, расхождение со "
-            "словарём по ним не считается ошибкой, а найти их можно галочкой "
-            "«Только неоднозначные» над списком.\n"
-            "Повторное нажатие убирает из списка."
-        )
-        self._btn_ambiguous.clicked.connect(self._toggle_ambiguous)
-        tools.addWidget(self._btn_ambiguous)
-        self._btn_similar = QPushButton("Найти похожие…")
-        self._btn_similar.clicked.connect(self._find_similar)
-        tools.addWidget(self._btn_similar)
-        self._btn_review = QPushButton("Проверить на живую")
-        self._btn_review.setCheckable(True)
-        self._btn_review.setToolTip(
-            "Пометить строку для проверки на устройстве: перевод бывает верным, "
-            "но не влезает в кнопку или не подходит по контексту.\n"
-            "Помеченные — в режиме «Проверить на устройстве» и в поиске."
-        )
-        self._btn_review.clicked.connect(self._toggle_review)
-        tools.addWidget(self._btn_review)
-        tools.addStretch()
-        rl.addLayout(tools)
-
         save_row = QHBoxLayout()
-        self._btn_save = QPushButton("Сохранить строку")
-        self._btn_save.setObjectName("primaryBtn")
+        # В расхождениях решение одно из трёх, и каждое — одна кнопка.
+        self._btn_take_dict = QPushButton("Взять из словаря")
+        self._btn_take_dict.setToolTip("Записать перевод из словаря в APK и перейти к следующей строке · Ctrl+D")
+        self._btn_take_dict.clicked.connect(self._take_from_dictionary)
+        save_row.addWidget(self._btn_take_dict)
+        if not self._drift:
+            self._btn_take_dict.hide()
+        self._btn_save = QPushButton("Сохранить")
+        self._btn_save.setToolTip("Записать в values-ru и перейти к следующей строке · Ctrl+S или Ctrl+Enter")
         self._btn_save.clicked.connect(self._save_current)
+        (self._btn_take_dict if self._drift else self._btn_save).setObjectName("primaryBtn")
         save_row.addWidget(self._btn_save)
-        self._btn_save_dict = QPushButton("Сохранить + словарь")
-        self._btn_save_dict.setToolTip("Записать в values-ru и в общий словарь en/zh")
+        self._btn_save_dict = QPushButton("Сохранить и в словарь")
+        self._btn_save_dict.setToolTip(
+            "Записать текст из поля в values-ru и в общий словарь: он подставится и в другие модули"
+        )
         self._btn_save_dict.clicked.connect(self._save_current_with_dict)
         save_row.addWidget(self._btn_save_dict)
         save_row.addStretch()
         rl.addLayout(save_row)
 
+        tools = QHBoxLayout()
+        self._btn_similar = QPushButton("Найти похожие…")
+        self._btn_similar.setToolTip("Как в словаре переведены похожие исходники")
+        self._btn_similar.clicked.connect(self._find_similar)
+        tools.addWidget(self._btn_similar)
+        self._btn_review = QPushButton("✦ Проверить на устройстве")
+        self._btn_review.setCheckable(True)
+        self._btn_review.setToolTip(
+            "Пометить строку для проверки на устройстве: перевод бывает верным, "
+            "но не влезает в кнопку или не подходит по контексту.\n"
+            "Помеченные строки открываются карточкой «На проверку» на вкладке «Обзор»."
+        )
+        self._btn_review.clicked.connect(self._toggle_review)
+        tools.addWidget(self._btn_review)
+        self._btn_more = QPushButton("Ещё")
+        self._btn_more.setObjectName("menuBtn")
+        menu = QMenu(self._btn_more)
+        menu.setToolTipsVisible(True)
+        self._btn_keep_original = menu.addAction("Вставить исходный текст", self._keep_original)
+        self._btn_keep_original.setToolTip("Оставить без перевода: коды, версии, бренды")
+        self._btn_ambiguous = menu.addAction("Перевод зависит от места")
+        self._btn_ambiguous.setCheckable(True)
+        self._btn_ambiguous.setToolTip(
+            "Неоднозначный исходник: «About» бывает «О системе» и «О приложении».\n"
+            "Такие строки не заполняются из словаря автоматически, вариант выбираете вы."
+        )
+        self._btn_ambiguous.triggered.connect(self._toggle_ambiguous)
+        self._btn_do_not_translate: QAction = menu.addAction(
+            "Никогда не переводить этот текст", self._add_never_translate
+        )
+        self._btn_do_not_translate.setToolTip("Добавить точный исходник в общий список «Не переводить» всех проектов")
+        self._btn_more.setMenu(menu)
+        tools.addWidget(self._btn_more)
+        tools.addStretch()
+        rl.addLayout(tools)
+
         hint = QLabel(
-            "◆ — перевод есть в словаре · ✦ — проверить на устройстве. "
-            "Правка пишется в values-ru сама, как только вы уйдёте со строки "
-            "(или закроете окно) — отдельно сохранять не нужно. "
-            "Ctrl+S — сохранить строку, Ctrl+Z — отменить."
+            "Изменённый текст сохраняется сам, когда вы переходите на другую строку. "
+            "Ctrl+Z отменяет последнюю запись. "
+            + ("" if self._drift else "◆ есть вариант в словаре · ")
+            + "✦ проверить на устройстве"
         )
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
@@ -255,6 +271,7 @@ class ModuleEditorDialog(QDialog):
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
+        splitter.setSizes([680, 480])
         root.addWidget(splitter, stretch=1)
 
         page_row = QHBoxLayout()
@@ -282,13 +299,21 @@ class ModuleEditorDialog(QDialog):
         self._btn_next_module.clicked.connect(self._go_next_module)
         self._btn_next_module.setVisible(find_next_module is not None)
         bottom.addWidget(self._btn_next_module)
+        btn_close = QPushButton("Закрыть")
+        btn_close.clicked.connect(self.reject)
+        bottom.addWidget(btn_close)
         root.addLayout(bottom)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
-
         QShortcut(QKeySequence.StandardKey.Save, self, self._save_current)
+        bind(self, {
+            "Ctrl+F": lambda: focus_field(self._filter_edit),
+            "Ctrl+Return": self._save_current,
+            "Ctrl+Enter": self._save_current,
+            "Ctrl+D": self._take_from_dictionary,
+            "F3": lambda: self._step_row(1),
+            "Shift+F3": lambda: self._step_row(-1),
+        })
+        paste_into(self._table, self._ru_edit)
         QShortcut(QKeySequence.StandardKey.Undo, self, self._undo)
 
         QTimer.singleShot(0, self._load)
@@ -341,13 +366,14 @@ class ModuleEditorDialog(QDialog):
         initial_filter: str | None = None,
         focus_row_id: str | None = None,
     ) -> bool:
-        self._flush_draft(self._current_id, self._ru_edit.toPlainText())
+        self._flush_draft(self._current_id)
         if self._model.dirty_ids():
             answer = QMessageBox.question(
                 self,
                 "Смена модуля",
                 "Есть несохранённые правки. Перейти без сохранения?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return False
@@ -422,17 +448,18 @@ class ModuleEditorDialog(QDialog):
         self._table.blockSignals(True)
         self._table.setRowCount(0)
         self._table.setRowCount(len(chunk))
+        ids = self._model.by_id()
         for i, row in enumerate(chunk):
             mark = self._row_mark(row)
-            cells = (
-                mark + self._preview(row.source),
-                row.resource_id,
-                (row.track or "?").upper(),
-                mark + self._preview(self._model.draft_for(row)),
-            )
-            tips = (row.source, row.xml_file, "", self._model.draft_for(row))
-            for col, (text, tip) in enumerate(zip(cells, tips)):
+            ru = self._model.draft_for(row)
+            ru = ru if manual_ru_writable(ru) else ""
+            last = (row.library_ru or "") if self._drift else row.resource_id
+            places = [ids[i].resource_id for i in self._model.twins(row.row_id)] if self._drift else [row.resource_id]
+            cells = (mark + self._source_cell(row, len(places)), self._preview(ru), self._preview(last))
+            tips = ("\n".join((row.source, *places)), ru, last)
+            for col, (text, tip, full) in enumerate(zip(cells, tips, (row.source, ru, last))):
                 item = QTableWidgetItem(text)
+                item.setData(TABLE_COPY_TEXT_ROLE, full)
                 item.setData(Qt.ItemDataRole.UserRole, row.row_id)
                 if tip:
                     item.setToolTip(tip)
@@ -482,12 +509,13 @@ class ModuleEditorDialog(QDialog):
         s = self._model.stats()
         shown = len(self._visible)
         base = (
-            f"<b>{self._module.display}</b> · {MODE_TITLES[self._mode]}: "
-            f"<b>{s['total']}</b>"
+            f"<b>{self._module.display}</b> · {MODE_TITLES[self._mode]} · "
+            f"строк: <b>{s['total']}</b>"
         )
         if shown != s["total"]:
             base += f" (показано {shown})"
-        base += f" · в словаре: <b>{s['from_dictionary']}</b>"
+        if s["from_dictionary"]:
+            base += f" · можно взять из словаря: <b>{s['from_dictionary']}</b>"
         if s.get("needs_review") and self._mode is not EditorMode.REVIEW:
             base += f" · ✦ на проверку: <b>{s['needs_review']}</b>"
         if s["dirty"]:
@@ -510,30 +538,33 @@ class ModuleEditorDialog(QDialog):
     def _on_row_changed(self, row: int, *_args) -> None:
         if self._loading:
             return
-        self._flush_draft(self._current_id, self._ru_edit.toPlainText())
+        self._flush_draft(self._current_id)
         self._show_detail(self._row_at(row) if row >= 0 else None)
 
-    def _flush_draft(self, row_id: str | None, text: str) -> None:
-        """Тихо записать правку в values-ru при уходе со строки.
-
-        Раньше правка жила только в self._model.drafts (в памяти), и её
-        приходилось отдельно сохранять кнопкой «Сохранить все правки» —
-        забыл нажать перед закрытием окна, правка потерялась. Строку из
-        списка не убираем (resolve не вызываем) — только пишем на диск,
-        чтобы не дёргать выделение и не путать пользователя её исчезновением.
-        """
-        if not row_id:
+    def _flush_draft(self, row_id: str | None) -> None:
+        """Сохранить правку пользователя при уходе со строки."""
+        if not row_id or not self._model.is_dirty(row_id):
             return
-        row = self._model.by_id().get(row_id)
-        if row is None or text.strip() == (row.ru or "").strip():
-            return
+        text = self._model.drafts[row_id]
         if not manual_ru_writable(text):
             return  # пусто/заглушка — оставляем черновиком, ничего не пишем
-        result = self._model.save([row_id], updates={row_id: text})
-        if result.applied:
+        result = self._save_rows({row_id: text})
+        if result is not None and result.applied:
             self.module_saved.emit(self._module)
             self._refresh_row_cells(row_id)
             self._update_header()
+
+    def _save_rows(
+        self, updates: dict[str, str], *, update_dictionary: bool = False,
+    ) -> SaveResult | None:
+        try:
+            return self._model.save(updates=updates, update_dictionary=update_dictionary)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Сохранение", f"Не удалось сохранить правки:\n{exc}")
+            return None
+
+    def _source_cell(self, row: PlaceholderRow, places: int) -> str:
+        return self._preview(row.source) + (f"  ×{places}" if places > 1 else "")
 
     def _row_mark(self, row: PlaceholderRow) -> str:
         """Маркер строки в таблице: правка → проверить → есть в словаре."""
@@ -541,7 +572,8 @@ class ModuleEditorDialog(QDialog):
             return "● "
         if self._model.is_marked(row):
             return "✦ "
-        return "◆ " if self._model.dictionary_ru(row) else ""
+        # В расхождениях перевод из словаря есть у всех и стоит в своём столбце.
+        return "◆ " if not self._drift and self._model.dictionary_ru(row) else ""
 
     def _refresh_row_cells(self, row_id: str) -> None:
         row = self._model.by_id().get(row_id)
@@ -550,10 +582,14 @@ class ModuleEditorDialog(QDialog):
         for r in range(self._table.rowCount()):
             if self._row_id_at(r) == row_id:
                 mark = self._row_mark(row)
-                self._table.item(r, _COL_SOURCE).setText(mark + self._preview(row.source))
-                self._table.item(r, _COL_RU).setText(
-                    mark + self._preview(self._model.draft_for(row))
-                )
+                ru = self._model.draft_for(row)
+                ru = ru if manual_ru_writable(ru) else ""
+                self._table.item(r, _COL_SOURCE).setText(
+                    mark + self._source_cell(row, len(self._model.twins(row_id))))
+                ru_item = self._table.item(r, _COL_RU)
+                ru_item.setText(self._preview(ru))
+                ru_item.setData(TABLE_COPY_TEXT_ROLE, ru)
+                ru_item.setToolTip(ru)
                 break
 
     def _show_detail(self, row: PlaceholderRow | None) -> None:
@@ -562,16 +598,24 @@ class ModuleEditorDialog(QDialog):
             self._current_id = None
             # self._model.rows включает и уже разобранные (resolved) строки —
             # их метаданные нужны для отмены. "Нет строк" смотрим по _visible.
-            self._meta.setText("Нет строк." if not self._visible else "Выберите строку слева.")
+            self._meta.setText("Выберите строку слева." if self._visible else self._empty_text())
             self._source_view.clear()
             self._dict_view.clear()
             self._ru_edit.clear()
             self._variants_list.clear()
         else:
             self._current_id = row.row_id
+            apk_status = ""
+            if row.never_translate:
+                apk_status = " · в списке «Не переводить»"
+            elif self._mode is EditorMode.PLACEHOLDERS:
+                if not manual_ru_writable(row.ru):
+                    apk_status = " · в values-ru пусто"
+                elif row.ru.strip() == row.source.strip():
+                    apk_status = " · в values-ru стоит исходник"
             self._meta.setText(
                 f"<code>{row.xml_file}</code> · <b>{row.resource_id}</b> · "
-                f"трек {(row.track or '?').upper()}"
+                f"{(row.track or '?').upper()}{apk_status}"
             )
             if row.variants:
                 self._source_view.setPlainText(
@@ -583,10 +627,31 @@ class ModuleEditorDialog(QDialog):
             else:
                 self._source_view.setPlainText(row.source)
             self._dict_view.setPlainText(row.library_ru or "")
-            self._ru_edit.setPlainText(self._model.suggested_ru(row))
+            self._dict_view.setPlaceholderText(
+                "Строка в списке «Не переводить»" if row.never_translate
+                else "В словаре нет перевода этого исходника"
+            )
+            same = bool(row.library_ru) and row.library_ru.strip() == (row.ru or "").strip()
+            self._dict_caption.setText("Предложение из словаря" + (" · совпадает с APK" if same else ""))
+            ru = self._model.suggested_ru(row)
+            self._ru_edit.setPlainText(ru if manual_ru_writable(ru) else "")
         self._show_variants(row)
         self._loading = False
         self._update_buttons()
+
+    def _empty_text(self) -> str:
+        if self._filter_edit.text().strip() or self._chk_ambiguous.isChecked():
+            return "По этому фильтру ничего нет."
+        return {
+            EditorMode.PLACEHOLDERS: "Готово: строк без перевода не осталось.",
+            EditorMode.DRIFT: "Готово: расхождений со словарём не осталось."
+            + (" Неоднозначные строки можно открыть галочкой справа вверху." if self._model.ambiguous_count() else ""),
+            EditorMode.REVIEW: "Готово: помеченных строк не осталось.",
+        }.get(self._mode, "В модуле нет строк для перевода.")
+
+    def show_ambiguous(self, only: bool) -> None:
+        """Карточки «Обзора» открывают это окно с фильтром «Только неоднозначные» и без него."""
+        self._chk_ambiguous.setChecked(only)
 
     def _on_ru_changed(self) -> None:
         if self._loading or not self._current_id:
@@ -608,18 +673,34 @@ class ModuleEditorDialog(QDialog):
         row = self._current_row()
         has_row = row is not None
         self._btn_save.setEnabled(has_row)
+        if self._drift:
+            edited = has_row and self._model.is_dirty(row)
+            self._btn_save.setText("Сохранить правку" if edited else "Оставить как в APK")
+            self._btn_save.setToolTip(
+                "Записать текст из поля в APK. Словарь не меняется" if edited
+                else "Убрать строку из списка до следующего открытия окна. Словарь не меняется.\n"
+                "Чтобы расхождение исчезло насовсем, запишите этот текст и в словарь"
+            )
+            self._btn_save_dict.setText(
+                "Сохранить правку и в словарь" if edited else "Записать текст APK в словарь"
+            )
+            self._btn_take_dict.setEnabled(has_row and bool(row.library_ru))
         self._btn_save_dict.setEnabled(has_row)
         self._btn_similar.setEnabled(has_row)
         self._btn_keep_original.setEnabled(has_row and bool((row.source or "").strip()))
+        self._btn_do_not_translate.setEnabled(
+            has_row and bool(row.source.strip()) and not row.never_translate
+        )
         self._btn_from_dict.setEnabled(has_row and bool(row.library_ru))
         self._btn_review.setEnabled(has_row)
         self._btn_review.setChecked(has_row and self._model.is_marked(row))
         self._btn_ambiguous.setEnabled(has_row)
         self._btn_ambiguous.setChecked(has_row and bool(row.ambiguous_variants))
-        n_dict = len(self._model.dictionary_updates())
+        n_dict = len(self._model.dictionary_updates(self._visible))
+        filtered = len(self._visible) < len(self._model.visible_rows())
         self._btn_apply_dict_all.setEnabled(n_dict > 0)
         self._btn_apply_dict_all.setText(
-            f"Подставить всё из словаря ({n_dict})" if n_dict else "Подставить всё из словаря"
+            f"Взять из словаря {'показанные' if filtered else 'все'}" + (f" ({n_dict})…" if n_dict else "")
         )
         depth = self._model.undo_depth()
         self._btn_undo.setEnabled(self._model.can_undo())
@@ -704,10 +785,47 @@ class ModuleEditorDialog(QDialog):
         if row and row.library_ru:
             self._ru_edit.setPlainText(row.library_ru)
 
+    def _take_from_dictionary(self) -> None:
+        row = self._current_row()
+        if row and row.library_ru:
+            self._ru_edit.setPlainText(row.library_ru.strip())
+            self._save_current()
+
+    def _step_row(self, direction: int) -> None:
+        """F3 / Shift+F3: соседняя строка, не уводя руки с поля перевода."""
+        row = self._table.currentRow() + direction
+        if 0 <= row < self._table.rowCount():
+            self._table.setCurrentCell(row, _COL_SOURCE)
+            self._ru_edit.setFocus()
+
     def _keep_original(self) -> None:
         row = self._current_row()
         if row and (row.source or "").strip():
             self._ru_edit.setPlainText(row.source.strip())
+
+    def _add_never_translate(self) -> None:
+        row = self._current_row()
+        if row is None:
+            return
+        try:
+            changed = set_never_translate(row.source, enabled=True)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Не переводить", str(exc))
+            return
+        self.reload_never_translate_rules()
+        if changed:
+            self.never_translate_changed.emit()
+
+    def reload_never_translate_rules(self) -> None:
+        if self._model.dirty_ids():
+            return
+        keep = self._current_id
+        try:
+            self._model.load()
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Не переводить", str(exc))
+            return
+        self._refresh(select_row_id=keep)
 
     def _toggle_review(self) -> None:
         """Пометить/снять пометку «проверить на живую» для текущей строки."""
@@ -746,8 +864,9 @@ class ModuleEditorDialog(QDialog):
                 QMessageBox.warning(
                     self,
                     title,
-                    "Не удалось записать в values-ru.\n"
-                    "Проверьте файл res/values-ru в модуле.",
+                    "Строка не записана: в ней есть теги разметки (<b>, <xliff:g>) "
+                    "либо файл values-ru повреждён.\n"
+                    "Правьте её в самом файле: правая кнопка по модулю → «Файлы модуля».",
                 )
             return
         self.module_saved.emit(self._module)
@@ -760,8 +879,7 @@ class ModuleEditorDialog(QDialog):
 
         Пишем даже без правки: в расхождениях частый ответ — «оставить как в
         APK», и строка всё равно должна исчезнуть из списка, иначе решение
-        некуда деть. Пропускаем запись только если писать физически нечего
-        (поле пусто/заглушка) — тогда строка просто резолвится и без записи.
+        некуда деть. Пустое поле при обработке заглушки оставляет строку в списке.
         Раньше пропуск был завязан на «текст не менялся», из-за чего
         «Сохранить + словарь» на строке расхождения, которую не редактировали
         руками (обычный случай — открыли строку и сразу нажали кнопку),
@@ -772,12 +890,15 @@ class ModuleEditorDialog(QDialog):
             return
         text = self._ru_edit.toPlainText()
 
+        if not manual_ru_writable(text) and (
+            self._mode is EditorMode.PLACEHOLDERS or self._model.is_dirty(row_id)
+        ):
+            QMessageBox.warning(self, "Сохранение", "Введите перевод или подставьте его из словаря.")
+            return
         if manual_ru_writable(text.strip()):
-            result = self._model.save(
-                [row_id],
-                update_dictionary=update_dictionary,
-                updates={row_id: text},
-            )
+            result = self._save_rows({row_id: text}, update_dictionary=update_dictionary)
+            if result is None:
+                return
             if result.skipped:
                 QMessageBox.warning(
                     self,
@@ -790,8 +911,9 @@ class ModuleEditorDialog(QDialog):
                 QMessageBox.warning(
                     self,
                     "Сохранение",
-                    "Не удалось записать в values-ru.\n"
-                    "Проверьте файл res/values-ru в модуле.",
+                    "Строка не записана: в ней есть теги разметки (<b>, <xliff:g>) "
+                    "либо файл values-ru повреждён.\n"
+                    "Правьте её в самом файле: правая кнопка по модулю → «Файлы модуля».",
                 )
                 return
             self.module_saved.emit(self._module)
@@ -820,41 +942,44 @@ class ModuleEditorDialog(QDialog):
         self._update_header()
 
     def _apply_dictionary_all(self) -> None:
-        updates = self._model.dictionary_updates()
+        updates = self._model.dictionary_updates(self._visible)
         if not updates:
             return
         if not confirm_dangerous_action(
             self,
-            title="Подставить из словаря",
-            summary=f"Записать в APK {len(updates)} переводов из словаря?",
-            details="Будет создан бэкап values-ru модуля. Отмена — кнопкой «Отменить».",
+            title="Взять из словаря",
+            summary=f"Записать в приложение переводы из словаря? Строк: {len(updates)}",
+            details="Неоднозначные строки не изменятся. Вернуть всё можно кнопкой «Отменить».",
         ):
             return
-        self._after_save(self._model.apply_dictionary(), title="Из словаря")
+        result = self._save_rows(updates)
+        if result is not None:
+            self._after_save(result, title="Из словаря")
 
     def _undo(self) -> None:
         if not self._model.can_undo():
             return
-        result = self._model.undo()
+        try:
+            result = self._model.undo()
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Отмена", f"Не удалось отменить правку:\n{exc}")
+            return
         if result.applied:
             self.module_saved.emit(self._module)
         self._model.load()
         self._refresh()
 
-    def closeEvent(self, event) -> None:
-        # Правка последней открытой строки ещё не ушла со сменой выделения
-        # (тот флаш происходит в _on_row_changed) — фиксируем её здесь же,
-        # иначе закрытие окна её потеряет.
-        self._flush_draft(self._current_id, self._ru_edit.toPlainText())
+    def done(self, result: int) -> None:
+        self._flush_draft(self._current_id)
         if self._model.dirty_ids():
             answer = QMessageBox.question(
                 self,
                 "Закрыть",
-                "Есть несохранённые правки (пустые или заглушка — не пишутся "
-                "автоматически). Закрыть без сохранения?",
+                "Есть несохранённые правки. Закрыть без сохранения?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:
-                event.ignore()
                 return
-        super().closeEvent(event)
+            self._model.drafts.clear()
+        super().done(result)

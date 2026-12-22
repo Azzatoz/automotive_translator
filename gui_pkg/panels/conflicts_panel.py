@@ -6,14 +6,14 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QCheckBox,
-    QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -24,10 +24,11 @@ from PyQt6.QtWidgets import (
 from gui_pkg.config import LIBRARY_DIR, TRACKS
 from gui_pkg.core.session_scope import SessionScopeMixin
 from gui_pkg.process import ProcessController
-from gui_pkg.responsive import relayout_action_grid
-from gui_pkg.scanner import ModuleInfo, modules_in_conflict, prune_conflicts_file
+from gui_pkg.scanner import ModuleInfo, modules_in_conflict, prune_conflicts_file, read_conflict_items
 from gui_pkg.theme import AppTheme
-from gui_pkg.widgets import ActionButton, ConflictEntryWidget
+from gui_pkg.widgets import ConflictEntryWidget
+from library_persist import atomic_write_text
+from source_resolve import CYRILLIC_RE
 
 if TYPE_CHECKING:
     from gui_pkg.core.project_session import ProjectSession
@@ -43,8 +44,6 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
     """Панель конфликтов словаря."""
 
     commands_enqueued = pyqtSignal()
-    apply_sources_requested = pyqtSignal(set)  # P3 signal instead of callback
-    init_conflicts_requested = pyqtSignal()
 
     def __init__(
         self,
@@ -55,8 +54,6 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
         update_list_item: Callable[[str], None] | None = None,
         update_overview: Callable[[ModuleInfo], None] | None = None,
         log_line: Callable[[str, str], None] | None = None,
-        on_apply_apk_sources: Callable[[set[str]], None] = None,  # legacy fallback
-        on_init_conflicts: Callable[[], None] = None,  # legacy fallback
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -65,8 +62,6 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
         self._update_list_item = update_list_item or (lambda _n: None)
         self._update_overview = update_overview or (lambda _i: None)
         self._log_line = log_line or (lambda *_a: None)
-        self._on_apply_apk_sources = on_apply_apk_sources
-        self._on_init_conflicts = on_init_conflicts
         self._session = session
 
         if self._session is not None:
@@ -78,96 +73,71 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
             self._runner.finished.connect(self._on_runner_finished)
 
         self._conflict_widgets: list[ConflictEntryWidget] = []
+        self._drafts: dict[tuple[str, str], str] = {}
         self._all_conflict_items: list[tuple[str, dict]] = []
         self._page = 0
-        self._conflicts_toolbar_buttons: list[ActionButton] = []
         self.conflict_apply_pending: dict[str, set[str]] = {}
-        self.conflict_apply_apk_sources: set[str] = set()
-        self.pending_refresh_after_save = False
+        self._apk_targets: tuple[Path | None, set[str], set[str]] | None = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
 
         howto = QLabel(
-            "<b>Как это работает</b><br>"
-            "1. Выберите вариант перевода (радиокнопка) в каждом нужном конфликте.<br>"
-            "2. <b>Кликните по блоку</b>, чтобы выделить его (синяя рамка) — так помечаете, "
-            "что именно сохранить.<br>"
-            "3. «Сохранить выделенные» — только отмеченные блоки. "
-            "«Сохранить все на экране» — все видимые конфликты сразу."
+            "Модули переводят одну и ту же строку по-разному. Выберите правильный вариант: "
+            "карточка отметится, и её можно сохранить."
         )
         howto.setObjectName("hintLabel")
         howto.setWordWrap(True)
-        howto.setTextFormat(Qt.TextFormat.RichText)
         layout.addWidget(howto)
 
-        self._conflicts_summary = QLabel()
-        self._conflicts_summary.setObjectName("hintLabel")
-        layout.addWidget(self._conflicts_summary)
-
-        self._chk_filter_module_conflicts = QCheckBox(
-            "Показывать только конфликты выбранного модуля"
-        )
+        filter_row = QHBoxLayout()
+        self._chk_filter_module_conflicts = QCheckBox("Только выбранный модуль")
         self._chk_filter_module_conflicts.setChecked(True)
         self._chk_filter_module_conflicts.stateChanged.connect(self.reload)
-        layout.addWidget(self._chk_filter_module_conflicts)
+        filter_row.addWidget(self._chk_filter_module_conflicts)
+        self._conflicts_summary = QLabel()
+        self._conflicts_summary.setObjectName("hintLabel")
+        filter_row.addWidget(self._conflicts_summary)
+        self.search_field = QLineEdit()
+        self.search_field.setPlaceholderText("Найти строку…")
+        # Карточки тяжёлые: перестраиваем, когда набор закончен, а не на каждую букву.
+        self._search_timer = QTimer(self, singleShot=True, interval=250)
+        self._search_timer.timeout.connect(self.reload)
+        self.search_field.textChanged.connect(self._search_timer.start)
+        filter_row.addWidget(self.search_field, stretch=1)
+        layout.addLayout(filter_row)
 
-        toolbar_box = QGroupBox()
-        self._conflicts_toolbar_grid = QGridLayout(toolbar_box)
-        self._conflicts_toolbar_grid.setSpacing(8)
-        conflict_actions: list[tuple[str, str, object, bool]] = [
-            ("Обновить список", "Обновить", self.reload, False),
-            (
-                "Подставить популярный вариант",
-                "Большинство",
-                self._emit_init_conflicts,
-                False,
-            ),
-            ("Выделить все", "Все", self._highlight_all, False),
-            ("Снять выделение", "Снять", self._clear_highlights, False),
-            (
-                "Сохранить выделенные",
-                "Выделен.",
-                lambda: self.apply_conflicts(only_highlighted=True),
-                True,
-            ),
-            (
-                "Сохранить все на экране",
-                "Все на экране",
-                lambda: self.apply_conflicts(only_highlighted=False),
-                False,
-            ),
-            (
-                "Записать решения в APK (выбранный модуль)",
-                "В APK",
-                self.apply_to_apk_current_module,
-                False,
-            ),
-        ]
-        for full_label, short_label, handler, primary in conflict_actions:
-            btn = ActionButton(full_label, short_label, primary=primary)
-            btn.clicked.connect(handler)  # type: ignore[arg-type]
-            self._conflicts_toolbar_buttons.append(btn)
-        self._conflicts_toolbar_buttons[1].setToolTip(
-            "Для каждого конфликта выбрать перевод, который встречается в большинстве модулей"
+        self._tools = QWidget()
+        tools = QVBoxLayout(self._tools)
+        tools.setContentsMargins(0, 0, 0, 0)
+        select_row = QHBoxLayout()
+        btn_majority = QPushButton("Выбрать самые частые варианты")
+        btn_majority.setToolTip("В каждом конфликте выбрать перевод, который стоит в большинстве модулей")
+        btn_majority.clicked.connect(self._choose_majority)
+        select_row.addWidget(btn_majority)
+        self._btn_mark = QPushButton("Отметить все")
+        self._btn_mark.clicked.connect(self._toggle_marks)
+        select_row.addWidget(self._btn_mark)
+        select_row.addStretch()
+        tools.addLayout(select_row)
+        save_row = QHBoxLayout()
+        self._btn_apply_marked = QPushButton()
+        self._btn_apply_marked.setObjectName("primaryBtn")
+        self._btn_apply_marked.clicked.connect(lambda: self.apply_conflicts(only_highlighted=True))
+        save_row.addWidget(self._btn_apply_marked)
+        self._btn_apply_all = QPushButton()
+        self._btn_apply_all.setToolTip("Записать в словарь выбранные варианты всех карточек этой страницы")
+        self._btn_apply_all.clicked.connect(lambda: self.apply_conflicts(only_highlighted=False))
+        save_row.addWidget(self._btn_apply_all)
+        self._chk_apply_apk = QCheckBox("И в приложениях")
+        self._chk_apply_apk.setToolTip(
+            "После словаря записать выбранные переводы в values-ru модулей, где есть эти строки"
         )
-        self._btn_apply_marked = self._conflicts_toolbar_buttons[4]
-        self._btn_apply_marked.setToolTip(
-            "Записать в словарь только блоки с синей рамкой"
-        )
-        self._btn_apply_all = self._conflicts_toolbar_buttons[5]
-        self._btn_apply_all.setToolTip(
-            "Записать в словарь все конфликты, которые сейчас видны в списке ниже "
-            "(с выбранным вариантом перевода)"
-        )
-        layout.addWidget(toolbar_box)
-        relayout_action_grid(
-            self._conflicts_toolbar_grid,
-            self._conflicts_toolbar_buttons,
-            container_width=1200,
-            max_columns=3,
-        )
+        save_row.addWidget(self._chk_apply_apk)
+        save_row.addStretch()
+        tools.addLayout(save_row)
+        layout.addWidget(self._tools)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -196,8 +166,8 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
         self._btn_page_next.setVisible(False)
 
     @property
-    def toolbar_buttons(self) -> list[ActionButton]:
-        return self._conflicts_toolbar_buttons
+    def save_buttons(self) -> list[QPushButton]:
+        return [self._btn_apply_marked, self._btn_apply_all]
 
     def apply_theme(self, theme: AppTheme) -> None:
         self._theme = theme
@@ -208,14 +178,6 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
         # P3: on selection change, re-evaluate the conflicts list (checkbox decides filter)
         self.reload()
 
-    def relayout_toolbar(self, width: int) -> None:
-        relayout_action_grid(
-            self._conflicts_toolbar_grid,
-            self._conflicts_toolbar_buttons,
-            container_width=width,
-            max_columns=3,
-        )
-
     def reload(self) -> None:
         """Перечитать файлы конфликтов с диска. Карточки строит только для текущей страницы."""
         module_name = (
@@ -224,25 +186,27 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
             else None
         )
 
+        needle = self.search_field.text().strip().casefold()
         items: list[tuple[str, dict]] = []
         for track, conflicts_path, _, resolutions_path in TRACKS:
-            if not conflicts_path.is_file():
+            conflicts = read_conflict_items(conflicts_path)
+            if not conflicts:
                 continue
-            try:
-                data = json.loads(conflicts_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            conflicts = data.get("conflicts") or []
-            resolutions_data: dict[str, Any] = {}
+            res_map = {}
             if resolutions_path.is_file():
                 try:
                     resolutions_data = json.loads(resolutions_path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
+                    if isinstance(resolutions_data, dict):
+                        decisions = resolutions_data.get("resolutions")
+                        if isinstance(decisions, dict):
+                            res_map = decisions
+                except (OSError, ValueError):
                     pass
-            res_map = resolutions_data.get("resolutions") or {}
 
             for item in conflicts:
                 if module_name and module_name not in modules_in_conflict(item):
+                    continue
+                if needle and needle not in f"{item.get('source')} {' '.join(item.get('translations') or ())}".casefold():
                     continue
                 merged = dict(item)
                 src = str(item.get("source") or "")
@@ -298,15 +262,25 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
             self._clear_layout()
             for track, merged in visible:
                 widget = ConflictEntryWidget(track, merged, theme=self._theme)
-                widget.chosen_changed.connect(self._update_summary)
-                widget.highlight_changed.connect(self._update_summary)
+                if draft := self._drafts.pop((track, widget.source), None):
+                    widget.choose(draft)
+                    widget.set_highlighted(True)
+                widget.chosen_changed.connect(self.update_actions)
+                widget.highlight_changed.connect(self.update_actions)
                 self._conflict_widgets.append(widget)
                 self._conflicts_layout.insertWidget(
                     self._conflicts_layout.count() - 1, widget
                 )
 
             if not self._conflict_widgets:
-                empty = QLabel("Конфликтов нет (или не найдены для выбранного модуля).")
+                empty = QLabel(
+                    "По этому запросу ничего нет." if self.search_field.text().strip()
+                    else "У выбранного модуля конфликтов нет. Снимите «Только выбранный модуль», "
+                    "чтобы посмотреть весь проект."
+                    if self._chk_filter_module_conflicts.isChecked() and self._effective_current_module_name()
+                    else "Конфликтов нет: все модули переводят строки одинаково."
+                )
+                empty.setWordWrap(True)
                 empty.setObjectName("hintLabel")
                 empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 self._conflicts_layout.insertWidget(0, empty)
@@ -314,13 +288,22 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
             self.setUpdatesEnabled(True)
 
         self._update_page_row()
-        self._update_summary()
+        self.update_actions()
 
     def _on_runner_finished(self, exit_code: int) -> None:
         if exit_code != 0:
             return
         label = getattr(self._runner, "current_label", None) or ""
         self.on_apply_step_finished(label)
+
+    def finish_apply(self, *, succeeded: bool) -> tuple[set[str], set[str]] | None:
+        targets = self._apk_targets
+        all_tracks_saved = not self.conflict_apply_pending
+        self._apk_targets = None
+        self.conflict_apply_pending.clear()
+        if succeeded and all_tracks_saved and targets and targets[0] == self._effective_root():
+            return targets[1], targets[2]
+        return None
 
     def on_apply_step_finished(self, label: str) -> bool:
         """Обработать завершение apply conflicts (track). Возвращает True если обработано."""
@@ -334,7 +317,11 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
         for track_name, conflicts_path, _, _ in TRACKS:
             if track_name != track:
                 continue
-            removed = prune_conflicts_file(conflicts_path, sources)
+            try:
+                removed = prune_conflicts_file(conflicts_path, sources)
+            except OSError as exc:
+                self._log_line(f"[gui] Не удалось обновить отчёт {conflicts_path}: {exc}", "stderr")
+                break
             if removed:
                 self._log_line(
                     f"[gui] из отчёта убрано конфликтов ({track_name}): {removed}",
@@ -342,6 +329,8 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
                 )
             break
         self.reload()
+        for source in sources:
+            self._drafts.pop((track, source), None)
         self.refresh_badges_from_cache()
         return True
 
@@ -355,7 +344,7 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
                 info.stats = {}
             n = count_conflicts_for_module(name, cache)
             info.stats["conflicts"] = n
-            if n > 0:
+            if n > 0 and info.stats.get("status") not in ("xml_error", "scan_error"):
                 info.stats["status"] = "conflicts"
             elif info.stats.get("status") == "conflicts":
                 from gui_pkg.scanner import resolve_module_status
@@ -379,49 +368,18 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
                 else:
                     self._update_overview(info)
 
-    def _emit_apply_sources(self, sources: set[str]) -> None:
-        if self._on_apply_apk_sources:
-            self._on_apply_apk_sources(sources)
-        self.apply_sources_requested.emit(sources)
+    def _choose_majority(self) -> None:
+        """Самый частый перевод в каждом конфликте; запись — отдельной кнопкой.
 
-    def _emit_init_conflicts(self) -> None:
-        if self._on_init_conflicts:
-            self._on_init_conflicts()
-        self.init_conflicts_requested.emit()
-
-    def apply_to_apk_current_module(self) -> None:
-        from gui_pkg.scanner import load_conflicts_cache
-
-        info = self._effective_modules().get(self._effective_current_module_name() or "")
-        if not info:
-            QMessageBox.information(self, "APK", "Выберите модуль слева.")
-            return
-        widgets = [w for w in self._conflict_widgets if w.get_chosen()]
-        if not widgets:
-            QMessageBox.information(
-                self,
-                "APK",
-                "Отметьте варианты перевода (радиокнопки) в конфликтах на экране.",
-            )
-            return
-        sources = {w.source for w in widgets}
-        if self._chk_filter_module_conflicts.isChecked():
-            cache = load_conflicts_cache()
-            filtered: set[str] = set()
-            for items in cache.values():
-                for item in items:
-                    src = str(item.get("source") or "")
-                    if src in sources and info.name in modules_in_conflict(item):
-                        filtered.add(src)
-            sources = filtered
-        if not sources:
-            QMessageBox.information(
-                self,
-                "APK",
-                "Нет конфликтов с выбранным переводом для этого модуля.",
-            )
-            return
-        self._emit_apply_sources(sources)
+        Русский текст важнее числа модулей: непереведённое «Delete» часто в большинстве.
+        """
+        for _track, item in self._all_conflict_items:
+            variants = item.get("translations")
+            if isinstance(variants, dict) and variants:
+                item["chosen"] = max(variants, key=lambda ru: (bool(CYRILLIC_RE.search(ru)), len(variants[ru] or [])))
+        self._rebuild_cards()
+        for widget in self._conflict_widgets:
+            widget.set_highlighted(True)
 
     def apply_conflicts(self, *, only_highlighted: bool) -> None:
         if self._runner.is_running:
@@ -433,8 +391,7 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
                 QMessageBox.information(
                     self,
                     "Конфликты",
-                    "Нет выделенных блоков.\n"
-                    "Кликните по нужным карточкам — они подсветятся синей рамкой.",
+                    "Ни одна карточка не отмечена.",
                 )
                 return
         else:
@@ -445,54 +402,41 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
             QMessageBox.information(
                 self,
                 "Конфликты",
-                "У выбранных блоков не отмечен вариант перевода (радиокнопка).",
+                "Сначала выберите вариант перевода.",
             )
             return
 
         skipped = len(widgets) - len(to_save)
-        scope = "выделенных" if only_highlighted else "видимых на экране"
-        extra = ""
+        apply_apk = self._chk_apply_apk.isChecked()
+        details = "И в приложениях тоже." if apply_apk else "Приложения не изменятся."
         if skipped:
-            extra = f"\n\nБез варианта перевода и будут пропущены: {skipped}."
+            details += f"\n\nБез выбранного варианта, будут пропущены: {skipped}."
         answer = QMessageBox.question(
             self,
             "Сохранить в словарь",
-            f"Записать в общий словарь {len(to_save)} решений из {scope} блоков?{extra}",
+            f"Записать в общий словарь решений: {len(to_save)}?\n{details}",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
 
-        apk_answer = QMessageBox.question(
-            self,
-            "Сохранить в словарь",
-            "Также записать выбранные переводы в APK затронутых модулей?\n"
-            "(только строки с этими исходниками, без полного fill)",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        apply_apk = apk_answer == QMessageBox.StandardButton.Yes
-
         by_track: dict[str, dict[str, dict[str, Any]]] = {t[0]: {} for t in TRACKS}
+        apk_modules: set[str] = set()
         conflict_lookup: dict[str, dict[str, dict[str, Any]]] = {t[0]: {} for t in TRACKS}
         for track, conflicts_path, _, _ in TRACKS:
-            if not conflicts_path.is_file():
-                continue
-            try:
-                data = json.loads(conflicts_path.read_text(encoding="utf-8"))
-                for c in data.get("conflicts") or []:
-                    src = str(c.get("source") or "")
-                    if src:
-                        conflict_lookup[track][src] = c
-            except (OSError, json.JSONDecodeError):
-                pass
+            for conflict in read_conflict_items(conflicts_path):
+                source = str(conflict.get("source") or "")
+                if source:
+                    conflict_lookup[track][source] = conflict
 
         for widget in to_save:
             chosen = widget.get_chosen()
             src = widget.source
             item: dict[str, Any] = {"chosen": chosen}
             orig = conflict_lookup.get(widget.track, {}).get(src)
+            if orig and apply_apk:
+                apk_modules.update(modules_in_conflict(orig))
             if orig and isinstance(orig.get("translations"), dict):
                 item["variants"] = orig["translations"]
             by_track[widget.track][src] = item
@@ -502,9 +446,11 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
             entries = by_track.get(track) or {}
             if not entries:
                 continue
-            self._write_resolutions(
-                resolutions_path, entries, track, merge=only_highlighted
-            )
+            try:
+                selection_id = self._write_resolutions(resolutions_path, entries, track)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Сохранить в словарь", str(exc))
+                return
             args = [
                 str(LIBRARY_DIR / "apply_translation_conflict_resolutions_ru.py"),
                 "--apply",
@@ -512,101 +458,84 @@ class ConflictsPanel(SessionScopeMixin, QWidget):
                 str(conflicts_path),
                 "--resolutions",
                 str(resolutions_path),
+                "--selection-id",
+                selection_id,
                 "--library",
                 str(library_path),
             ]
             cmds.append((args, f"apply conflicts ({track})"))
 
-        self.pending_refresh_after_save = True
         self.conflict_apply_pending = {
             track: set(entries.keys()) for track, entries in by_track.items() if entries
         }
-        self.conflict_apply_apk_sources = (
-            {src for entries in by_track.values() for src in entries}
-            if apply_apk
-            else set()
-        )
-        for args, label in cmds:
-            self._runner.enqueue(args, label)
+        if apply_apk:
+            # Успешные команды удаляют решения из отчётов до обновления APK.
+            sources = {src for entries in by_track.values() for src in entries}
+            self._apk_targets = (self._effective_root(), sources, apk_modules)
         self.commands_enqueued.emit()
+        self._runner.run_steps(cmds, stop_on_error=True)
 
     def _write_resolutions(
         self,
         resolutions_path: Path,
         entries: dict[str, dict[str, Any]],
         track: str,
-        *,
-        merge: bool,
-    ) -> None:
-        resolutions: dict[str, Any] = {}
-        if merge and resolutions_path.is_file():
-            try:
-                data = json.loads(resolutions_path.read_text(encoding="utf-8"))
-                raw = data.get("resolutions") or {}
-                if isinstance(raw, dict):
-                    resolutions = dict(raw)
-            except (OSError, json.JSONDecodeError):
-                pass
-        resolutions.update(entries)
-        payload = {
-            "schema_version": 1,
-            "resolutions": resolutions,
-            "meta": {"from_gui": True, "track": track},
-        }
-        resolutions_path.parent.mkdir(parents=True, exist_ok=True)
-        resolutions_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
+    ) -> str:
+        try:
+            payload = json.loads(resolutions_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            payload = {}
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"{resolutions_path}: не удалось прочитать сохранённые решения.") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("resolutions", {}), dict):
+            raise ValueError(f"{resolutions_path}: ожидается объект resolutions.")
+
+        payload.setdefault("schema_version", 1)
+        resolutions = payload.setdefault("resolutions", {})
+        for source, entry in entries.items():
+            saved = resolutions.get(source)
+            resolutions[source] = {**saved, **entry} if isinstance(saved, dict) else entry
+
+        meta = payload.get("meta")
+        if not isinstance(meta, dict):
+            meta = payload["meta"] = {}
+        meta.update(from_gui=True, track=track)
+        selection_id = uuid4().hex
+        payload["gui_selection"] = {"id": selection_id, "sources": list(entries)}
+        atomic_write_text(
+            resolutions_path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         )
+        return selection_id
 
     def _clear_layout(self) -> None:
+        # Отмеченные, но не сохранённые решения переживают поиск и листание страниц.
+        for w in self._conflict_widgets:
+            if w.is_highlighted() and w.get_chosen():
+                self._drafts[w.track, w.source] = w.get_chosen()
         while self._conflicts_layout.count() > 1:
             item = self._conflicts_layout.takeAt(0)
             w = item.widget()
             if w:
+                w.hide()  # до deleteLater старая карточка успевала мелькнуть поверх новых
                 w.deleteLater()
         self._conflict_widgets.clear()
 
-    def _highlight_all(self) -> None:
+    def _toggle_marks(self) -> None:
+        """Отметить все карточки страницы, а если все уже отмечены — снять отметки."""
+        mark = not all(w.is_highlighted() for w in self._conflict_widgets)
         for widget in self._conflict_widgets:
-            widget.set_highlighted(True)
-        self._update_summary()
+            widget.set_highlighted(mark)
 
-    def _clear_highlights(self) -> None:
-        for widget in self._conflict_widgets:
-            widget.set_highlighted(False)
-        self._update_summary()
-
-    def _update_summary(self) -> None:
-        total = len(self._conflict_widgets)
-        ready = sum(1 for w in self._conflict_widgets if w.get_chosen())
-        highlighted = sum(1 for w in self._conflict_widgets if w.is_highlighted())
-        marked_ready = sum(
-            1 for w in self._conflict_widgets if w.is_highlighted() and w.get_chosen()
-        )
-        if total == 0:
-            self._conflicts_summary.setText("На экране нет конфликтов.")
-            self._btn_apply_all.update_labels("Сохранить все на экране", "Все на экране")
-            self._btn_apply_marked.update_labels("Сохранить выделенные", "Выделен.")
-            self._btn_apply_all.setEnabled(False)
-            self._btn_apply_marked.setEnabled(False)
-            return
-        self._btn_apply_all.setEnabled(ready > 0)
-        self._btn_apply_marked.setEnabled(marked_ready > 0)
-        if self._chk_filter_module_conflicts.isChecked():
-            scope = "только выбранного модуля"
-        else:
-            scope = "всего проекта"
-        self._conflicts_summary.setText(
-            f"На экране: {total} ({scope}). "
-            f"Выделено: {highlighted}. "
-            f"Готово к сохранению: {ready} (выделенных: {marked_ready})."
-        )
-        self._btn_apply_marked.update_labels(
-            f"Сохранить выделенные ({marked_ready})",
-            f"Выделен.\n({marked_ready})",
-        )
-        self._btn_apply_all.update_labels(
-            f"Сохранить все на экране ({ready})",
-            f"Все\n({ready})",
-        )
+    def update_actions(self) -> None:
+        widgets = self._conflict_widgets
+        ready = sum(1 for w in widgets if w.get_chosen())
+        marked = [w for w in widgets if w.is_highlighted()]
+        marked_ready = sum(1 for w in marked if w.get_chosen())
+        self._tools.setVisible(bool(widgets))
+        self._conflicts_summary.setText(f"Конфликтов: {len(self._all_conflict_items)}")
+        self._btn_mark.setText("Снять отметки" if widgets and len(marked) == len(widgets) else "Отметить все")
+        self._btn_apply_marked.setText(f"Сохранить отмеченные ({marked_ready})")
+        self._btn_apply_all.setText(f"Сохранить показанные ({ready})")
+        idle = not self._runner.is_running
+        self._btn_apply_marked.setEnabled(idle and marked_ready > 0)
+        self._btn_apply_all.setEnabled(idle and ready > 0)

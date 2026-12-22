@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
+    QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from gui_pkg.responsive import BREAKPOINT_NARROW, relayout_grid
-from gui_pkg.scanner import ModuleInfo, aggregate_project_stats, scan_module
+from gui_pkg.responsive import relayout_grid
+from gui_pkg.scanner import ModuleInfo, aggregate_project_stats, plural, scan_module
 from gui_pkg.theme import AppTheme
 from gui_pkg.logic.review_marks import review_count_all, review_count_for_module
 from gui_pkg.widgets import SegmentedProgressBar, StatCard
@@ -25,7 +26,22 @@ except Exception:  # pragma: no cover
     ProjectSession = None  # type: ignore
 
 
+_CARDS_ONE_ROW = 720  # ширина, с которой шесть карточек помещаются в ряд
+
+_CARD_TIPS = {
+    "all": "Открыть все строки модуля",
+    "placeholders": "Открыть строки без перевода",
+    "drift": "Открыть строки, где перевод в приложении отличается от словаря",
+    "ambiguous": "Открыть строки, перевод которых зависит от места на экране",
+    "conflicts": "Показать строки, которые модули переводят по-разному",
+    "review": "Открыть строки, помеченные ✦ для проверки на устройстве",
+}
+
+
 class OverviewPanel(QScrollArea):
+    open_requested = pyqtSignal(str)  # карточка: какие строки модуля открыть
+    fill_requested = pyqtSignal()
+
     def __init__(
         self,
         *,
@@ -48,39 +64,51 @@ class OverviewPanel(QScrollArea):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
 
-        self._project_summary = QLabel("Проект: загрузите папку и нажмите «Обновить»")
-        self._project_summary.setObjectName("hintLabel")
+        self._project_summary = QLabel("Выберите папку проекта: кнопка «Выбрать…» вверху или перетащите её в окно.")
         self._project_summary.setWordWrap(True)
         layout.addWidget(self._project_summary)
 
         self._project_progress = QProgressBar()
-        self._project_progress.setFormat("Проект %p%")
+        self._project_progress.setTextVisible(False)
         layout.addWidget(self._project_progress)
 
-        mod_label = QLabel("ВЫБРАННЫЙ МОДУЛЬ")
-        mod_label.setObjectName("sectionLabel")
-        layout.addWidget(mod_label)
+        # Вместо вопроса поверх окна после каждого сканирования.
+        self._empty_row = QWidget()
+        empty_layout = QHBoxLayout(self._empty_row)
+        empty_layout.setContentsMargins(0, 0, 0, 0)
+        self._empty_label = QLabel()
+        self._empty_label.setWordWrap(True)
+        empty_layout.addWidget(self._empty_label, stretch=1)
+        self.fill_button = QPushButton("Заполнить из словаря")
+        self.fill_button.setToolTip("Подставить готовые переводы во все модули. Переведённые строки не изменятся")
+        self.fill_button.clicked.connect(self.fill_requested)
+        empty_layout.addWidget(self.fill_button)
+        self._empty_row.setVisible(False)
+        layout.addWidget(self._empty_row)
+
+        self._module_title = QLabel()
+        self._module_title.setObjectName("moduleTitle")
+        layout.addWidget(self._module_title)
 
         self._stats_grid = QGridLayout()
         self._stats_grid.setSpacing(10)
-        self._card_total = StatCard("Всего строк", theme=self._theme)
-        self._card_translated = StatCard("Переведено", tone="success", theme=self._theme)
-        self._card_placeholders = StatCard("Заглушек", tone="warning", theme=self._theme)
-        self._card_conflicts = StatCard("Конфликтов", tone="danger", theme=self._theme)
-        # Неоднозначные — не ошибка, а работа для человека: показываем
-        # отдельно от заглушек, нейтральным тоном.
-        self._card_ambiguous = StatCard("Неоднозначных", theme=self._theme)
-        self._stats_cards = [
-            self._card_total,
-            self._card_translated,
-            self._card_placeholders,
-            self._card_conflicts,
-            self._card_ambiguous,
-        ]
+        self._cards: dict[str, StatCard] = {}
+        for kind, title, tone in (
+            ("all", "Все строки", "default"),
+            ("placeholders", "Без перевода", "warning"),
+            ("drift", "Расхождения", "default"),
+            ("ambiguous", "Неоднозначные", "default"),
+            ("conflicts", "Конфликты", "danger"),
+            ("review", "На проверку", "default"),
+        ):
+            card = StatCard(title, tone=tone, theme=self._theme)
+            card.clicked.connect(lambda kind=kind: self.open_requested.emit(kind))
+            self._cards[kind] = card
+        self._stats_cards = list(self._cards.values())
         layout.addLayout(self._stats_grid)
 
         progress_row = QHBoxLayout()
-        self._progress_label = QLabel("Прогресс")
+        self._progress_label = QLabel("Переведено")
         self._progress_label.setStyleSheet(self._theme.progress_label_style())
         self._overview_progress = SegmentedProgressBar(theme=self._theme)
         self._overview_pct = QLabel("0%")
@@ -91,9 +119,7 @@ class OverviewPanel(QScrollArea):
         progress_row.addWidget(self._overview_pct)
         layout.addLayout(progress_row)
 
-        self._module_title = QLabel("Модуль не выбран")
-        self._module_title.setObjectName("moduleTitle")
-        layout.addWidget(self._module_title)
+        self._show_no_module()
 
         if translate_panel is not None:
             layout.addWidget(translate_panel)
@@ -117,9 +143,9 @@ class OverviewPanel(QScrollArea):
             self._stats_grid,
             self._stats_cards,
             container_width=container_width,
-            wide_columns=4,
-            narrow_columns=2,
-            breakpoint=BREAKPOINT_NARROW,
+            wide_columns=6,
+            narrow_columns=3,
+            breakpoint=_CARDS_ONE_ROW,
         )
 
     def apply_theme(self, theme: AppTheme) -> None:
@@ -142,57 +168,56 @@ class OverviewPanel(QScrollArea):
         translated = agg["translated"]
         pct = int(round(100 * translated / total)) if total else 0
         self._project_progress.setValue(pct)
-        drift_note = ""
-        if agg.get("ready_drift_modules", 0) > 0:
-            drift_note = (
-                f" ({agg['ready_drift_modules']} с расхождениями values-ru↔словарь, "
-                f"всего {agg['dict_mismatches']})"
-            )
-        apk_note = ""
-        if agg.get("apk_only"):
-            apk_note = f" · {agg['apk_only']} APK не распаковано"
-        review_all = review_count_all()
-        review_note = f" · ✦ на проверку {review_all}" if review_all else ""
-        amb_note = ""
-        if agg.get("ambiguous", 0):
-            amb_note = (
-                f" · неоднозначных {agg['ambiguous']}"
-                f" в {agg.get('with_ambiguous', 0)} модулях"
-            )
-        self._project_summary.setText(
-            f"<b>Проект:</b> {agg['src_modules']} распаковано{apk_note}"
-            f" · переведено {translated}/{total} ({pct}%) · "
-            f"заглушек {agg['placeholders']} · конфликтов в словаре {agg['conflicts']} · "
-            f"готовых модулей {agg['ready_modules']}{drift_note}{amb_note}{review_note}"
-        )
+        src = agg["src_modules"]
+        parts = [
+            f"<b>Проект:</b> {src} {plural(src, 'модуль', 'модуля', 'модулей')}",
+            f"переведено {pct}% ({translated} из {total})",
+        ]
+        for count, text in (
+            (agg["conflicts"], "конфликтов"),
+            (agg["dict_mismatches"], "расхождений"),
+            (agg["ambiguous"], "неоднозначных"),
+            (review_count_all(), "на проверку"),
+            (agg["apk_only"], "APK не распаковано"),
+        ):
+            if count:
+                parts.append(f"{text}: {count}")
+        self._project_summary.setText(" · ".join(parts))
+        empty, where = agg["placeholders"], agg["with_placeholders"]
+        self._empty_row.setVisible(empty > 0)
+        self._empty_label.setText(f"Строк без перевода: <b>{empty}</b>")
+        self._empty_label.setToolTip(f"Модулей с такими строками: {where}")
+
+    def _show_no_module(self) -> None:
+        self._module_title.setText("Выберите модуль слева")
+        self._show_counts({})
+
+    def _show_counts(self, counts: dict[str, int]) -> None:
+        for kind, card in self._cards.items():
+            count = counts.get(kind)
+            card.set_value("—" if count is None else str(count))
+            card.set_openable(bool(count), _CARD_TIPS[kind] if count else "")
+        total, done = counts.get("all", 0), counts.get("done", 0)
+        self._overview_progress.set_values(total=total, done=done, review=counts.get("review", 0))
+        self._overview_pct.setText(f"{round(100 * done / total)}% ({done} из {total})" if total else "—")
 
     def show_module(self, info: ModuleInfo) -> None:
         if info.is_apk_only:
-            self._module_title.setText(f"{info.display}  (APK — не распакован)")
-            self._card_total.set_value("—")
-            self._card_translated.set_value("—")
-            self._card_placeholders.set_value("—")
-            self._card_conflicts.set_value("—")
-            self._card_ambiguous.set_value("—")
-            self._overview_progress.set_values(total=0, done=0)
-            self._overview_pct.setText("APK")
+            self._module_title.setText(f"{info.display}: APK не распакован. Двойной щелчок слева распакует его")
+            self._show_counts({})
             return
         stats = info.stats or scan_module(info.path)
-        total = stats.get("total", 0)
-        translated = stats.get("translated", 0)
-        placeholders = stats.get("placeholders", 0)
-        conflicts = stats.get("conflicts", 0)
-        ambiguous = stats.get("ambiguous", 0)
-        review = review_count_for_module(info.name)
-        self._module_title.setText(f"{info.display}  ({info.name})")
-        self._card_total.set_value(str(total))
-        self._card_translated.set_value(str(translated))
-        self._card_placeholders.set_value(str(placeholders))
-        self._card_conflicts.set_value(str(conflicts))
-        self._card_ambiguous.set_value(str(ambiguous))
-        pct = int(round(100 * translated / total)) if total else 0
-        self._overview_progress.set_values(total=total, done=translated, review=review)
-        self._overview_pct.setText(f"{pct}%" + (f" · ✦{review}" if review else ""))
+        self._module_title.setText(info.display)
+        self._module_title.setToolTip(str(info.path))
+        self._show_counts({
+            "all": int(stats.get("total", 0)),
+            "done": int(stats.get("translated", 0)),
+            "placeholders": int(stats.get("placeholders", 0)),
+            "drift": int(stats.get("dict_mismatches", 0)),
+            "ambiguous": int(stats.get("ambiguous", 0)),
+            "conflicts": int(stats.get("conflicts", 0)),
+            "review": review_count_for_module(info.name),
+        })
 
     def _current_module(self) -> ModuleInfo | None:
         if self._session is None:
@@ -209,8 +234,8 @@ class OverviewPanel(QScrollArea):
         self.refresh_project_summary()
 
     def _on_selection_changed(self, name: object) -> None:
-        if not name or self._session is None:
-            return
-        info = self._session.get_module(str(name))
+        info = self._session.get_module(str(name)) if name and self._session is not None else None
         if info:
             self.show_module(info)
+        else:
+            self._show_no_module()

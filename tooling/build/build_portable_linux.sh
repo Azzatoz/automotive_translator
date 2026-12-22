@@ -5,46 +5,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="$ROOT"
-TAURI_DIR="$ROOT/tauri-gui"
 OUT="$ROOT/var/dist/apk-translator-portable"
-VERSION="$(grep '"version"' "$TAURI_DIR/src-tauri/tauri.conf.json" | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')"
-
-export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
-if [[ -f "$CARGO_HOME/env" ]]; then
-  # shellcheck source=/dev/null
-  source "$CARGO_HOME/env"
-fi
-
-echo "==> Сборка Tauri (release)…"
-cd "$TAURI_DIR"
-if [[ "${SKIP_TAURI_BUILD:-}" == "1" ]]; then
-  echo "    SKIP_TAURI_BUILD=1 — используем существующий бинарь"
-else
-  export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
-  npm run tauri:build
-fi
-
-BUNDLE="$TAURI_DIR/src-tauri/target/release/bundle"
-APPIMAGE="$(find "$BUNDLE/appimage" -maxdepth 1 -name '*.AppImage' -print -quit 2>/dev/null || true)"
-DEB="$(find "$BUNDLE/deb" -maxdepth 1 -name '*.deb' -print -quit 2>/dev/null || true)"
-
-if [[ -z "$APPIMAGE" && -z "$DEB" ]]; then
-  echo "Не найден .AppImage или .deb в $BUNDLE" >&2
-  exit 1
-fi
+VERSION="$(date +%Y.%m.%d)"
 
 echo "==> Подготовка $OUT …"
 rm -rf "$OUT"
-mkdir -p "$OUT/core" "$OUT/bin"
-
-if [[ -n "$APPIMAGE" ]]; then
-  cp -a "$APPIMAGE" "$OUT/bin/"
-  LAUNCHER='exec "$DIR/bin/"*.AppImage "$@"'
-else
-  cp -a "$DEB" "$OUT/bin/"
-  LAUNCHER='echo "Установите .deb: sudo dpkg -i \"$DIR/bin\"/*.deb"; echo "Затем: export AUTOMOTIVE_TRANSLATOR_ROOT=\"$DIR/core\""; exit 1'
-fi
+mkdir -p "$OUT/core"
 
 echo "==> Копирование backend (core/) из репозитория…"
 RSYNC_EXCLUDES=(
@@ -58,7 +24,6 @@ SCRIPT_EXCLUDES=(
   --exclude assemble_windows_app*
   --exclude build_portable*
   --exclude build_windows*
-  --exclude tauri_smoke.sh
 )
 
 for item in scripts library gui_pkg layout data vendor requirements framework-res functions tor; do
@@ -86,7 +51,8 @@ if ! command -v python3 >/dev/null; then
   echo "Нужен python3. Установите: sudo apt install python3 python3-pip" >&2
   exit 1
 fi
-$LAUNCHER
+cd "\$DIR/core"
+exec python3 gui.py "\$@"
 EOF
 chmod +x "$OUT/run.sh"
 
@@ -95,11 +61,10 @@ APK Translator — portable (Linux)
 ================================
 
 Что внутри
-  bin/     — графическое приложение (.AppImage)
-  core/    — скрипты перевода, словари, APK toolchain
+  core/    — приложение (PyQt), словари, APK toolchain
   run.sh   — запуск
 
-Требования: Linux x86_64, python3, pip; для APK — java, adb.
+Требования: Linux x86_64, python3, PyQt6 (pip install -r core/requirements/gui.txt); для APK — java, adb.
 
 Установка: распакуйте архив, chmod +x run.sh, ./run.sh
 Папка проекта (Translated/) — отдельно, укажите в GUI.

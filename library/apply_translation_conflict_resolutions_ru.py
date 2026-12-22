@@ -129,6 +129,7 @@ def cmd_apply(
     *,
     strict_variants: bool,
     dry_run: bool,
+    selection_id: str | None = None,
 ) -> int:
     if not resolutions_path.is_file():
         print(f"Нет файла решений: {resolutions_path}", file=sys.stderr)
@@ -139,6 +140,18 @@ def cmd_apply(
     if not isinstance(raw, dict):
         print("resolutions должен быть объектом", file=sys.stderr)
         return 1
+    if selection_id is not None:
+        selection = res_data.get("gui_selection")
+        if not isinstance(selection, dict) or selection.get("id") != selection_id:
+            print("Выбор в файле решений изменился. Повторите сохранение в приложении.", file=sys.stderr)
+            return 1
+        sources = selection.get("sources")
+        if not isinstance(sources, list) or not sources or any(
+            not isinstance(source, str) or source not in raw for source in sources
+        ):
+            print("Не удалось прочитать выбранные решения.", file=sys.stderr)
+            return 1
+        raw = {source: raw[source] for source in sources}
 
     string_map: dict[str, str] = {}
     if library_path.is_file():
@@ -231,6 +244,10 @@ def main() -> int:
         help="Записать chosen в string_map библиотеки",
     )
     ap.add_argument(
+        "--selection-id",
+        help="С --apply: применить только решения, выбранные этим сохранением в GUI",
+    )
+    ap.add_argument(
         "--majority",
         action="store_true",
         help="С --init: сразу подставить вариант с наибольшим числом модулей",
@@ -271,6 +288,7 @@ def main() -> int:
                 args.library.resolve(),
                 strict_variants=args.strict_variants,
                 dry_run=args.dry_run,
+                selection_id=args.selection_id,
             ),
         )
     return rc

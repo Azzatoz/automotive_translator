@@ -12,6 +12,7 @@ from source_resolve import (
     ensure_ru_from_track_maps,
     format_specs_mismatch,
     is_apk_ru_done,
+    is_placeholder_ru,
     is_real_translation,
     is_usable_library_ru,
     looks_technical,
@@ -79,6 +80,19 @@ def test_real_translation(source, ru, expected):
 )
 def test_apk_ru_done(ru, done):
     assert is_apk_ru_done("Settings", ru, track="en") is done
+
+
+@pytest.mark.parametrize(
+    "blank", ["\\", "\\\n  ", "&#x20;", "&#32;", "\\\n&#x20;   ", r"\u0020\n"],
+)
+def test_escaped_whitespace_is_a_placeholder(blank):
+    assert is_placeholder_ru(blank)
+    assert not is_apk_ru_done("Settings", blank, track="en")
+
+
+@pytest.mark.parametrize("text", [r"\\", r"Путь C:\Temp", r"Строка\n", "Код &#x20;/1", "&#x41;"])
+def test_real_text_or_literal_backslash_is_not_a_placeholder(text):
+    assert not is_placeholder_ru(text)
 
 
 @pytest.mark.parametrize("track", ["en", "zh", None])

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QApplication,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -15,7 +16,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from gui_pkg.scanner import ModuleInfo, badge_text
+from gui_pkg.scanner import ModuleInfo, badge_parts
+from gui_pkg.shortcuts import bind
 from gui_pkg.theme import AppTheme
 from gui_pkg.widgets import ModuleListRow
 
@@ -51,11 +53,6 @@ class ModuleSidebar(QWidget):
             self._session.modules_changed.connect(self._on_session_modules_changed)
             self._session.module_stats_updated.connect(self._on_session_module_stats_updated)
             self._session.selection_changed.connect(self._on_session_selection_changed)
-            # Seed initial data if already loaded
-            initial = self._session.modules()
-            if initial:
-                self._modules = initial
-                self.rebuild_list()
         self._module_rows: dict[str, tuple[QListWidgetItem, ModuleListRow]] = {}
         self._checked: set[str] = set()
         self._sort_mode = "name"
@@ -80,23 +77,26 @@ class ModuleSidebar(QWidget):
         filter_row = QHBoxLayout()
         self._status_filter_combo = QComboBox()
         self._status_filter_combo.addItem("Все модули", "all")
-        self._status_filter_combo.addItem("Нераспакованные APK", "apk_only")
-        self._status_filter_combo.addItem("С заглушками", "placeholders")
-        self._status_filter_combo.addItem("С конфликтами", "conflicts")
+        self._status_filter_combo.addItem("Есть без перевода", "placeholders")
+        self._status_filter_combo.addItem("Есть расхождения", "dict_mismatches")
+        self._status_filter_combo.addItem("Есть неоднозначные", "ambiguous")
+        self._status_filter_combo.addItem("Есть конфликты", "conflicts")
         self._status_filter_combo.addItem("Нужна пересборка", "needs_rebuild")
+        self._status_filter_combo.addItem("Не распакованы", "apk_only")
         self._status_filter_combo.currentIndexChanged.connect(self._on_filter_changed)
         filter_row.addWidget(self._status_filter_combo, stretch=1)
         self._sort_combo = QComboBox()
         self._sort_combo.addItem("По имени", "name")
-        self._sort_combo.addItem("Заглушки ↓", "placeholders")
+        self._sort_combo.addItem("Без перевода ↓", "placeholders")
+        self._sort_combo.addItem("Расхождения ↓", "dict_mismatches")
         self._sort_combo.addItem("Конфликты ↓", "conflicts")
         self._sort_combo.currentIndexChanged.connect(self._on_filter_changed)
         filter_row.addWidget(self._sort_combo, stretch=1)
         head_layout.addLayout(filter_row)
 
         check_row = QHBoxLayout()
-        btn_check_src = QPushButton("Отметить все src")
-        btn_check_src.setToolTip("Чекбоксы слева — какие модули собрать / запушить")
+        btn_check_src = QPushButton("Отметить все")
+        btn_check_src.setToolTip("Отмеченные модули переводятся, собираются и устанавливаются вместе")
         btn_check_src.clicked.connect(self.check_all_src_modules)
         btn_clear = QPushButton("Снять отметки")
         btn_clear.clicked.connect(self.clear_checked_modules)
@@ -107,27 +107,48 @@ class ModuleSidebar(QWidget):
         layout.addWidget(head)
 
         self._list = QListWidget()
+        self._list.setObjectName("moduleList")
         self._list.setToolTip(
-            "Чекбокс — отметить для сборки/push. "
-            "Двойной щелчок — заглушки или распаковка APK; ПКМ — меню"
+            "Двойной щелчок или Enter открывает строки модуля (или распаковывает APK), "
+            "правая кнопка — все действия"
         )
         self._list.currentItemChanged.connect(self._on_current_changed)
         self._list.itemDoubleClicked.connect(self._on_double_clicked)
+        bind(self._list, {
+            "Return": self._open_current,
+            "Enter": self._open_current,
+            "Space": self._toggle_current_check,
+            "Ctrl+C": self._copy_current_name,
+        }, local=True)
         self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list.customContextMenuRequested.connect(self._on_context_menu)
         layout.addWidget(self._list)
+        if self._session is not None:
+            self.set_modules(self._session.modules())
+
+    @property
+    def search_field(self) -> QLineEdit:
+        return self._filter_edit
 
     @property
     def list_widget(self) -> QListWidget:
         return self._list
 
     def set_modules(self, modules: dict[str, ModuleInfo]) -> None:
-        # If we have a live session, prefer its data (it is the source of truth).
         if self._session is not None:
-            self._modules = self._session.modules()
-        else:
-            self._modules = modules
+            modules = self._session.modules()
+        same_paths = {
+            name for name, info in modules.items()
+            if name in self._modules and self._modules[name].path == info.path
+        }
+        old_checked = self._checked.copy()
+        self._checked.intersection_update(name for name in same_paths if modules[name].is_src)
+        if self.current_module_name() not in same_paths:
+            self._list.setCurrentRow(-1)
+        self._modules = modules
         self.rebuild_list()
+        if self._checked != old_checked:
+            self.checked_modules_changed.emit()
 
     def rebuild_list(self, *, preserve_selection: str | None = None) -> None:
         selected = preserve_selection or self.current_module_name()
@@ -137,10 +158,8 @@ class ModuleSidebar(QWidget):
         def sort_tuple(name: str) -> tuple:
             info = self._modules[name]
             stats = info.stats or {}
-            if sort_key == "placeholders":
-                return (-int(stats.get("placeholders", 0)), info.display.lower())
-            if sort_key == "conflicts":
-                return (-int(stats.get("conflicts", 0)), info.display.lower())
+            if sort_key != "name":
+                return (-int(stats.get(sort_key, 0)), info.display.lower())
             return (info.display.lower(), name.lower())
 
         names.sort(key=sort_tuple)
@@ -209,6 +228,18 @@ class ModuleSidebar(QWidget):
             key=lambda n: (self._modules.get(n).display.lower() if self._modules.get(n) else n),
         )
 
+    def _open_current(self) -> None:
+        if item := self._list.currentItem():
+            self._on_double_clicked(item)
+
+    def _toggle_current_check(self) -> None:
+        if name := self.current_module_name():
+            self.toggle_module_checked(name)
+
+    def _copy_current_name(self) -> None:
+        if name := self.current_module_name():
+            QApplication.clipboard().setText(name)
+
     def is_module_checked(self, name: str) -> bool:
         return name in self._checked
 
@@ -264,10 +295,11 @@ class ModuleSidebar(QWidget):
             return
         item, row = row_data
         stats = info.stats
-        badge = badge_text(stats) if stats else "…"
+        badge, details = badge_parts(stats) if stats else ("…", "")
         status = stats.get("status", "unprocessed") if stats else "unprocessed"
+        row.setToolTip(str((stats or {}).get("error") or ""))
         selected = self._list.currentItem() is item
-        row.update_row(info.display, badge, status, selected=selected)
+        row.update_row(info.display, badge, status, selected=selected, details=details)
 
     def refresh_selection_styles(self) -> None:
         current = self.current_module_name()
@@ -277,31 +309,31 @@ class ModuleSidebar(QWidget):
             if not info:
                 continue
             stats = info.stats or {}
-            badge = badge_text(stats) if stats else "…"
+            badge, details = badge_parts(stats) if stats else ("…", "")
             status = stats.get("status", "unprocessed")
-            row.update_row(info.display, badge, status, selected=(name == current))
+            if info.is_apk_only:
+                badge, status = "не распакован", "apk_only"
+            row.update_row(info.display, badge, status, selected=(name == current), details=details)
 
     def apply_filter(self) -> None:
         needle = self._filter_edit.text().strip().lower()
-        status_filter = self._status_filter
         for i in range(self._list.count()):
             item = self._list.item(i)
-            if not item:
-                continue
-            name = item.data(Qt.ItemDataRole.UserRole) or ""
-            info = self._modules.get(name)
-            hay = f"{name} {info.display if info else ''}".lower()
-            text_ok = not needle or needle in hay
-            status_ok = True
-            if info and status_filter != "all":
-                st = (info.stats or {}).get("status", "unprocessed")
-                if status_filter == "apk_only":
-                    status_ok = info.kind == "apk"
-                elif status_filter == "needs_rebuild":
-                    status_ok = bool((info.stats or {}).get("needs_rebuild"))
-                else:
-                    status_ok = st == status_filter
-            item.setHidden(not (text_ok and status_ok))
+            self._apply_item_filter(item, needle)
+
+    def _apply_item_filter(self, item: QListWidgetItem, needle: str) -> None:
+        name = item.data(Qt.ItemDataRole.UserRole)
+        info = self._modules[name]
+        stats = info.stats or {}
+        status_filter = self._status_filter
+        if status_filter in ("all", "apk_only"):
+            status_ok = status_filter == "all" or info.is_apk_only
+        else:
+            # По числу, а не по статусу: у модуля с конфликтами тоже бывают строки без перевода.
+            status_ok = bool(stats.get(status_filter)) and not info.is_apk_only
+        item.setHidden(not (status_ok and needle in f"{name} {info.display}".lower()))
+        if item.isHidden() and self._list.currentItem() is item:
+            self._list.setCurrentRow(-1)
 
     def apply_theme(self, theme: AppTheme) -> None:
         self._theme = theme
@@ -313,13 +345,11 @@ class ModuleSidebar(QWidget):
         self.rebuild_list()
 
     def _on_current_changed(self, current: QListWidgetItem | None, _prev) -> None:
-        if current:
-            name = current.data(Qt.ItemDataRole.UserRole)
-            if name:
-                # Push to session so other panels listening to selection_changed react (P3)
-                if self._session is not None:
-                    self._session.set_current_module(name)
-                self.module_selected.emit(name)
+        name = current.data(Qt.ItemDataRole.UserRole) if current and not current.isHidden() else None
+        if self._session is not None:
+            self._session.set_current_module(name)
+        if name:
+            self.module_selected.emit(name)
 
     def _on_double_clicked(self, item: QListWidgetItem) -> None:
         name = item.data(Qt.ItemDataRole.UserRole)
@@ -334,19 +364,18 @@ class ModuleSidebar(QWidget):
     # --- ProjectSession signal handlers (P3) ---
     def _on_session_modules_changed(self) -> None:
         if self._session is not None:
-            self._modules = self._session.modules()
-        self.rebuild_list()
+            self.set_modules(self._session.modules())
 
     def _on_session_module_stats_updated(self, name: str) -> None:
         # Only refresh the specific item for efficiency
         self.update_list_item(name)
-        # Also keep aggregate view fresh if this item is selected
-        current = self.current_module_name()
-        if current == name:
-            # Let parent (MainWindow) handle overview if needed via its own signal wiring
-            pass
+        row_data = self._module_rows.get(name)
+        if row_data:
+            self._apply_item_filter(row_data[0], self._filter_edit.text().strip().lower())
 
     def _on_session_selection_changed(self, name: str | None) -> None:
         if name:
             self.set_current_module(name)
-            self.refresh_selection_styles()
+        elif self._list.currentItem() is not None:
+            self._list.setCurrentRow(-1)
+        self.refresh_selection_styles()

@@ -10,12 +10,14 @@ from PyQt6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from gui_pkg.panels.dictionary_browser import DictionaryBrowser
+from gui_pkg.shortcuts import bind, focus_field
 from gui_pkg.theme import AppTheme
 
 
@@ -52,6 +54,7 @@ class DictionarySearchDialog(QDialog):
         self._browser = DictionaryBrowser(theme=theme, project_root=project_root, parent=self)
         self._browser.saved.connect(self._on_browser_saved)
         root.addWidget(self._browser, stretch=1)
+        bind(self, {"Ctrl+F": lambda: focus_field(self._browser.search_field), "F5": self._browser.reload})
 
         bottom = QHBoxLayout()
         bottom.addStretch()
@@ -63,9 +66,16 @@ class DictionarySearchDialog(QDialog):
         bottom.addWidget(btn_close)
         root.addLayout(bottom)
 
-    def closeEvent(self, event) -> None:  # noqa: N802 (Qt)
+    def done(self, result: int) -> None:
+        if self._browser.has_drafts():
+            buttons = QMessageBox.StandardButton
+            if QMessageBox.question(
+                self, "Словарь", "Закрыть окно без сохранения правок?",
+                buttons.Yes | buttons.No, buttons.No,
+            ) != buttons.Yes:
+                return
         self._browser.stop_worker()
-        super().closeEvent(event)
+        super().done(result)
 
     def _on_browser_saved(self) -> None:
         if self._on_saved:

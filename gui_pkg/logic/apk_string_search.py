@@ -77,6 +77,8 @@ def replace_substring(
 def apply_hit_ru_updates(
     hits: list[ApkRuSearchHit],
     updates: dict[str, str],
+    *,
+    errors: list[str] | None = None,
 ) -> frozenset[str]:
     """
     Write new RU texts for composite keys present in updates.
@@ -104,8 +106,15 @@ def apply_hit_ru_updates(
 
     applied: set[str] = set()
     for (module_path, xml_name), pairs in groups.items():
-        # замена правит только то, что уже есть в values-ru
-        applied |= update_ru_file(module_path, xml_name, pairs, create=False)
+        expected = {key: by_key[key].ru for key, *_ in pairs}
+        try:
+            applied |= update_ru_file(
+                module_path, xml_name, pairs, create=False, expected_plain_text=expected,
+            )
+        except (OSError, ValueError) as exc:
+            if errors is None:
+                raise
+            errors.append(f"{module_path.name}/{xml_name}: {exc}")
 
     return frozenset(applied)
 

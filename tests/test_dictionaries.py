@@ -103,6 +103,17 @@ def test_collect_no_overwrite_keeps_dictionary(project):
     assert string_map["Seat heating"] == "Моё"
 
 
+def test_collect_does_not_revert_later_dictionary_edits(project):
+    """Перевод поправили в словаре уже после решения по конфликту: сбор строк его не откатывает."""
+    (project / "out").mkdir()
+    (project / "out" / "res.json").write_text(
+        json.dumps({"resolutions": {"Seat heating": {"chosen": "Старое решение"}}}), encoding="utf-8"
+    )
+    for mode in ("--no-overwrite-library", "--add-missing-placeholders"):
+        string_map, _ = _collect(project, mode, library={"Seat heating": "Поправленный перевод"})
+        assert string_map["Seat heating"] == "Поправленный перевод"
+
+
 def test_collect_resolution_beats_modules(project):
     (project / "out").mkdir()
     (project / "out" / "res.json").write_text(
@@ -127,3 +138,21 @@ def test_conflict_plan_then_apply(tmp_path):
     assert load_track_map(library)["Seat"] == "Кресло"
     assert cmd_apply(plan, library, strict_variants=True, dry_run=False) == 0
     assert load_track_map(library) == {"Seat": "Сиденье", "Other": "Другое"}
+
+
+def test_conflict_apply_rejects_replaced_gui_selection(tmp_path):
+    plan = tmp_path / "plan.json"
+    library = tmp_path / "dictionary_en.json"
+    plan.write_text(
+        json.dumps({
+            "resolutions": {"Seat": {"chosen": "Сиденье"}},
+            "gui_selection": {"id": "new", "sources": ["Seat"]},
+        }),
+        encoding="utf-8",
+    )
+    save_track_map(library, "en", {"Seat": "Кресло"})
+
+    assert cmd_apply(
+        plan, library, strict_variants=False, dry_run=False, selection_id="old"
+    ) == 1
+    assert load_track_map(library) == {"Seat": "Кресло"}

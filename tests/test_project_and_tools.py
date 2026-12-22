@@ -1,11 +1,9 @@
-"""Сканер проекта, поиск по smali, вспомогательное из apk_toolchain и мост Tauri."""
+"""Сканер проекта, поиск по smali, вспомогательное из apk_toolchain."""
 
-import json
 import os
 
 import pytest
 
-import tauri_bridge
 from apk_toolchain import (
     find_signed_apk_for_module,
     local_backup_path,
@@ -98,28 +96,3 @@ def test_smali_hardcode(make_module):
     assert [(h.line, h.text) for h in hits] == [(2, "设置"), (4, "Привет")]
     assert [h.text for h in scan_module_smali(module, query="прив", **kw)] == ["Привет"]
     assert scan_module_smali(module, query="прив", exact=True, **kw) == []
-
-
-def _bridge(*argv):
-    payload, code = tauri_bridge._dispatch([str(a) for a in argv])
-    json.dumps(payload)  # всё должно уходить в JSON
-    return payload, code
-
-
-def test_bridge_read_commands(make_module, tmp_path):
-    module = make_module(files={**STRINGS, "values-ru/strings.xml": '<string name="a"> </string>'})
-    scan, code = _bridge("scan", "--root", tmp_path)
-    assert code == 0 and [m["status"] for m in scan["modules"]] == ["placeholders"]
-    assert _bridge("placeholders", "--module", module)[0]["ok"]
-    assert _bridge("values-ru", "--module", module)[0]["ok"]
-    assert _bridge("search-apk", "--root", tmp_path, "--query", "zzyzx")[0]["ok"]
-    assert _bridge("faq")[0]["ok"]
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [("scan", "--root", "/nonexistent"), ("placeholders", "--module", "/nonexistent")],
-)
-def test_bridge_rejects_bad_path(argv):
-    payload, code = _bridge(*argv)
-    assert code != 0 and not payload["ok"]

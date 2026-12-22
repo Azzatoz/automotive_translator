@@ -458,11 +458,10 @@
       "chosen": "Загрузка",
       "variants": {
         "Загрузка": [
-          "WT_AppStore_src",
-          "launcher_src"
+          "com.autopai.smart.sound.effect_src"
         ],
-        "Загрузка…": [
-          "WT_SmartSoundEffect_src"
+        "В процессе (%1$s)": [
+          "com.changan.appmarket_src"
         ]
       },
       "note": "auto: score=18.8 gap=10.2 (mods=2, len=8)"
@@ -510,15 +509,14 @@
       "chosen": "Больше не напоминать",
       "variants": {
         "Больше не напоминать": [
-          "WT_AppStore_src",
-          "WT_CarLink_src",
-          "WT_VisualizationService_src",
-          "launcher_src",
-          "scenarios_scenemode_src"
+          "com.tinnove.launcher_src",
+          "com.tinnove.scenemode_src",
+          "com.tinnove.wecarnavi_src",
+          "com.wt.phonelink_src",
+          "com.wt.vehiclecenter_src"
         ],
-        "Больше никаких напоминаний": [
-          "player_mediacenter_src",
-          "vehiclecenter_src"
+        "Больше не показывать": [
+          "com.changan.appmarket_src"
         ]
       },
       "note": "auto: score=47.0 gap=30.9 (mods=5, len=20)"
@@ -869,19 +867,20 @@
     "全选": {
       "chosen": "Выбрать всё",
       "variants": {
-        "Выбрать все": [
-          "camera_hmi_src",
-          "filemanager_src",
-          "sceneengine_src",
-          "settings_src"
-        ],
-        "выбрать все": [
-          "WT_VisualizationService_src",
-          "dvr_src",
-          "player_mediacenter_src"
-        ],
         "Выбрать всё": [
-          "scenarios_scenemode_src"
+          "com.android.settings_src",
+          "com.carcontrolhome.app_src",
+          "com.incall.apps.album_src",
+          "com.incall.apps.intelligenthmi_src",
+          "com.tencent.wcenter_src",
+          "com.tinnove.netease.music_src",
+          "com.tinnove.scenemode_src",
+          "com.tinnove.wechatlink_src",
+          "com.wt.vehiclecenter_src",
+          "com.wtcl.filemanager_src"
+        ],
+        "Выбрать все": [
+          "com.incall.apps.album_src"
         ]
       },
       "note": "auto: near-duplicate spelling"
@@ -1161,16 +1160,23 @@
       "chosen": "Не удалось загрузить",
       "variants": {
         "Не удалось загрузить": [
-          "WT_AppStore_src",
-          "WT_IncallPersonalCenter_src",
-          "launcher_src",
-          "player_mediacenter_src",
-          "scenarios_scenemode_src"
+          "com.autopai.smart.sound.effect_src",
+          "com.changan.appmarket_src",
+          "com.changan.evs.appservice_src",
+          "com.incall.apps.album_src",
+          "com.incall.apps.dvr_src",
+          "com.incall.apps.sentry_src",
+          "com.incall.apps.softmanager_src",
+          "com.tencent.wcenter_src",
+          "com.tinnove.carshow_src",
+          "com.tinnove.customer_src",
+          "com.tinnove.netease.music_src",
+          "com.tinnove.scenemode_src",
+          "com.tinnove.wecarnavi_src",
+          "com.wtcl.electronicdirections_src"
         ],
         "Ошибка загрузки": [
-          "WT_AISceneMode_src-signed_src",
-          "WT_SmartSoundEffect_src",
-          "WT_VisualizationService_src"
+          "com.changan.appmarket_src"
         ]
       },
       "note": "auto: score=47.0 gap=19.2 (mods=5, len=20)"
@@ -1668,13 +1674,15 @@
       "chosen": "Сбой",
       "variants": {
         "Сбой": [
-          "camera_hmi_src",
-          "settings_src",
-          "systemui_src",
-          "vehiclecenter_src"
+          "com.android.car.settings_src",
+          "com.android.settings_src",
+          "com.incall.apps.intelligenthmi_src",
+          "com.tinnove.netease.music_src",
+          "com.wt.vehiclecenter_src"
         ],
         "Ошибка подключения.": [
-          "launcher_src"
+          "com.tinnove.launcher_src",
+          "com.wt.scene_src"
         ]
       },
       "note": "auto: score=39.4 gap=35.2 (mods=4, len=4)"
@@ -1735,15 +1743,15 @@
       "chosen": "Хорошо",
       "variants": {
         "Хорошо": [
-          "WT_IncallPersonalCenter_src",
-          "carplay_src",
-          "launcher_src",
-          "player_mediacenter_src",
-          "scenarios_scenemode_src",
-          "vehiclecenter_src"
+          "com.changan.evs.appservice_src",
+          "com.tinnove.launcher_src",
+          "com.tinnove.mediacenter_src",
+          "com.tinnove.scenemode_src",
+          "com.wt.scene_src",
+          "com.wt.vehiclecenter_src"
         ],
-        "Нормально": [
-          "WT_VisualizationService_src"
+        "Понятно": [
+          "com.incall.apps.dvr_src"
         ]
       },
       "note": "auto: score=59.1 gap=50.5 (mods=6, len=6)"
@@ -5865,6 +5873,106 @@
         ]
       },
       "note": "auto: score=177.3 gap=168.1 (mods=18, len=18)"
+    },
+    "360视角": {
+      "chosen": "Панорама 360",
+      "variants": {
+        "Панорама 360": [
+          "com.incall.apps.album_src"
+        ],
+        "360° view": [
+          "com.incall.apps.dvr_src"
+        ]
+      }
+    },
+    "yyyy年MM月dd日": {
+      "chosen": "dd-MM-yyyy",
+      "variants": {
+        "dd-MM-yyyy": [
+          "com.incall.apps.album_src"
+        ],
+        "dd.MM.yyyy": [
+          "com.incall.apps.album_src"
+        ]
+      }
+    },
+    "下载管理": {
+      "chosen": "Загрузки",
+      "variants": {
+        "Управление загрузками": [
+          "com.changan.appmarket_src"
+        ],
+        "Загрузки": [
+          "com.changan.appmarket_src"
+        ]
+      }
+    },
+    "今天": {
+      "chosen": "Сегодня",
+      "variants": {
+        "сегодня": [
+          "com.changan.appmarket_src"
+        ],
+        "Сегодня": [
+          "com.tinnove.wechatlink_src"
+        ]
+      }
+    },
+    "公司": {
+      "chosen": "Работа",
+      "variants": {
+        "Company": [
+          "com.incall.apps.sentry_src"
+        ],
+        "Работа": [
+          "com.tinnove.wecarnavi_src"
+        ]
+      }
+    },
+    "分享": {
+      "chosen": "Поделиться",
+      "variants": {
+        "Поделиться с": [
+          "com.android.car.settings_src",
+          "com.android.settings_src",
+          "com.incall.apps.album_src"
+        ],
+        "Поделиться": [
+          "com.incall.apps.album_src"
+        ]
+      }
+    },
+    "字幕": {
+      "chosen": "Субтитры",
+      "variants": {
+        "Субтитры": [
+          "com.android.car.settings_src",
+          "com.android.settings_src",
+          "com.autopai.smart.sound.effect_src",
+          "com.incall.apps.album_src",
+          "com.tinnove.customer_src",
+          "com.tinnove.launcher_src",
+          "com.wt.scene_src",
+          "com.wtcl.electronicdirections_src",
+          "com.wtcl.filemanager_src"
+        ],
+        "Subtitle": [
+          "com.incall.apps.album_src"
+        ]
+      }
+    },
+    "安装中": {
+      "chosen": "Установка",
+      "variants": {
+        "Установка": [
+          "com.changan.appmarket_src",
+          "com.incall.apps.intelligenthmi_src",
+          "com.incall.apps.softmanager_src"
+        ],
+        "Установка…": [
+          "com.changan.appmarket_src"
+        ]
+      }
     }
   },
   "meta": {
@@ -5872,6 +5980,27 @@
     "count": 399,
     "from_conflicts": "reports/translation_library_ru_zh-rCN_conflicts.json",
     "agent_picks": 189,
-    "updated_vs_draft": 40
+    "updated_vs_draft": 40,
+    "from_gui": true,
+    "track": "zh-CN"
+  },
+  "gui_selection": {
+    "id": "d7087e8028d84a41a21e77d92b4ddeaa",
+    "sources": [
+      "360视角",
+      "yyyy年MM月dd日",
+      "下载中",
+      "下载管理",
+      "不再提醒",
+      "今天",
+      "全选",
+      "公司",
+      "分享",
+      "加载失败",
+      "失败",
+      "好的",
+      "字幕",
+      "安装中"
+    ]
   }
 }

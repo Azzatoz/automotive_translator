@@ -1,12 +1,217 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-08-18T09:57:11Z",
-  "comment": "Строки для проверки на устройстве (пометка сделана вручную в GUI).",
+  "updated_at": "2026-12-21T10:23:04Z",
+  "comment": "Строки для проверки: помечены в GUI или при fill по списку «не переводить».",
   "modules": {
+    "AISmartPainting_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "Album_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/album_common_delete",
+      "strings.xml::string/album_common_operate_delete"
+    ],
+    "AppMarket_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/sda_delete",
+      "strings.xml::string/sf_space_remove"
+    ],
+    "BluetoothPhone_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "CaEvsAppService_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "CarSystemUI_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/guest_exit_clear_data_button",
+      "strings.xml::string/keyboard_key_backspace",
+      "strings.xml::string/keyboard_key_enter",
+      "strings.xml::string/keyboard_key_forward_del",
+      "strings.xml::string/keyboard_key_space",
+      "strings.xml::string/keyboard_key_tab",
+      "strings.xml::string/keyboardview_keycode_delete",
+      "strings.xml::string/keyboardview_keycode_enter",
+      "strings.xml::string/str_delete"
+    ],
+    "Clock_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "DeviceManagement_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "DigitalCluster_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/dmap_enter"
+    ],
+    "Dvr_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "EnergyManager_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "EngineerMode_src": [
+      "strings.xml::string/geofence_enter",
+      "strings.xml::string/wifi_em_cfg_item_delete"
+    ],
+    "EquityCenter_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallAIassist_src": [
+      "arrays.xml::array/arr_voice_pop#[0]",
+      "arrays.xml::array/arr_voice_pop#[1]",
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/guide_enter",
+      "strings.xml::string/text_btn_delete_voice",
+      "strings.xml::string/vpa_voice_nav_delete"
+    ],
+    "IncallARHUD_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallAirConditioner_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/delete"
+    ],
+    "IncallBluetoothMusic_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallCallOut_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/tv_dialog_delete"
+    ],
+    "IncallChaircontrol_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallChassis_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallFota_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallHandbook_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallLauncherSda_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/appList_app_delete_app",
+      "strings.xml::string/guide_enter",
+      "strings.xml::string/sf_home_delete"
+    ],
+    "IncallOnlineMusic_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/delete"
+    ],
+    "IncallSDACamera_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallScenebrain_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallSentry_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallShare_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallSoundTuner_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallSpmFactory_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallSuperConnect_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallTSPFactory_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallUsbMusic_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/contentDes_delete",
+      "strings.xml::string/delete"
+    ],
+    "IncallVehicleManager_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "IncallVehicleSettingNew_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/car_body_steady_des_2",
+      "strings.xml::string/delete"
+    ],
+    "IntelligentHMI_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/btn_delete",
+      "strings.xml::string/check_delete",
+      "strings.xml::string/enter"
+    ],
+    "LightLanguage_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/confirm_delete",
+      "strings.xml::string/delete",
+      "strings.xml::string/interactive_light_delete_image"
+    ],
+    "Maintenance_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/appointment_remove_btn_content"
+    ],
+    "NaviHMI_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/cd_navi_record_delete",
+      "strings.xml::string/common_delete_btn_txt",
+      "strings.xml::string/delete",
+      "strings.xml::string/favorite_main_dialog_confirm_txt",
+      "strings.xml::string/favorite_main_pop_delete_favorite_txt",
+      "strings.xml::string/guide_enter",
+      "strings.xml::string/search_clear_history_dialog_comfirm",
+      "strings.xml::string/search_clear_history_list_text",
+      "strings.xml::string/search_clear_search_history_title",
+      "strings.xml::string/search_delete_record",
+      "strings.xml::string/setting_offline_map_delete_txt",
+      "strings.xml::string/shift",
+      "strings.xml::string/string_avp_entrance_recommend_view_btn_enter",
+      "strings.xml::string/user_car_delete_plate_dialog_btn_ok",
+      "strings.xml::string/user_message_delete_dialog_top",
+      "strings.xml::string/user_record_delete_dialog_button_confirm"
+    ],
+    "Notification_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/delete"
+    ],
+    "SceneProgram_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/sf_home_delete",
+      "strings.xml::string/sf_space_remove"
+    ],
+    "SogouInput_src": [
+      "strings.xml::string/o"
+    ],
+    "SpeechAssistant_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "TingCar_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "TvProjection_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
     "WT_IncallVehicleSetting_src": [
       "strings.xml::string/str_assist_linked",
       "strings.xml::string/str_save_stop_start",
       "strings.xml::string/unbelted_reminder"
+    ],
+    "WT_TinnoveSmartScene_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "Weather_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
+    ],
+    "WisdomId_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label",
+      "strings.xml::string/delete",
+      "strings.xml::string/only_delete"
+    ],
+    "carcontrolhome_src": [
+      "strings.xml::string/abc_menu_delete_shortcut_label"
     ],
     "com.android.systemui_src": [
       "strings.xml::string/car_ui_alert_dialog_default_button",

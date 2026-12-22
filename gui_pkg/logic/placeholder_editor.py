@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -16,15 +17,17 @@ from ambiguous_sources import (  # noqa: E402
     is_ambiguous,
     variants_for,
 )
-from keep_as_is import remember_keep_as_is  # noqa: E402
+from keep_as_is import is_never_translate, remember_keep_as_is  # noqa: E402
 from library_persist import load_track_map, save_track_map  # noqa: E402
 from source_resolve import (  # noqa: E402
     SourceVariant,
     canonical_variant,
     collect_source_variants,
+    has_cjk,
     is_apk_ru_done,
     is_placeholder_ru,
     is_usable_library_ru,
+    looks_technical,
     lookup_library_ru_for_apply,
     module_values_en_coverage,
     apply_ru_to_track_maps,
@@ -75,6 +78,7 @@ class PlaceholderRow:
     # «О приложении»). Непустой список = автоподстановка запрещена, выбирает
     # человек. См. library/ambiguous_sources.py
     ambiguous_variants: list[str] = field(default_factory=list)
+    never_translate: bool = False
 
 
 def _fallback_source(raw_text: str) -> str | None:
@@ -86,7 +90,25 @@ def _fallback_source(raw_text: str) -> str | None:
     text = (raw_text or "").strip()
     if not text or skip_for_translation_library(text):
         return None
+    # Техстрока без иероглифов (цвет, пакет, строка таблицы) — переводить нечего.
+    if not has_cjk(text) and looks_technical(text):
+        return None
     return text
+
+
+# Ресурсы, которые не видны пользователю или сравниваются программой с китайской
+# речью: перевод бесполезен, а wake word он ломает.
+_NOT_UI_NAME_RE = re.compile(
+    r"wake_?word|^catalyst_|_lib(?:rary)?_(?:app)?name$|^dest_title$"
+    r"|^default_scroll_\w*text$|^action_(?:first|last|forward|backward|turn)_\w+$"
+)
+
+
+def _is_not_ui(name: str, source: str) -> bool:
+    if _NOT_UI_NAME_RE.search(name):
+        return True
+    # «播放|%1s播放|播放%2s» — список голосовых команд
+    return has_cjk(source) and "|" in source
 
 
 def _iter_module_translatable_rows(
@@ -148,12 +170,19 @@ def _iter_module_translatable_rows(
                     canon = canonical_variant(variants, values_en_first=values_en_first)
                     src = canon.text if canon else ""
                     track = canon.track if canon else "zh"
-                total += 1
+                if _is_not_ui(name, src):
+                    continue
                 ru_text = text_of(ru_el, tag, sub)
-                if not is_untranslated_ru(ru_text, src, track=track):
-                    translated += 1
+                excluded = any(is_never_translate(v.text) for v in variants) if variants else is_never_translate(src)
+                if excluded:
                     if placeholders_only:
                         continue
+                else:
+                    total += 1
+                    if not is_untranslated_ru(ru_text, src, track=track):
+                        translated += 1
+                        if placeholders_only:
+                            continue
                 rows.append(
                     PlaceholderRow(
                         row_id=make_row_id(xml_name, tag, name, sub),
@@ -166,6 +195,7 @@ def _iter_module_translatable_rows(
                         track=track,
                         ru=ru_text,
                         variants=variants,
+                        never_translate=excluded,
                     )
                 )
 
@@ -176,7 +206,7 @@ def _iter_module_translatable_rows(
         # для редактора, хотя реально лежала в values-ru. Плюрали/массивы сюда
         # не включаем — без def-элемента негде взять структуру (quantity/index).
         for key, ru_el in sorted(ru_map.items()):
-            if key in seen_keys or key[0] != "string":
+            if key in seen_keys or key[0] != "string" or _NOT_UI_NAME_RE.search(key[1]):
                 continue
             _tag, name = key
             ru_text = ru_el.text or ""
@@ -227,7 +257,7 @@ def manual_ru_writable(ru: str | None) -> bool:
     """Ручной ввод в редакторе значений: пишем всё, что ввёл человек, кроме
     пустого/заглушки. В отличие от row_accepts_ru (защита авто-подстановки из
     словаря) не блокирует намеренную копию исходника, напр. «1.0X»."""
-    return not is_placeholder_ru(ru)
+    return ru is not None and not is_placeholder_ru(ru)
 
 
 def prefill_placeholders_from_library(
@@ -242,6 +272,10 @@ def prefill_placeholders_from_library(
     values_en_first = module_values_en_coverage(module_path).values_en_first
     found = 0
     for row in rows:
+        if row.never_translate:
+            row.library_ru = None
+            row.ambiguous_variants = []
+            continue
         if not row.variants:
             continue
         ru, _ = lookup_library_ru_for_apply(
@@ -250,6 +284,12 @@ def prefill_placeholders_from_library(
             values_en_first=values_en_first,
         )
         row.ambiguous_variants = ambiguous_variants_for_row(row)
+        if row.ambiguous_variants:
+            # 关闭 — и «Закрыть», и «Выкл». Если рядом есть английский исходник
+            # (Close или Off), место уже известно: подсказываем по нему.
+            by_en = next((track_maps["en"].get(v.text) for v in row.variants if v.track == "en"), None)
+            if by_en and row_accepts_ru(row, by_en):
+                ru = by_en
         if ru:
             row.library_ru = ru
             if (
@@ -356,7 +396,7 @@ def collect_known_translations(project_root: Path, sources: Iterable[str]) -> li
 def module_ambiguous_count(module_path: Path) -> int:
     """Сколько строк модуля упирается в неоднозначный исходник."""
     rows, _, _ = _iter_module_translatable_rows(module_path, placeholders_only=False)
-    return sum(1 for r in rows if ambiguous_variants_for_row(r))
+    return sum(1 for r in rows if not r.never_translate and ambiguous_variants_for_row(r))
 
 
 def module_rows_and_stats(
@@ -367,9 +407,9 @@ def module_rows_and_stats(
         module_path, placeholders_only=False
     )
     placeholders = sum(
-        1 for r in rows if is_untranslated_ru(r.ru, r.source, track=r.track)
+        1 for r in rows if not r.never_translate and is_untranslated_ru(r.ru, r.source, track=r.track)
     )
-    ambiguous = sum(1 for r in rows if ambiguous_variants_for_row(r))
+    ambiguous = sum(1 for r in rows if not r.never_translate and ambiguous_variants_for_row(r))
     return rows, (total, translated, placeholders, ambiguous)
 
 

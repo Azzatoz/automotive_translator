@@ -1,4 +1,4 @@
-"""APK: распаковка, сборка и push (вкладка «Действия») + инструменты,
+"""APK: распаковка, сборка и push (вкладка «Сборка и установка») + инструменты,
 framework-res и ключи подписи (вкладка «Настройки»).
 
 Панель остаётся одним объектом: команды сборки/распаковки читают выбранный
@@ -33,7 +33,7 @@ from gui_pkg.config import REPO_ROOT, SCRIPTS_DIR, SETTINGS_APP, SETTINGS_ORG
 from gui_pkg.core.session_scope import SessionScopeMixin
 from gui_pkg.confirm import confirm_dangerous_action
 from gui_pkg.process import ProcessController
-from gui_pkg.scanner import ModuleInfo
+from gui_pkg.scanner import ModuleInfo, plural
 
 _LIB = REPO_ROOT / "library"
 if str(_LIB) not in sys.path:
@@ -56,7 +56,12 @@ _SETUP = SCRIPTS_DIR / "setup_apk_tools.py"
 # отдельно от framework-res/ (дефолтный), чтобы «свой файл» не перезаписывал его
 _CUSTOM_FRAMEWORK_DIR = REPO_ROOT / "framework-res-custom"
 # push-специфичные стопы (сверх общих adb-ошибок из _FATAL_ADB_MARKERS)
-_FATAL_PUSH_MARKERS = (*_FATAL_ADB_MARKERS, "read-only file system", "недостаточно места")
+_FATAL_PUSH_MARKERS = (
+    *_FATAL_ADB_MARKERS,
+    "read-only file system",
+    "недостаточно места",
+    "adb remount завершился с ошибкой",
+)
 
 
 class ApkPanel(SessionScopeMixin, QWidget):
@@ -66,7 +71,6 @@ class ApkPanel(SessionScopeMixin, QWidget):
         get_checked_modules: Callable[[], list[ModuleInfo]] | None = None,
         run_cli: Callable[[list[str], str], None],
         decompile_apk: Callable[[str], None],
-        on_modules_changed: Callable[[], None] | None = None,  # legacy, no longer used (P3)
         session: "ProjectSession | None" = None,
         runner: ProcessController | None = None,
         parent: QWidget | None = None,
@@ -75,7 +79,6 @@ class ApkPanel(SessionScopeMixin, QWidget):
         self._get_checked_modules = get_checked_modules
         self._run_cli = run_cli
         self._decompile_apk = decompile_apk
-        self._on_modules_changed = None  # P3: panels react via session signals
         self._session = session
         self._runner = runner
         if self._session is not None:
@@ -84,9 +87,10 @@ class ApkPanel(SessionScopeMixin, QWidget):
         if self._runner is not None:
             self._runner.finished.connect(self._on_runner_finished)
         self._settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
+        self._acked_targets: list[Path] = []
 
         # ── НАСТРОЙКИ: инструменты, framework-res, ключи подписи ─────────
-        self.settings_box = QGroupBox("APK: инструменты, framework и подпись")
+        self.settings_box = QGroupBox("Сборка: инструменты, framework-res и подпись")
         root = QVBoxLayout(self.settings_box)
         root.setSpacing(10)
 
@@ -97,7 +101,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
 
         setup_row = QHBoxLayout()
         self._btn_setup = QPushButton("Установить инструменты")
-        self._btn_setup.setToolTip("Скопировать apktool/apksigner/ключи в vendor/apktools")
+        self._btn_setup.setToolTip("Разложить apktool, apksigner и ключи в папку vendor/apktools программы")
         self._btn_setup.clicked.connect(self._run_setup)
         self._btn_refresh_status = QPushButton("Проверить")
         self._btn_refresh_status.clicked.connect(self.refresh_status)
@@ -109,8 +113,8 @@ class ApkPanel(SessionScopeMixin, QWidget):
         framework_row = QHBoxLayout()
         framework_row.addWidget(QLabel("Framework-res:"))
         self._framework_combo = QComboBox()
-        self._framework_combo.addItem("По умолчанию (framework-res/)", "default")
-        self._framework_combo.addItem("Без framework (-p)", "none")
+        self._framework_combo.addItem("Из программы (framework-res/)", "default")
+        self._framework_combo.addItem("Не использовать", "none")
         self._framework_combo.addItem("Свой файл…", "custom")
         self._framework_combo.currentIndexChanged.connect(self._on_framework_mode_changed)
         framework_row.addWidget(self._framework_combo)
@@ -128,7 +132,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
         self._btn_framework_pick.clicked.connect(self._pick_framework_res)
         self._btn_framework_pull = QPushButton("Достать с устройства")
         self._btn_framework_pull.setToolTip(
-            "adb pull /system/framework/framework-res.apk с подключённого устройства"
+            "Скачать /system/framework/framework-res.apk с подключённого устройства"
         )
         self._btn_framework_pull.clicked.connect(self._pull_framework_res)
         framework_custom_row.addWidget(self._framework_path_edit, stretch=1)
@@ -140,16 +144,18 @@ class ApkPanel(SessionScopeMixin, QWidget):
         sign_row = QHBoxLayout()
         sign_row.addWidget(QLabel("Подпись:"))
         self._sign_combo = QComboBox()
-        self._sign_combo.addItem("Deepal (системные APK)", "deepal")
-        self._sign_combo.addItem("Testkey", "testkey")
+        self._sign_combo.addItem("Deepal (системные приложения)", "deepal")
+        self._sign_combo.addItem("Тестовый ключ AOSP", "testkey")
         self._sign_combo.addItem("Свои ключи…", "custom")
         sign_row.addWidget(self._sign_combo)
         sign_row.addStretch()
         root.addLayout(sign_row)
 
-        custom_row = QHBoxLayout()
+        self._custom_keys = QWidget()
+        custom_row = QHBoxLayout(self._custom_keys)
+        custom_row.setContentsMargins(0, 0, 0, 0)
         self._pk8_edit = QLineEdit()
-        self._pk8_edit.setPlaceholderText("Путь к .pk8 (для своих ключей)")
+        self._pk8_edit.setPlaceholderText("Путь к .pk8")
         self._x509_edit = QLineEdit()
         self._x509_edit.setPlaceholderText("Путь к .x509.pem")
         btn_pk8 = QPushButton("…")
@@ -162,7 +168,11 @@ class ApkPanel(SessionScopeMixin, QWidget):
         custom_row.addWidget(btn_pk8)
         custom_row.addWidget(self._x509_edit, stretch=1)
         custom_row.addWidget(btn_x509)
-        root.addLayout(custom_row)
+        root.addWidget(self._custom_keys)
+        self._custom_keys.setVisible(False)
+        self._sign_combo.currentIndexChanged.connect(
+            lambda _i: self._custom_keys.setVisible(self._sign_combo.currentData() == "custom")
+        )
 
         # ── ДЕЙСТВИЯ ─────────────────────────────────────────────────────
         # Три этапа реального цикла работы, каждый — своя группа с одним
@@ -173,7 +183,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(14)
 
-        self._project_hint = QLabel("Загрузите папку проекта — в списке слева появятся *_src и .apk")
+        self._project_hint = QLabel()
         self._project_hint.setObjectName("hintLabel")
         self._project_hint.setWordWrap(True)
         root.addWidget(self._project_hint)
@@ -184,24 +194,31 @@ class ApkPanel(SessionScopeMixin, QWidget):
         dec_lay.setSpacing(8)
         dec_lay.addWidget(
             self._step_hint(
-                "APK → папка <b>*_src</b>, в ней правятся ресурсы. "
-                "Двойной щелчок по APK в списке слева — то же самое."
+                "Из APK получается папка модуля <b>*_src</b>, в ней правится перевод. "
+                "Одно приложение можно распаковать двойным щелчком в списке слева."
             )
         )
         self._btn_decompile_all = QPushButton("Распаковать все APK")
         self._btn_decompile_all.setObjectName("primaryBtn")
-        self._btn_decompile_all.setToolTip("Все APK без *_src в папке проекта (--no-force)")
+        self._btn_decompile_all.setToolTip("Все APK папки проекта, которые ещё не распакованы")
         self._btn_decompile_all.clicked.connect(self._decompile_all)
         dec_lay.addLayout(self._primary_row(self._btn_decompile_all))
 
-        self._btn_decompile_selected = QPushButton("Выбранный")
+        self._btn_decompile_selected = QPushButton("Выбранный слева")
         self._btn_decompile_selected.setToolTip("Распаковать APK, выделенный в списке слева")
         self._btn_decompile_selected.clicked.connect(self._decompile_selected)
         self._btn_decompile_other = QPushButton("Другой APK…")
         self._btn_decompile_other.setToolTip("Выбрать APK-файл вне папки проекта")
         self._btn_decompile_other.clicked.connect(self._decompile_other_apk)
+        self._btn_scan_device_apks = QPushButton("С устройства…")
+        self._btn_scan_device_apks.setToolTip(
+            "Найти все APK на устройстве и отметить, что скачать в backup/device_apk/"
+        )
+        self._btn_scan_device_apks.clicked.connect(self._open_device_apk_dialog)
         dec_lay.addLayout(
-            self._more_row(self._btn_decompile_selected, self._btn_decompile_other)
+            self._more_row(
+                self._btn_decompile_selected, self._btn_decompile_other, self._btn_scan_device_apks
+            )
         )
         root.addWidget(dec_box)
 
@@ -211,23 +228,20 @@ class ApkPanel(SessionScopeMixin, QWidget):
         build_lay.setSpacing(8)
         build_lay.addWidget(
             self._step_hint(
-                "<b>*_src</b> → подписанный APK. Ключи и framework — во вкладке "
-                "<b>Настройки</b>. Отметить модули — чекбоксами в списке слева."
+                "Рядом с папкой модуля появится подписанный APK. Подпись и framework-res "
+                "выбираются на вкладке <b>Настройки</b>."
             )
         )
         self._btn_build_module = QPushButton("Собрать отмеченные")
         self._btn_build_module.setObjectName("primaryBtn")
-        self._btn_build_module.setToolTip(
-            "Отмеченные чекбоксом слева; если никого — текущий модуль"
-        )
         self._btn_build_module.clicked.connect(self._build_target_modules)
         build_lay.addLayout(self._primary_row(self._btn_build_module))
 
         self._btn_build_all = QPushButton("Все модули")
-        self._btn_build_all.setToolTip("Все папки *_src в проекте")
+        self._btn_build_all.setToolTip("Все распакованные модули проекта")
         self._btn_build_all.clicked.connect(self._build_all)
-        self._btn_build_folder = QPushButton("Папку…")
-        self._btn_build_folder.setToolTip("Собрать произвольную папку *_src вне проекта")
+        self._btn_build_folder = QPushButton("Другая папка…")
+        self._btn_build_folder.setToolTip("Собрать папку *_src вне проекта")
         self._btn_build_folder.clicked.connect(self._build_folder)
         build_lay.addLayout(self._more_row(self._btn_build_all, self._btn_build_folder))
         root.addWidget(build_box)
@@ -238,47 +252,41 @@ class ApkPanel(SessionScopeMixin, QWidget):
         push_lay.setSpacing(8)
 
         backup_hint = QLabel(
-            "⚠️ Push <b>перезаписывает</b> APK на устройстве. Сначала скачайте резервную "
-            "копию установленного APK — на случай отката. "
-            "Бэкапы: <code>backup/original_apk/</code> внутри программы, не в папке проекта."
+            "APK на устройстве будет <b>перезаписан</b>. Сначала скачайте копию "
+            "установленного приложения, чтобы было к чему вернуться: она сохранится в "
+            "<code>backup/original_apk/</code> программы."
         )
         backup_hint.setObjectName("hintLabel")
         backup_hint.setWordWrap(True)
         push_lay.addWidget(backup_hint)
 
-        self._btn_pull_backup = QPushButton("Бэкап модуля")
+        self._btn_pull_backup = QPushButton("Скачать копию выбранного")
         self._btn_pull_backup.clicked.connect(self._pull_backup_current_module)
-        self._btn_pull_backup_all = QPushButton("Бэкап всех")
+        self._btn_pull_backup_all = QPushButton("Копии всех")
         self._btn_pull_backup_all.clicked.connect(self._pull_backup_all_modules)
-        self._btn_scan_device_apks = QPushButton("APK на устройстве…")
-        self._btn_scan_device_apks.setToolTip(
-            "Найти все APK на устройстве и выбрать галочками (папкой или поштучно), "
-            "что скачать в backup/device_apk/"
-        )
-        self._btn_scan_device_apks.clicked.connect(self._open_device_apk_dialog)
         push_lay.addLayout(
             self._more_row(
                 self._btn_pull_backup,
                 self._btn_pull_backup_all,
-                self._btn_scan_device_apks,
-                label="Сначала бэкап:",
+                label="Сначала копия:",
             )
         )
 
         pkg_row = QHBoxLayout()
-        pkg_lbl = QLabel("package:")
+        pkg_lbl = QLabel("Пакет:")
         pkg_lbl.setObjectName("hintLabel")
         pkg_row.addWidget(pkg_lbl)
         self._package_edit = QLineEdit()
-        self._package_edit.setPlaceholderText("com.example.app — из AndroidManifest")
-        self._btn_pkg_from_module = QPushButton("Из модуля")
-        self._btn_pkg_from_module.clicked.connect(self._fill_package_from_module)
+        self._package_edit.setPlaceholderText("com.example.app")
+        self._package_edit.setToolTip(
+            "Имя пакета на устройстве для выбранного модуля и для «Другой APK…». "
+            "Берётся из AndroidManifest выбранного модуля"
+        )
         pkg_row.addWidget(self._package_edit, stretch=1)
-        pkg_row.addWidget(self._btn_pkg_from_module)
         push_lay.addLayout(pkg_row)
 
         self._chk_backup_ack = QCheckBox(
-            "Я сделал резервную копию APK и осознаю риски перезаписи на устройстве"
+            "Копия есть, APK на устройстве можно перезаписать"
         )
         push_lay.addWidget(self._chk_backup_ack)
 
@@ -286,26 +294,19 @@ class ApkPanel(SessionScopeMixin, QWidget):
         # держим её здесь, под тем же подтверждением бэкапа.
         self._btn_build_push = QPushButton("Собрать и запушить отмеченные")
         self._btn_build_push.setObjectName("primaryBtn")
-        self._btn_build_push.setToolTip("Сборка + adb push для каждого отмеченного модуля")
         self._btn_build_push.clicked.connect(self._build_and_push_target_modules)
         push_lay.addLayout(self._primary_row(self._btn_build_push))
 
         # Push уже собранного (без пересборки)
-        self._btn_push_target = QPushButton("Push отмеченные")
-        self._btn_push_target.setToolTip(
-            "Без пересборки. Отмеченные чекбоксом слева; если никого — текущий модуль"
-        )
+        self._btn_push_target = QPushButton("Установить")
+        self._btn_push_target.setToolTip("Уже собранный APK рядом с папкой модуля")
         self._btn_push_target.clicked.connect(self._push_target_modules)
-        self._btn_push_module = QPushButton("Push текущего")
-        self._btn_push_module.setToolTip("Без пересборки, только выделенный модуль")
-        self._btn_push_module.clicked.connect(self._push_current_module)
-        self._btn_push_apk = QPushButton("Push APK…")
-        self._btn_push_apk.setToolTip("Отправить произвольный APK-файл")
+        self._btn_push_apk = QPushButton("Другой APK…")
+        self._btn_push_apk.setToolTip("Записать выбранный файл на место пакета, указанного выше")
         self._btn_push_apk.clicked.connect(self._push_apk_file)
         push_lay.addLayout(
             self._more_row(
                 self._btn_push_target,
-                self._btn_push_module,
                 self._btn_push_apk,
                 label="Без пересборки:",
             )
@@ -399,41 +400,66 @@ class ApkPanel(SessionScopeMixin, QWidget):
         if not steps:
             return
         if self._runner is not None:
-            for i, (args, label) in enumerate(steps):
-                if i == 0:
-                    self._runner.run_single(args, label)
-                else:
-                    self._runner.enqueue(args, label)
+            self._runner.run_steps(steps)
             return
         for args, label in steps:
             self._run_cli(args, label)
 
     def _on_session_modules_changed(self) -> None:
         self.refresh_project_hint()
-        # legacy on_modules_changed no longer wired (P3)
+
+    def update_actions(self) -> None:
+        """Подписи и доступность кнопок по тому, что выбрано слева."""
+        targets = self._target_src_modules()
+        # Другой набор модулей — копию на устройстве нужно подтвердить заново.
+        key = [m.path for m in targets]
+        if key != self._acked_targets:
+            self._acked_targets = key
+            self._chk_backup_ack.setChecked(False)
+        n = len(targets)
+        if not n:
+            what = "выбранный модуль"
+        elif n == 1:
+            what = f"«{targets[0].display}»"
+        else:
+            what = f"{n} {plural(n, 'модуль', 'модуля', 'модулей')}"
+        self._btn_build_module.setText(f"Собрать {what}")
+        self._btn_build_push.setText(f"Собрать и установить {what}")
+        idle = self._runner is None or not self._runner.is_running
+        for button in (self._btn_build_module, self._btn_build_push, self._btn_push_target):
+            button.setEnabled(idle and n > 0)
+            button.setToolTip("\n".join(m.display for m in targets) or "Выберите или отметьте модули слева")
+        modules = self._effective_modules().values()
+        current = self._effective_current_module()
+        self._btn_decompile_all.setEnabled(idle and any(m.is_apk_only for m in modules))
+        self._btn_decompile_selected.setEnabled(idle and current is not None and current.is_apk_only)
+        has_src = any(m.is_src for m in modules)
+        self._btn_build_all.setEnabled(idle and has_src)
+        self._btn_pull_backup_all.setEnabled(idle and has_src)
+        self._btn_pull_backup.setEnabled(idle and current is not None and current.is_src)
 
     def refresh_project_hint(self) -> None:
+        self.update_actions()
         modules = self._effective_modules()
         src_n = sum(1 for m in modules.values() if m.is_src)
         apk_n = sum(1 for m in modules.values() if m.is_apk_only)
         paired = sum(1 for m in modules.values() if m.is_src and m.apk_path is not None)
         if not modules:
-            self._project_hint.setText("Загрузите папку проекта — в списке слева появятся *_src и .apk")
+            self._project_hint.setText("Выберите папку проекта: APK и распакованные модули появятся слева.")
             return
         parts = [f"<b>{src_n}</b> распаковано"]
         if apk_n:
             parts.append(f"<b>{apk_n}</b> APK ждут распаковки")
         if paired:
-            parts.append(f"<b>{paired}</b> с исходным .apk в папке")
-        self._project_hint.setText("Папка проекта: " + " · ".join(parts))
+            parts.append(f"<b>{paired}</b> с исходным APK рядом")
+        self._project_hint.setText("Модули: " + " · ".join(parts))
 
     def refresh_status(self) -> None:
         status = toolchain_status()
         if status.get("ok"):
             fw = " ✓" if status.get("framework_ok") else " —"
             text = (
-                f"✅ Инструменты готовы · java ✓ · adb "
-                f"{'✓' if status.get('adb') else '—'} · vendor/apktools · framework-res{fw}"
+                f"✓ Инструменты готовы · adb {'✓' if status.get('adb') else 'не найден'} · framework-res{fw}"
             )
         else:
             issues = status.get("issues") or status.get("error") or "не настроено"
@@ -540,7 +566,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
         modules = self._effective_modules()
         apk_mods = [m for m in modules.values() if m.is_apk_only and m.resolved_apk_path()]
         if not apk_mods:
-            QMessageBox.information(self, "APK", "Нет APK без *_src для распаковки.")
+            QMessageBox.information(self, "APK", "Все APK уже распакованы.")
             return
         root = self._effective_root()
         if QMessageBox.question(
@@ -548,7 +574,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
             "Распаковать все APK",
             f"Распаковать {len(apk_mods)} APK?\n\n"
             f"Папка: {root or '—'}\n"
-            f"Существующие *_src не перезаписываются (--no-force).",
+            "Уже распакованные модули не изменятся.",
         ) != QMessageBox.StandardButton.Yes:
             return
         steps = [
@@ -592,13 +618,13 @@ class ApkPanel(SessionScopeMixin, QWidget):
         modules = self._effective_modules()
         src_mods = [m for m in modules.values() if m.is_src]
         if not src_mods:
-            QMessageBox.information(self, "APK", "Нет распакованных *_src для сборки.")
+            QMessageBox.information(self, "APK", "Нет распакованных модулей.")
             return
         sign = self._sign_combo.currentData()
         if QMessageBox.question(
             self,
             "Собрать все модули",
-            f"Собрать {len(src_mods)} модул(ей)?\nПодпись: {sign}",
+            f"Собрать модулей: {len(src_mods)}?\nПодпись: {sign}",
         ) != QMessageBox.StandardButton.Yes:
             return
         steps: list[tuple[list[str], str]] = []
@@ -614,14 +640,14 @@ class ApkPanel(SessionScopeMixin, QWidget):
             QMessageBox.warning(
                 self,
                 "APK",
-                "Отметьте модули чекбоксом слева или выберите распакованный *_src.",
+                "Выберите или отметьте распакованный модуль слева.",
             )
             return
         sign = self._sign_combo.currentData()
         if QMessageBox.question(
             self,
             "Собрать модули",
-            f"Собрать {len(mods)} модул(ей)?\nПодпись: {sign}\n\n"
+            f"Подпись: {sign}\n\n"
             f"{self._module_list_label(mods)}",
         ) != QMessageBox.StandardButton.Yes:
             return
@@ -654,7 +680,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
             QMessageBox.warning(
                 self,
                 "APK",
-                "package не найден в AndroidManifest.xml модуля.",
+                "Не удалось прочитать имя пакета из AndroidManifest.xml модуля.",
             )
             return
         self._package_edit.setText(pkg)
@@ -666,7 +692,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
             return
         pkg = self._package_edit.text().strip() or read_package_name(mod.path) or ""
         if not pkg:
-            QMessageBox.warning(self, "APK", "Укажите package name.")
+            QMessageBox.warning(self, "APK", "Укажите имя пакета.")
             return
         args = [str(_CLI), "pull", "--module", str(mod.path), "--package", pkg]
         self._run_cli(args, f"apk pull {mod.display}")
@@ -682,7 +708,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
             targets.append((mod, pkg))
         if not targets:
             QMessageBox.information(
-                self, "APK", "Нет распакованных модулей с package для бэкапа."
+                self, "APK", "Нет распакованных модулей с именем пакета."
             )
             return
         steps = [
@@ -697,6 +723,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
         dlg = DeviceApkDialog(self)
         dlg.pull_requested.connect(self._pull_device_apks)
         dlg.exec()
+        dlg.deleteLater()
 
     def _pull_device_apks(self, remotes: list) -> None:
         if not remotes:
@@ -710,14 +737,15 @@ class ApkPanel(SessionScopeMixin, QWidget):
         QMessageBox.warning(
             self,
             "APK",
-            "Отметьте галочку «Я сделал резервную копию APK и осознаю риски» перед push.\n"
-            "Рекомендуем сначала нажать «Скачать резервный APK».",
+            "Сначала скачайте копию установленного APK и отметьте "
+            "«Копия есть, APK на устройстве можно перезаписать».",
         )
         return False
 
     def _on_selection_changed(self, _name: object) -> None:
-        # Новый путь к модулю — подтверждение бэкапа нужно дать заново.
-        self._chk_backup_ack.setChecked(False)
+        mod = self._effective_current_module()
+        self._package_edit.setText((read_package_name(mod.path) or "") if mod and mod.is_src else "")
+        self.update_actions()
 
     def _push_current_module(self) -> None:
         if not self._check_backup_ack():
@@ -728,22 +756,22 @@ class ApkPanel(SessionScopeMixin, QWidget):
             return
         pkg = self._package_edit.text().strip() or read_package_name(mod.path) or ""
         if not pkg:
-            QMessageBox.warning(self, "APK", "Укажите package name.")
+            QMessageBox.warning(self, "APK", "Укажите имя пакета.")
             return
         apk = find_signed_apk_for_module(mod.path, pkg)
         if apk is None:
             QMessageBox.warning(
                 self,
                 "APK",
-                f"Signed APK не найден рядом с модулем.\n"
+                f"Сначала соберите модуль: рядом с ним нет подписанного APK.\n"
                 f"Ожидается: {mod.path.name}-signed.apk",
             )
             return
         if not confirm_dangerous_action(
             self,
-            title="Push на устройство",
+            title="Установка на устройство",
             summary=f"Записать {apk.name} в системный раздел?",
-            details=f"package: {pkg}\nadb root + remount + push",
+            details=f"Пакет: {pkg}",
         ):
             return
         args = [str(_CLI), "push", "--module", str(mod.path), "--package", pkg]
@@ -756,7 +784,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
             QMessageBox.warning(
                 self,
                 "APK",
-                "Отметьте модули чекбоксом слева или выберите распакованный *_src.",
+                "Выберите или отметьте распакованный модуль слева.",
             )
             return
         targets: list[tuple[ModuleInfo, str]] = []
@@ -766,15 +794,15 @@ class ApkPanel(SessionScopeMixin, QWidget):
                 QMessageBox.warning(
                     self,
                     "APK",
-                    f"package не найден в AndroidManifest модуля «{mod.display}».",
+                    f"Не удалось прочитать имя пакета модуля «{mod.display}».",
                 )
                 return
             targets.append((mod, pkg))
         if not confirm_dangerous_action(
             self,
-            title="Push на устройство",
-            summary=f"Записать signed APK для {len(targets)} модул(ей)?",
-            details="adb root + remount + push\n\n" + self._module_list_label(mods),
+            title="Установка на устройство",
+            summary=f"Записать собранные APK в системный раздел? Модулей: {len(targets)}",
+            details=self._module_list_label(mods),
         ):
             return
         steps = [
@@ -790,18 +818,18 @@ class ApkPanel(SessionScopeMixin, QWidget):
             QMessageBox.warning(
                 self,
                 "APK",
-                "Отметьте модули чекбоксом слева или выберите распакованный *_src.",
+                "Выберите или отметьте распакованный модуль слева.",
             )
             return
         sign = self._sign_combo.currentData()
         details = (
-            f"Для каждого: apktool b + подпись ({sign}) → adb push\n\n"
+            f"Подпись: {sign}\n\n"
             f"{self._module_list_label(mods)}"
         )
         if not confirm_dangerous_action(
             self,
-            title="Собрать и запушить",
-            summary=f"Собрать и записать {len(mods)} модул(ей) на устройство?",
+            title="Собрать и установить",
+            summary=f"Собрать и записать в системный раздел? Модулей: {len(mods)}",
             details=details,
         ):
             return
@@ -815,7 +843,7 @@ class ApkPanel(SessionScopeMixin, QWidget):
                 QMessageBox.warning(
                     self,
                     "APK",
-                    f"package не найден в AndroidManifest модуля «{mod.display}».",
+                    f"Не удалось прочитать имя пакета модуля «{mod.display}».",
                 )
                 return
             steps.append((build_args, f"apk build {mod.display}"))
@@ -841,16 +869,16 @@ class ApkPanel(SessionScopeMixin, QWidget):
             return
         pkg = self._package_edit.text().strip()
         if not pkg:
-            QMessageBox.warning(self, "APK", "Укажите package name.")
+            QMessageBox.warning(self, "APK", "Укажите имя пакета.")
             return
-        apk, _ = QFileDialog.getOpenFileName(self, "Signed APK", "", "APK (*.apk)")
+        apk, _ = QFileDialog.getOpenFileName(self, "Собранный APK", "", "APK (*.apk)")
         if not apk:
             return
         if not confirm_dangerous_action(
             self,
-            title="Push на устройство",
+            title="Установка на устройство",
             summary=f"Записать APK для {pkg}?",
-            details="adb root + remount + push",
+            details=f"Пакет: {pkg}\n{apk}",
         ):
             return
         args = [str(_CLI), "push", "--apk", apk, "--package", pkg]
@@ -871,23 +899,12 @@ class ApkPanel(SessionScopeMixin, QWidget):
 
     def _on_runner_finished(self, exit_code: int) -> None:
         label = getattr(self._runner, "current_label", None) or ""
-        if exit_code != 0 and label.startswith("apk push") and self._runner is not None:
+        if exit_code != 0 and label.startswith("apk push"):
             tail = (self._runner.last_lines_text() or "").lower()
             if any(m in tail for m in _FATAL_PUSH_MARKERS):
-                self._runner.kill()  # остальные push в очереди не имеют смысла — стоп
-                QMessageBox.critical(
-                    self,
-                    "Push остановлен",
-                    self._runner.last_lines_text() or "Push завершился с ошибкой.",
-                )
-        if exit_code != 0 and label.startswith("apk build") and self._runner is not None:
-            self._runner.kill()  # остальные сборки в очереди отменяем — первая же упавшая стопорит батч
-            QMessageBox.critical(
-                self,
-                "Сборка остановлена",
-                f"«{label}» завершилась с ошибкой — остальные сборки в очереди отменены.\n\n"
-                + (self._runner.last_lines_text() or "Сборка завершилась с ошибкой."),
-            )
+                self._runner.discard_pending()
+        if exit_code != 0 and label.startswith("apk build"):
+            self._runner.discard_pending()
         self.on_command_finished(exit_code, label)
 
     def on_command_finished(self, exit_code: int, label: str) -> None:

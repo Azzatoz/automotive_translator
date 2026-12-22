@@ -52,6 +52,19 @@ class TestResources(unittest.TestCase):
             self.assertIn(part, text)
         self.assertIn('<item quantity="one"><b>1</b> <i>2</i></item>', text)
 
+    def test_invalid_xml_does_not_replace_the_original(self) -> None:
+        original = b'<resources><string name="a">Existing</string></resources>'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "strings.xml"
+            path.write_bytes(original)
+            root = ET.fromstring('<resources><string name="a"/></resources>')
+            root[0].text = "bad\x01text"
+
+            with self.assertRaises(ValueError):
+                write_resources_xml(path, root)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
 
 if __name__ == "__main__":
     unittest.main()

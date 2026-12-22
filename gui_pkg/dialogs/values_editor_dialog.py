@@ -33,8 +33,9 @@ from gui_pkg.logic.values_files import (
     save_values_rows,
 )
 from gui_pkg.scanner import ModuleInfo
+from gui_pkg.shortcuts import bind, focus_field, paste_into
 from gui_pkg.theme import AppTheme
-from gui_pkg.widgets import enable_table_cell_copy
+from gui_pkg.widgets import TABLE_COPY_TEXT_ROLE, enable_table_cell_copy
 
 _COL_NAME = 0
 _COL_VALUE = 1
@@ -95,7 +96,7 @@ class ValuesEditorDialog(QDialog):
         self._filter.setPlaceholderText("Фильтр по имени ресурса или значению…")
         self._filter.textChanged.connect(self._apply_filter)
         top.addWidget(self._filter, stretch=2)
-        btn_explorer = QPushButton("В проводнике")
+        btn_explorer = QPushButton("Открыть папку")
         btn_explorer.clicked.connect(self._open_in_explorer)
         top.addWidget(btn_explorer)
         root.addLayout(top)
@@ -117,7 +118,10 @@ class ValuesEditorDialog(QDialog):
         self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         hdr = self._table.horizontalHeader()
-        hdr.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.Interactive)
+        hdr.resizeSection(_COL_NAME, 300)
+        # По умолчанию Qt сортирует первую колонку по убыванию: список начинался с конца алфавита.
+        hdr.setSortIndicator(_COL_NAME, Qt.SortOrder.AscendingOrder)
         hdr.setSectionResizeMode(_COL_VALUE, QHeaderView.ResizeMode.Stretch)
         enable_table_cell_copy(self._table)
         self._table.currentCellChanged.connect(self._on_table_row_changed)
@@ -153,8 +157,8 @@ class ValuesEditorDialog(QDialog):
         right_layout.addLayout(btn_row)
 
         hint = QLabel(
-            "● — несохранённая правка. Правки держатся по всем файлам папки, "
-            "Ctrl+S сохраняет их все. Перед записью делается бэкап папки."
+            "● — несохранённая правка. Ctrl+S сохраняет правки во всех файлах папки. "
+            "Перед записью сохраняется копия папки."
         )
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
@@ -169,6 +173,8 @@ class ValuesEditorDialog(QDialog):
         root.addWidget(buttons)
 
         QShortcut(QKeySequence.StandardKey.Save, self, self._save_all)
+        bind(self, {"Ctrl+F": lambda: focus_field(self._filter), "Ctrl+Return": self._save_current, "Ctrl+Enter": self._save_current})
+        paste_into(self._table, self._value_edit)
 
         self._load_files()
 
@@ -198,7 +204,7 @@ class ValuesEditorDialog(QDialog):
             return
         try:
             self._rows = load_values_rows(path)
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             self._rows = []
             QMessageBox.warning(self, self._dir_name, str(exc))
         self._apply_filter()
@@ -238,9 +244,11 @@ class ValuesEditorDialog(QDialog):
             name_item = QTableWidgetItem(mark + row.label)
             name_item.setData(Qt.ItemDataRole.UserRole, row.row_id)
             name_item.setToolTip(row.label)
+            name_item.setData(TABLE_COPY_TEXT_ROLE, row.label)
             value_item = QTableWidgetItem(_preview(self._text_for(row)))
             value_item.setData(Qt.ItemDataRole.UserRole, row.row_id)
             value_item.setToolTip(self._text_for(row))
+            value_item.setData(TABLE_COPY_TEXT_ROLE, self._text_for(row))
             self._table.setItem(i, _COL_NAME, name_item)
             self._table.setItem(i, _COL_VALUE, value_item)
         self._table.setSortingEnabled(True)
@@ -296,7 +304,7 @@ class ValuesEditorDialog(QDialog):
             )
             self._value_edit.setEnabled(True)
             self._value_edit.setPlainText(self._text_for(row))
-            self._btn_save.setEnabled(True)
+            self._btn_save.setEnabled(self._is_dirty(row))
         self._loading_detail = False
 
     def _on_value_changed(self) -> None:
@@ -314,6 +322,7 @@ class ValuesEditorDialog(QDialog):
                 self._dirty.pop(path, None)
         else:
             bucket[row.row_id] = text
+        self._btn_save.setEnabled(self._is_dirty(row))
         self._refresh_row(row)
 
     def _refresh_row(self, row: ValuesRow) -> None:
@@ -326,6 +335,7 @@ class ValuesEditorDialog(QDialog):
                 if value_item is not None:
                     value_item.setText(_preview(self._text_for(row)))
                     value_item.setToolTip(self._text_for(row))
+                    value_item.setData(TABLE_COPY_TEXT_ROLE, self._text_for(row))
                 break
         self._update_counts()
 
@@ -347,10 +357,11 @@ class ValuesEditorDialog(QDialog):
             return
         self._write({path: dict(updates) for path, updates in self._dirty.items()})
 
-    def _write(self, by_file: dict[Path, dict[str, str]]) -> None:
-        backup_values_dir(self._module.path, self._dir_name)
+    def _write(self, by_file: dict[Path, dict[str, str]]) -> bool:
         written = 0
+        error = None
         try:
+            backup_values_dir(self._module.path, self._dir_name)
             for path, updates in by_file.items():
                 written += save_values_rows(path, updates)
                 bucket = self._dirty.get(path)
@@ -360,16 +371,35 @@ class ValuesEditorDialog(QDialog):
                     if not bucket:
                         self._dirty.pop(path, None)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, self._dir_name, f"Не удалось записать:\n{exc}")
-            return
+            error = exc
+        if written:
+            self.files_saved.emit(self._module)
+            keep_id = self._current_id
+            self._on_file_changed()
+            if keep_id:
+                self._select_row_id(keep_id)
+        if error is not None:
+            QMessageBox.warning(self, self._dir_name, f"Записано строк: {written}.\n{error}")
+            return False
         if not written:
             QMessageBox.information(self, self._dir_name, "Изменять нечего.")
-            return
-        self.files_saved.emit(self._module)
-        keep_id = self._current_id
-        self._on_file_changed()
-        if keep_id:
-            self._select_row_id(keep_id)
+        return True
+
+    def done(self, result: int) -> None:
+        if self._dirty:
+            buttons = QMessageBox.StandardButton
+            answer = QMessageBox.question(
+                self, self._dir_name, "Сохранить правки перед закрытием?",
+                buttons.Save | buttons.Discard | buttons.Cancel, buttons.Cancel,
+            )
+            if answer == buttons.Save:
+                if not self._write({path: dict(updates) for path, updates in self._dirty.items()}):
+                    return
+            elif answer == buttons.Discard:
+                self._dirty.clear()
+            else:
+                return
+        super().done(result)
 
     def _select_row_id(self, row_id: str) -> None:
         for i in range(self._table.rowCount()):

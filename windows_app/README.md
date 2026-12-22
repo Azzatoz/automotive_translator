@@ -4,13 +4,6 @@
 
 Подробная инструкция по **сборке** (для разработчика): [docs/WINDOWS_BUILD.md](../docs/WINDOWS_BUILD.md).
 
-## Какой интерфейс запускается
-
-| Файл | Интерфейс |
-|------|-----------|
-| **`run.bat`** | PyQt (`gui.py`) — основной, весь функционал |
-| `run_tauri.bat` | Tauri (`bin\APK Translator.exe`) — второй GUI, отстаёт по функциям |
-
 ## Что нужно заранее
 
 | Компонент | Обязательно | Ссылка |
@@ -19,21 +12,14 @@
 | Python 3.10+ | да | [python.org/downloads](https://www.python.org/downloads/) |
 | JDK 11+ | для APK | [Adoptium](https://adoptium.net/) |
 | adb | для push APK | [platform-tools](https://developer.android.com/tools/releases/platform-tools) |
-| WebView2 | для Tauri | [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) (обычно уже есть) |
 
 При установке Python включите **«Add python.exe to PATH»**.
 
 ## Установка
 
-**Вариант A — portable (рекомендуется):**
-
 1. Распакуйте `apk-translator-portable-*-win.zip` (например в `C:\Tools\apk-translator\`).
 2. Дважды щёлкните **`run.bat`**.
 
-
-**Вариант B — установщик NSIS (если есть `APK Translator Setup.exe`):**
-
-Устанавливает **только** графическое приложение. Для перевода всё равно нужны `core\`, Python и запуск через `run.bat` из portable-папки. Для обычной работы используйте **вариант A**.
 
 ## Первый запуск в программе
 
@@ -46,10 +32,7 @@
 
 ```
 core\                       скрипты, gui_pkg, словари
-bin\APK Translator.exe       Tauri GUI
-run.bat                     основной запуск (PyQt)
-run_tauri.bat               запуск Tauri
-APK Translator Setup.exe    NSIS-установщик GUI (опционально, без core)
+run.bat                     запуск
 README.md                   эта инструкция
 ```
 
@@ -67,8 +50,6 @@ README.md                   эта инструкция
 |---------|-------------|
 | «python не найден» | Переустановите Python с галочкой PATH |
 | «Не найден core\…» | Пересоберите portable (`build_portable_windows.ps1`) |
-| «Не найден bin\APK Translator.exe» | Соберите на Windows (см. docs/WINDOWS_BUILD.md) |
-| Окно Tauri не открывается | Установите WebView2 |
 | toolchain ! | Установите JDK, нажмите setup_apk_tools |
 | Ошибки с путями | Путь без пробелов и кириллицы |
 

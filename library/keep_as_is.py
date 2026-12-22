@@ -22,7 +22,7 @@ SCHEMA_VERSION = 1
 # Список, который человек правит руками. В отличие от keep_as_is.json сильнее
 # словаря: даже если для строки есть перевод, в values-ru пишется оригинал.
 NEVER_TRANSLATE_PATH = DATA_DIR / "do_not_translate.txt"
-_never: tuple[int, frozenset[str]] = (-1, frozenset())
+_never: tuple[tuple[Path, int, int, int] | None, frozenset[str]] = (None, frozenset())
 
 _cache: set[str] | None = None
 
@@ -56,20 +56,54 @@ def is_never_translate(text: str | None) -> bool:
     """Вся строка целиком есть в do_not_translate.txt (регистр не важен)."""
     global _never
     try:
-        mtime = NEVER_TRANSLATE_PATH.stat().st_mtime_ns
-    except OSError:
+        stat = NEVER_TRANSLATE_PATH.stat()
+        key = (NEVER_TRANSLATE_PATH, stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        if key != _never[0]:
+            _never = (key, frozenset(value.casefold() for value in load_never_translate()))
+    except (OSError, UnicodeError):
         return False
-    if mtime != _never[0]:  # GUI живёт долго — правки файла без перезапуска
-        lines = NEVER_TRANSLATE_PATH.read_text(encoding="utf-8-sig").splitlines()
-        _never = (
-            mtime,
-            frozenset(
-                s.strip().casefold()
-                for s in lines
-                if s.strip() and not s.lstrip().startswith("#")
-            ),
-        )
     return (text or "").strip().casefold() in _never[1]
+
+
+def _never_translate_lines() -> list[str]:
+    try:
+        return NEVER_TRANSLATE_PATH.read_text(encoding="utf-8-sig").splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def _is_rule(line: str) -> bool:
+    return bool(line.strip()) and not line.lstrip().startswith("#")
+
+
+def load_never_translate() -> list[str]:
+    """Вернуть записи списка в порядке файла."""
+    return [line.strip() for line in _never_translate_lines() if _is_rule(line)]
+
+
+def set_never_translate(text: str, *, enabled: bool) -> bool:
+    """Добавить или убрать точное совпадение исходника, сохранив комментарии."""
+    global _never
+    value = text.strip()
+    if not _is_rule(value) or len(value.splitlines()) != 1 or "\0" in value:
+        raise ValueError("Введите один непустой исходник в одну строку. Символ # в начале зарезервирован для комментариев.")
+    lines = _never_translate_lines()
+    matches = [
+        i for i, line in enumerate(lines)
+        if _is_rule(line) and line.strip().casefold() == value.casefold()
+    ]
+    if enabled == bool(matches):
+        return False
+    if enabled:
+        lines.append(value)
+    else:
+        for i in reversed(matches):
+            del lines[i]
+    from library_persist import atomic_write_text
+
+    atomic_write_text(NEVER_TRANSLATE_PATH, "\n".join(lines) + "\n" if lines else "")
+    _never = (None, frozenset())
+    return True
 
 
 def remember_keep_as_is(texts, path: Path | None = None) -> int:

@@ -43,7 +43,7 @@ def _cmd_setup(args: argparse.Namespace) -> int:
 
 
 def _cmd_decompile(args: argparse.Namespace) -> int:
-    decompile_apk(args.apk.resolve(), force=not args.no_force)
+    decompile_apk(args.apk.resolve(), force=args.force)
     return 0
 
 
@@ -137,8 +137,15 @@ def main() -> int:
 
     p_dec = sub.add_parser("decompile", help="apktool d → *_src")
     p_dec.add_argument("apk", type=Path)
-    p_dec.add_argument("--no-force", action="store_true", help="Не перезаписывать существующую папку")
-    p_dec.set_defaults(func=_cmd_decompile)
+    overwrite = p_dec.add_mutually_exclusive_group()
+    overwrite.add_argument(
+        "--force", action="store_true", help="Заменить существующую папку после распаковки",
+    )
+    overwrite.add_argument(
+        "--no-force", dest="force", action="store_false",
+        help="Сохранить существующую папку (по умолчанию)",
+    )
+    p_dec.set_defaults(func=_cmd_decompile, force=False)
 
     p_build = sub.add_parser("build", help="apktool b + zipalign + sign")
     p_build.add_argument("src", type=Path, help="Папка *_src")

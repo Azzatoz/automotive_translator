@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))
@@ -147,6 +148,25 @@ class TestModuleEditorModel(unittest.TestCase):
         m.undo()
         self.assertEqual(_ru_text(self.mod, "todo"), before)
 
+    def test_failed_undo_keeps_the_undo_record_for_retry(self) -> None:
+        model = ModuleEditorModel(self.mod, EditorMode.ALL)
+        model.load()
+        row = next(r for r in model.rows if r.name == "todo")
+        before = _ru_text(self.mod, "todo")
+        with patch("gui_pkg.logic.module_editor.backup_module_values_ru"):
+            self.assertTrue(model.save(updates={row.row_id: "Громкость"}).ok)
+        with patch(
+            "gui_pkg.logic.module_editor.backup_module_values_ru", side_effect=OSError("backup failed"),
+        ):
+            with self.assertRaisesRegex(OSError, "backup failed"):
+                model.undo()
+
+        self.assertTrue(model.can_undo())
+        self.assertEqual(_ru_text(self.mod, "todo"), "Громкость")
+        with patch("gui_pkg.logic.module_editor.backup_module_values_ru"):
+            self.assertTrue(model.undo().ok)
+        self.assertEqual(_ru_text(self.mod, "todo"), before)
+
     def test_undo_after_resolve_restores_file_and_row_reappears(self) -> None:
         """Сохранил → строка ушла из списка (resolve) → отменил.
 
@@ -262,20 +282,18 @@ class TestModuleEditorModel(unittest.TestCase):
                 row.ru,
                 f"{row.resource_id}: показываем APK, а не словарь",
             )
-            if row.library_ru:
+            if row.library_ru and not row.ambiguous_variants:
                 self.assertNotEqual(
                     m.suggested_ru(row).strip(),
                     row.library_ru.strip(),
                     "иначе два поля выглядят одинаково",
                 )
 
-    def test_placeholders_prefill_from_dictionary(self) -> None:
-        """У заглушек в APK пусто — там словарь подставлять уместно."""
+    def test_placeholders_show_values_ru_in_the_editable_field(self) -> None:
         m = ModuleEditorModel(self.mod, EditorMode.PLACEHOLDERS)
         m.load()
         for row in m.rows:
-            if row.library_ru:
-                self.assertEqual(m.suggested_ru(row), row.library_ru)
+            self.assertEqual(m.suggested_ru(row), row.ru)
 
     def test_dictionary_not_offered_when_identical(self) -> None:
         """Совпадающее значение не предлагаем — иначе ◆ у каждой строки."""

@@ -11,7 +11,6 @@ __pycache__/
 
 # Node / Rust toolchains & deps
 node_modules/
-.cargo/
 .rustup/
 
 # IDE / OS
@@ -30,6 +29,7 @@ vendor/apktools/keys/
 # Runtime / generated (не код)
 var/
 reports/
+snapshots/
 checkpoints/
 backup/
 dist/
@@ -47,3 +47,6 @@ archive/
 # Локальные резервные копии
 *.bak
 *.bak[0-9_]*
+
+# Распознавание текста на картинках (scripts/find_text_images.py)
+.venv-ocr/

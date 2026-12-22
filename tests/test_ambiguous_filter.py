@@ -9,16 +9,19 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "library"))
 sys.path.insert(0, str(ROOT))
 
 import ambiguous_sources as amb  # noqa: E402
+from gui_pkg.logic import placeholder_editor  # noqa: E402
 from gui_pkg.logic.apk_string_search import search_module_values_ru  # noqa: E402
 from gui_pkg.logic.module_editor import EditorMode, ModuleEditorModel  # noqa: E402
 from gui_pkg.logic.placeholder_editor import (  # noqa: E402
@@ -89,6 +92,21 @@ class TestEditorFilter(_AmbiguousFixture):
 
     def test_ambiguous_count(self) -> None:
         self.assertEqual(self._model().ambiguous_count(), 2)
+
+    def test_drift_shows_dictionary_suggestion_but_never_applies_it_in_bulk(self) -> None:
+        """«Предложение из словаря» у неоднозначных было всегда пустым."""
+        library = self.tmp / "en.json"
+        library.write_text(json.dumps(
+            {"string_map": {"About": "О системе", "Close": "Закрыть", "Save": "Записать"}}), encoding="utf-8")
+        with patch.object(placeholder_editor, "DICT_EN", library):
+            model = ModuleEditorModel(module_path=self.module, mode=EditorMode.DRIFT)
+            rows = {r.name: r for r in model.load()}
+            self.assertEqual({n: r.library_ru for n, r in rows.items()},
+                             {"about": "О системе", "close": "Закрыть", "save": "Записать"})
+            self.assertEqual(model.dictionary_updates(), {rows["save"].row_id: "Записать"})
+            self.assertEqual(model.dictionary_updates([rows["about"]]), {})
+            # В самих расхождениях неоднозначных нет: со словарём они не спорят.
+            self.assertEqual([r.name for r in model.filtered("")], ["save"])
 
 
 class TestSearch(_AmbiguousFixture):
@@ -169,15 +187,10 @@ class TestDriftModeShowsAmbiguous(_AmbiguousFixture):
     """
 
     def test_ambiguous_rows_present_without_any_drift(self) -> None:
-        import gui_pkg.logic.module_editor as me
-
-        original = me.collect_module_dict_mismatches
-        me.collect_module_dict_mismatches = lambda _path: []
-        try:
+        empty = self.tmp / "empty.json"  # в словаре ничего нет — расхождений тоже
+        with patch.object(placeholder_editor, "DICT_EN", empty), patch.object(placeholder_editor, "DICT_ZH", empty):
             model = ModuleEditorModel(module_path=self.module, mode=EditorMode.DRIFT)
             model.load()
-        finally:
-            me.collect_module_dict_mismatches = original
         self.assertEqual({r.name for r in model.rows}, {"about", "close"})
         self.assertEqual(len(model.filtered("", only_ambiguous=True)), 2)
 
@@ -243,3 +256,23 @@ class TestCollectKnownTranslations(_AmbiguousFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_english_source_resolves_chinese_ambiguity(make_module, tmp_path, monkeypatch):
+    """关闭: Close → «Закрыть», Off → «Выкл». «ВЫКЛ» вместо «Закрыть» — расхождение, вместо «Выкл» — нет."""
+    marked = {"关闭": {"variants": ["Выкл", "Закрыть"], "note": ""}, "Close": {"variants": ["Выкл", "Закрыть"], "note": ""}}
+    monkeypatch.setattr("ambiguous_sources._cache", marked)
+    for track, words in (("EN", {"Close": "Закрыть", "Off": "Выкл"}), ("ZH", {"关闭": "Выключить"})):
+        path = tmp_path / f"{track}.json"
+        path.write_text(json.dumps({"string_map": words}), encoding="utf-8")
+        monkeypatch.setattr(placeholder_editor, f"DICT_{track}", path)
+    names = {"close_a": "Close", "close_b": "Close", "off": "Off"}
+    module = make_module(files={
+        "values/strings.xml": "".join(f'<string name="{n}">{t}</string>' for n, t in names.items()),
+        "values-zh-rCN/strings.xml": "".join(f'<string name="{n}">关闭</string>' for n in names),
+        "values-ru/strings.xml": "".join(f'<string name="{n}">ВЫКЛ</string>' for n in names)})
+    model = ModuleEditorModel(module_path=module, mode=EditorMode.DRIFT)
+    model.load()
+    [row] = model.filtered("")
+    assert (row.name, row.library_ru) == ("close_a", "Закрыть") and len(model.twins(row.row_id)) == 2
+    assert model.dictionary_updates() == {}  # массово неоднозначные по-прежнему не меняются

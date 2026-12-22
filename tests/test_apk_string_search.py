@@ -9,7 +9,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from gui_pkg.logic.apk_string_search import search_module_values_ru  # noqa: E402
+from gui_pkg.logic.apk_string_search import (  # noqa: E402
+    apply_hit_ru_updates,
+    hit_composite_key,
+    search_module_values_ru,
+)
 
 _VALUES = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
@@ -72,6 +76,31 @@ class TestSearchByResourceName(unittest.TestCase):
 
     def test_unrelated_resource_name_does_not_match(self) -> None:
         self.assertEqual(self._search("nonexistent_key"), [])
+
+    def test_bulk_replace_preserves_markup_and_external_edits(self) -> None:
+        path = self.mod / "res" / "values-ru" / "strings.xml"
+        original = (
+            '<resources><string name="styled">Старый <b>текст</b></string>'
+            '<string name="changed">Старый текст</string>'
+            '<string name="plain">Старый текст</string></resources>'
+        )
+        path.write_text(original, encoding="utf-8")
+        hits = self._search("Старый текст")
+        self.assertEqual(len(hits), 3)
+        path.write_text(
+            original.replace('name="changed">Старый текст', 'name="changed">Правка вручную'),
+            encoding="utf-8",
+        )
+
+        updates = {hit_composite_key(hit): "Новый текст" for hit in hits}
+        applied = apply_hit_ru_updates(hits, updates)
+
+        plain = next(hit for hit in hits if hit.resource_id == "string/plain")
+        self.assertEqual(applied, {hit_composite_key(plain)})
+        written = path.read_text(encoding="utf-8")
+        self.assertIn('name="styled">Старый <b>текст</b></string>', written)
+        self.assertIn('name="changed">Правка вручную</string>', written)
+        self.assertIn('name="plain">Новый текст</string>', written)
 
 
 if __name__ == "__main__":

@@ -226,6 +226,16 @@ QPushButton#primaryBtn {{
 QPushButton#primaryBtn:hover {{
     background: {t.bg_info_hover};
 }}
+QPushButton#primaryBtn:disabled {{
+    background: {t.bg_muted};
+    border-color: {t.border};
+    color: {t.text_muted};
+}}
+QPushButton:checked {{
+    background: {t.bg_info};
+    border-color: {t.border_info};
+    color: {t.text_info};
+}}
 
 QGroupBox {{
     font-weight: 500;
@@ -249,7 +259,7 @@ QListWidget {{
     outline: none;
 }}
 QListWidget::item {{
-    padding: 0;
+    padding: 5px 8px;
     border: none;
     border-bottom: 1px solid {t.border};
     background: {t.bg_surface};
@@ -260,6 +270,24 @@ QListWidget::item:selected {{
 QListWidget::item:hover:!selected {{
     background: {t.bg_muted};
 }}
+
+QListWidget#moduleList::item {{ padding: 0; }}
+
+QPushButton#linkBtn {{
+    border: none;
+    background: transparent;
+    color: {t.text_info};
+    padding: 2px 0;
+}}
+
+QScrollBar:vertical {{ background: transparent; width: 12px; margin: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 12px; margin: 0; }}
+QScrollBar::handle {{ background: {t.border_strong}; border-radius: 4px; margin: 2px; }}
+QScrollBar::handle:vertical {{ min-height: 32px; }}
+QScrollBar::handle:horizontal {{ min-width: 32px; }}
+QScrollBar::handle:hover {{ background: {t.text_muted}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
 QTabWidget::pane {{
     border: none;
@@ -316,6 +344,22 @@ QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {{
     border-color: {t.border_info};
     background: {t.bg_surface};
 }}
+
+QComboBox::drop-down {{
+    border: none;
+    width: 24px;
+}}
+QComboBox::down-arrow, QPushButton::menu-indicator {{
+    image: url("{(_ASSETS_DIR / "combo_arrow.svg").as_posix()}");
+    width: 12px;
+    height: 12px;
+}}
+QPushButton::menu-indicator {{
+    subcontrol-origin: padding;
+    subcontrol-position: right center;
+    right: 8px;
+}}
+QPushButton#menuBtn {{ padding-right: 26px; }}
 
 QComboBox QAbstractItemView {{
     background: {t.bg_surface};
@@ -437,6 +481,12 @@ QPlainTextEdit#logView {{
                 border: 1px solid {t.border};
                 border-radius: {t.radius_sm}px;
             }}
+            QFrame#statCard[openable="true"] {{ border-color: {t.border_strong}; }}
+            QFrame#statCard[openable="true"]:hover, QFrame#statCard:focus {{
+                border-color: {t.border_info};
+                background: {t.bg_info};
+            }}
+            QFrame#statCard QLabel {{ background: transparent; }}
         """
 
     def stat_title_style(self) -> str:
@@ -483,9 +533,6 @@ QPlainTextEdit#logView {{
 
     def title_label_style(self) -> str:
         return f"font-size: 13px; font-weight: 500; color: {self.text_primary};"
-
-    def path_label_style(self) -> str:
-        return f"font-size: 12px; color: {self.text_secondary};"
 
     def progress_label_style(self) -> str:
         return f"font-size: 13px; color: {self.text_secondary}; min-width: 80px;"
@@ -541,11 +588,11 @@ QPlainTextEdit#logView {{
             return (
                 f"background: {self.bg_surface}; color: {fg}; "
                 f"border: 1px solid {fg}; font-size: 11px; "
-                "padding: 2px 7px; border-radius: 99px;"
+                "padding: 2px 7px; border-radius: 9px;"
             )
         return (
             f"background: {bg}; color: {fg}; font-size: 11px; "
-            "padding: 2px 7px; border-radius: 99px;"
+            "padding: 2px 7px; border-radius: 9px;"
         )
 
 

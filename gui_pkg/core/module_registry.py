@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal, pyqtSlot
 
 from gui_pkg.scanner import (
     ModuleInfo,
@@ -36,7 +36,9 @@ class ModuleRegistry(QObject):
         self._root: Path | None = None
         self._scan_worker: ModuleScanWorker | None = None
         self._stats_refresh_worker: ModuleScanWorker | None = None
+        self._workers: set[ModuleScanWorker] = set()
         self._pending_stats_modules: set[str] = set()
+        self._refresh_overrides: set[str] = set()
 
         app = QCoreApplication.instance()
         if app is not None:
@@ -67,8 +69,8 @@ class ModuleRegistry(QObject):
     # --- загрузка проекта ---
     def load_project(self, root: Path) -> list[ModuleInfo]:
         """Полностью перезагружает список модулей из папки проекта."""
-        self._stop_workers()
         entries = discover_project_entries(root)
+        self._retire_workers()
         self._modules.clear()
         self._root = root
 
@@ -80,7 +82,7 @@ class ModuleRegistry(QObject):
         return list(self._modules.values())
 
     def clear(self) -> None:
-        self._stop_workers()
+        self._retire_workers()
         self._modules.clear()
         self._root = None
         self.modules_changed.emit()
@@ -95,7 +97,9 @@ class ModuleRegistry(QObject):
 
     def refresh_stats(self, names: list[str]) -> None:
         """Запустить (или отложить) обновление статистики для указанных модулей."""
-        if self._stats_refresh_worker and self._stats_refresh_worker.isRunning():
+        if self._scan_worker is not None:
+            self._refresh_overrides.update(names)
+        if self._stats_refresh_worker is not None:
             self._pending_stats_modules.update(names)
             return
         self._start_stats_refresh_worker(names)
@@ -105,59 +109,78 @@ class ModuleRegistry(QObject):
         src_paths = [m.path for m in self.src_modules()]
         if not src_paths:
             return
-        self._stop_scan_worker()
         self._scan_worker = ModuleScanWorker(src_paths, self)
         self._scan_worker.module_scanned.connect(self._on_module_scanned)
         self._scan_worker.finished_scan.connect(self._on_scan_finished)
-        self._scan_worker.start()
+        self._start_worker(self._scan_worker)
 
     def _start_stats_refresh_worker(self, names: list[str]) -> None:
         infos = [self._modules[n] for n in names if n in self._modules and self._modules[n].is_src]
         if not infos:
             return
         paths = [i.path for i in infos]
-        self._stop_stats_worker()
         self._stats_refresh_worker = ModuleScanWorker(paths, self)
-        self._stats_refresh_worker.module_scanned.connect(self._on_stats_refreshed)
+        self._stats_refresh_worker.module_scanned.connect(self._on_module_scanned)
         self._stats_refresh_worker.finished_scan.connect(self._on_stats_refresh_finished)
-        self._stats_refresh_worker.start()
+        self._start_worker(self._stats_refresh_worker)
 
+    def _start_worker(self, worker: ModuleScanWorker) -> None:
+        self._workers.add(worker)
+        worker.finished.connect(self._release_worker)
+        worker.start()
+
+    @pyqtSlot()
+    def _release_worker(self) -> None:
+        worker = self.sender()
+        if worker in self._workers:
+            self._workers.remove(worker)
+            worker.deleteLater()
+
+    @pyqtSlot(str, dict)
     def _on_module_scanned(self, name: str, stats: dict[str, Any]) -> None:
-        self.update_stats(name, stats)
+        # Сигнал мог попасть в очередь GUI ещё до остановки старого скана.
+        worker = self.sender()
+        if worker is None:
+            return
+        if worker is self._stats_refresh_worker or (
+            worker is self._scan_worker and name not in self._refresh_overrides
+        ):
+            self.update_stats(name, stats)
 
+    @pyqtSlot()
     def _on_scan_finished(self) -> None:
-        self.scan_finished.emit()
+        if self._scan_worker is not None and self.sender() is self._scan_worker:
+            self._scan_worker = None
+            self._refresh_overrides.clear()
+            self.scan_finished.emit()
 
-    def _on_stats_refreshed(self, name: str, stats: dict[str, Any]) -> None:
-        self.update_stats(name, stats)
-
+    @pyqtSlot()
     def _on_stats_refresh_finished(self) -> None:
+        if self._stats_refresh_worker is None or self.sender() is not self._stats_refresh_worker:
+            return
+        self._stats_refresh_worker = None
         # Если во время обновления накопились новые запросы — запустим ещё один проход
         pending = list(self._pending_stats_modules)
         self._pending_stats_modules.clear()
         if pending:
             self._start_stats_refresh_worker(pending)
 
-    def _stop_scan_worker(self) -> None:
-        if self._scan_worker and self._scan_worker.isRunning():
-            self._scan_worker.requestInterruption()
-            self._scan_worker.wait(2000)
+    def _retire_workers(self) -> None:
+        active = (self._scan_worker, self._stats_refresh_worker)
         self._scan_worker = None
-
-    def _stop_stats_worker(self) -> None:
-        if self._stats_refresh_worker and self._stats_refresh_worker.isRunning():
-            self._stats_refresh_worker.requestInterruption()
-            self._stats_refresh_worker.wait(2000)
         self._stats_refresh_worker = None
-
-    def _stop_workers(self) -> None:
-        self._stop_scan_worker()
-        self._stop_stats_worker()
         self._pending_stats_modules.clear()
+        self._refresh_overrides.clear()
+        for worker in active:
+            if worker is not None:
+                worker.requestInterruption()
 
     def stop_all_scans(self) -> None:
         """Публичный метод остановки сканов (для MainWindow и тестов)."""
-        self._stop_workers()
+        self._retire_workers()
+        # Устаревший скан мог ещё завершать чтение на момент смены проекта.
+        for worker in self._workers:
+            worker.wait()
 
     # --- удобные хелперы для переходного периода ---
     def set_module_stats_direct(self, name: str, stats: dict[str, Any]) -> None:
