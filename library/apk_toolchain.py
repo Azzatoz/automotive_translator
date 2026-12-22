@@ -610,9 +610,17 @@ _FATAL_ADB_MARKERS = (
 # Без пароля на stdin устройство не зависает — оно СРАЗУ уходит в цикл
 # "verify failed!" на пустом вводе и печатает его бесконечно, пока adb не
 # оборвут снаружи (за 8 секунд — 64 МБ вывода). Поэтому пароль подаётся
-# всегда и без исключений; переопределяется переменной окружения на случай
-# другой прошивки/пароля.
-DEVICE_SHELL_VERIFY_PASSWORD = os.environ.get("DEVICE_SHELL_VERIFY_PASSWORD", "")
+# всегда. В репозитории его нет: переменная окружения или локальный файл.
+DEVICE_PASSWORD_FILE = REPO_ROOT / "var" / "adb_password.txt"
+
+
+def _device_password() -> str:
+    value = os.environ.get("DEVICE_SHELL_VERIFY_PASSWORD")
+    if value is None and DEVICE_PASSWORD_FILE.is_file():
+        value = DEVICE_PASSWORD_FILE.read_text(encoding="utf-8")
+    return (value or "").strip()
+
+
 _SHELL_LIKE_SUBCOMMANDS = ("shell", "remount")
 # shell/remount без пароля мгновенно уходят в цикл "verify failed!" — им хватает
 # минуты. push/pull больших APK по медленному adb-over-WiFi легитимно идут дольше,
@@ -634,7 +642,7 @@ def _adb_run(
         raise ApkToolchainError("adb не найден в PATH. Установите Android platform-tools.")
     cmd = [adb, *args]
     needs_password = bool(args) and args[0] in _SHELL_LIKE_SUBCOMMANDS
-    stdin_text = f"{DEVICE_SHELL_VERIFY_PASSWORD}\n" if needs_password else None
+    stdin_text = f"{_device_password()}\n" if needs_password else None
     timeout = _ADB_TIMEOUT_SEC if needs_password else _ADB_TRANSFER_TIMEOUT_SEC
     print(f"[{label}] $ {' '.join(cmd)}" + (" (+ пароль на stdin)" if needs_password else ""), flush=True)
     try:
@@ -648,7 +656,7 @@ def _adb_run(
         raise ApkToolchainError(
             f"adb: команда не ответила за {timeout} с ({' '.join(cmd)}). "
             + (
-                "Возможно, устройство ждёт пароль верификации шелла на stdin."
+                "Возможно, устройство ждёт пароль: запишите его в var/adb_password.txt."
                 if needs_password
                 else "Проверьте подключение устройства и повторите операцию."
             )
@@ -666,7 +674,7 @@ def _adb_run(
     if needs_password and "verify failed" in combined:
         raise ApkToolchainError(
             f"adb: устройство отклонило пароль верификации шелла ({' '.join(cmd)}). "
-            "Проверьте DEVICE_SHELL_VERIFY_PASSWORD."
+            "Проверьте пароль ГУ в var/adb_password.txt."
         )
     return proc
 

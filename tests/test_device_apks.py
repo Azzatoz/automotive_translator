@@ -196,5 +196,16 @@ def test_push_stops_at_failed_remount_and_never_removes_device_files(
     assert all("rm " not in " ".join(args) for args in calls)
 
 
+def test_device_password_from_env_or_local_file(tmp_path, monkeypatch):
+    path = tmp_path / "adb_password.txt"
+    monkeypatch.setattr(apk_toolchain, "DEVICE_PASSWORD_FILE", path)
+    monkeypatch.delenv("DEVICE_SHELL_VERIFY_PASSWORD", raising=False)
+    assert apk_toolchain._device_password() == ""
+    path.write_text("from-file\n", encoding="utf-8")
+    assert apk_toolchain._device_password() == "from-file"
+    monkeypatch.setenv("DEVICE_SHELL_VERIFY_PASSWORD", "from-env")
+    assert apk_toolchain._device_password() == "from-env"
+
+
 if __name__ == "__main__":
     unittest.main()

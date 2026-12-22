@@ -236,7 +236,7 @@ python3 scripts/apk_toolchain_cli.py build /path/App_src --sign deepal
 python3 scripts/apk_toolchain_cli.py push --module /path/App_src --package com.example.app
 ```
 
-Нужны `java` в PATH и `adb` для push. Подробнее о файлах в `vendor/apktools/` — [roadmap.md](roadmap.md).
+Нужны `java` в PATH и `adb` для push. Если ГУ спрашивает пароль при `adb shell`, запишите его в `var/adb_password.txt` (в git не попадает) или в переменную `DEVICE_SHELL_VERIFY_PASSWORD`. Подробнее о файлах в `vendor/apktools/` — [roadmap.md](roadmap.md).
 
 ## Режимы fill
 
