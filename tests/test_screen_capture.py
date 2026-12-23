@@ -346,6 +346,69 @@ def test_tour_stop_before_input(seat, device, event):
     assert not device.taps
 
 
+def test_tour_ignores_changes_away_from_the_tap(seat, device):
+    dump, reads = device.dump, []
+
+    def ticking():
+        reads.append(1)
+        return dump().replace("</hierarchy>", f'<node package="{device.package}" text="t{len(reads) // 3}" '
+                              'bounds="[20,300][400,360]"/></hierarchy>')
+
+    device.dump = ticking
+    while not seat.done:
+        message = seat.step()[1]
+    assert "завершён" in message and len(device.taps) == 2
+
+
+def test_tour_returns_once_from_another_app(seat, device):
+    import dataclasses
+    seat.step()
+    seat.action = dataclasses.replace(seat.action, opens=True)
+    tap, backs = device.tap, []
+
+    def leave(x, y):
+        tap(x, y)
+        device.package = "car.radio"
+
+    device.tap, device.back = leave, lambda: backs.append(1)
+    assert "Пауза" in seat.step()[1]
+    assert "Возвращаюсь" in seat.step()[1]
+    assert "Пауза" in seat.step()[1] and backs == [1]
+
+
+def test_tour_stops_when_something_covers_the_button(seat, device):
+    seat.step()
+    dump = device.dump
+    device.dump = lambda: dump().replace("</hierarchy>",
+        '<node package="overlay" clickable="true" bounds="[1200,1100][1400,1300]"/></hierarchy>')
+    with pytest.raises(ValueError, match="под местом нажатия"):
+        seat.step()
+    assert not device.taps
+
+
+def test_tour_lists_whole_menu_and_offers_what_is_left(device, tmp_path):
+    def row(i, name, selected="false", kind="tab"):
+        return (f'<node package="car.app" resource-id="car.app:id/{kind}" class="android.widget.FrameLayout" text="{name}" '
+                f'clickable="true" enabled="true" selected="{selected}" bounds="[0,{i * 100}][200,{i * 100 + 80}]"/>')
+
+    pages = [row(0, "Строка", kind="row") + row(1, "Б", "true") + row(2, "В"), row(1, "В") + row(2, "Г"), row(1, "А") + row(2, "Б")]
+    for i, page in enumerate(pages, 1):
+        (tmp_path / f"{i:03}.xml").write_text(f"<hierarchy>{page}</hierarchy>", encoding="utf-8")
+    screens = [{"id": i} for i in (1, 2, 3, 4)]  # у четвёртого нет дерева
+    capture.write_json(tmp_path / "index.json", {"package": "car.app", "screens": screens})
+    panel = bar.CaptureBar(None, tmp_path, "car.app")
+    targets, likely = panel._found_tabs(screens)
+    assert [t["caption"] for t in targets] == ["А", "Б", "В", "Г", "Строка"] and len(likely) == 4
+    picker = bar.TabPicker(targets, (), likely=likely)
+    assert not picker.allowed()
+    picker._check(likely)
+    assert len(picker.allowed()) == 4
+    panel._allow = picker.allowed()
+    panel._tour = type("Tour", (), {"todo": list(panel._allow[2:])})()
+    panel._save_left()
+    assert capture.read_index(tmp_path)["tour_left"] == ["car.app:id/tab=В", "car.app:id/tab=Г"]
+
+
 def test_detect_active_package_and_open_without_project(device, tmp_path, make_module, monkeypatch):
     monkeypatch.setattr(capture, "REPO_ROOT", tmp_path)
     device.run = lambda *args: "versionName=1.2"

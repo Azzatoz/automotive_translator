@@ -153,6 +153,7 @@ def test_tasks_group_repeats_and_follow_edits(seat):
     assert count(DRAFT) == 1
     d._save_xml.click()
     assert count(DRAFT) == 0 and count(DEVICE) == 1  # на снимке ещё старый текст
+    assert any("Устарел" in d._screens.item(i).text() for i in range(d._screens.count()))
     d._undo.click()
     assert count(DEVICE) == 0
     d.close()
@@ -262,6 +263,9 @@ class Tapped:
         if self.page == "Свет":
             self.names = ("Назад к списку",)
 
+    def back(self):
+        self.taps.append("назад")  # страница не закрывается
+
 
 def test_menu_row_with_nested_same_caption_is_a_target():
     page = parse_nodes(tabs("Климат", "Климат", "Сиденья", nested="true"))
@@ -288,8 +292,8 @@ def test_tour_taps_only_ticked_tabs_and_stops_when_lost(tmp_path, monkeypatch, s
     assert "завершён" in run(picker.allowed())
     assert adb.taps == [1]
     keys = [transition(t) for t in targets]
-    assert "не видна" in run((keys[2], keys[0]))  # «Свет» увёл со страницы с вкладками
-    assert adb.taps == [1, 2]
+    assert "не закрывается" in run((keys[2], keys[0]))  # «Свет» увёл со страницы с вкладками
+    assert adb.taps == [1, 2, "назад"]
     assert (tmp_path / "tour" / FONT_NAME).read_bytes() == b"\0\1\0\0font"
     with pytest.raises(ValueError):
         ScreenTour(screen_capture.PassiveCapture("test", "car.app", tmp_path / "x", ""))

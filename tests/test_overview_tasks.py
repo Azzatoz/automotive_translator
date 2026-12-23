@@ -199,3 +199,55 @@ def test_equal_drift_rows_are_decided_once(make_module, tmp_path, monkeypatch):
     model.load()
     assert [r.name for r in model.filtered("")] == ["a", "c"]
     assert xml.read_text(encoding="utf-8").count("Весь экран") == 2
+
+
+def test_stale_rro_is_shown_and_rebuilt(window, monkeypatch):
+    from gui_pkg.scanner import badge_parts, stale_tip
+
+    window._session.registry.stop_all_scans()
+    window._session.registry.update_stats("One_src", {"status": "ready", "rro_stale": True, "stale_screens": 3})
+    window._session.registry.update_stats("Two_src", {"status": "ready"})
+    panel = window._overview_panel
+    panel.refresh_project_summary()
+    assert not panel._rro_row.isHidden() and "<b>1</b>" in panel._rro_label.text()
+    stats = window._session.get_module("One_src").stats
+    assert badge_parts(stats)[1] == "RRO устарел · снимки устарели" and "экранов: 3" in stale_tip(stats)
+    panel.rro_button.click()
+    [args] = window.runs[-1]
+    assert args[0].endswith("rro.py") and [a.rsplit("/", 1)[-1] for a in args[1:]] == ["One_src"]
+    window._session.registry.update_stats("One_src", {"status": "ready"})
+    panel.refresh_project_summary()
+    assert panel._rro_row.isHidden()
+
+
+def test_rro_install_builds_stale_first_and_asks(window, monkeypatch):
+    import gui_pkg.main_window as mw
+
+    window._session.registry.stop_all_scans()
+    window._session.registry.update_stats("One_src", {"status": "ready", "rro_built": True})
+    panel = window._overview_panel
+    panel.refresh_project_summary()
+    assert not panel._rro_row.isHidden() and panel.rro_button.isHidden() and not panel.rro_install_button.isHidden()
+    monkeypatch.setattr(mw.rro, "is_built", lambda path: path.name == "One_src")
+    monkeypatch.setattr(mw.rro, "is_stale", lambda path: True)
+    asked, answer = [], [mw.QMessageBox.StandardButton.No]
+    monkeypatch.setattr(mw.QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or answer[0])
+    monkeypatch.setattr(mw.QMessageBox, "warning", lambda *a, **k: asked.append(a[2]))
+    steps = []
+    monkeypatch.setattr(window._runner, "run_steps", lambda s, **k: steps.append((s, k)))
+    monkeypatch.setattr(mw, "devices", lambda: [])
+    panel.rro_install_button.click()
+    assert "не подключено" in asked[-1]
+    monkeypatch.setattr(mw, "devices", lambda: ["CAR1", "CAR2"])
+    monkeypatch.setattr(mw.QInputDialog, "getItem", lambda *a, **k: ("CAR2", True))
+    panel.rro_install_button.click()
+    assert "CAR2" in asked[-1] and not steps
+    answer[0] = mw.QMessageBox.StandardButton.Yes
+    panel.rro_install_button.click()
+    [([build, install], options)] = steps
+    assert options == {"stop_on_error": True} and "--install" not in build[0]
+    assert install[0][1:4] == ["--install", "--serial", "CAR2"] and install[0][4].endswith("One_src")
+    steps.clear()
+    panel.rro_pack_button.click()  # сервер получает только свежие RRO: сначала пересборка, потом пакет
+    [([build, pack], _options)] = steps
+    assert "--pack" not in build[0] and pack[0][1] == "--pack" and pack[0][2].endswith("One_src")

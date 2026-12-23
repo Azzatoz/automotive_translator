@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from gui_pkg.scanner import ModuleInfo, badge_parts
+from gui_pkg.scanner import ModuleInfo, badge_parts, stale_tip
 from gui_pkg.shortcuts import bind
 from gui_pkg.theme import AppTheme
 from gui_pkg.widgets import ModuleListRow
@@ -82,6 +82,8 @@ class ModuleSidebar(QWidget):
         self._status_filter_combo.addItem("Есть неоднозначные", "ambiguous")
         self._status_filter_combo.addItem("Есть конфликты", "conflicts")
         self._status_filter_combo.addItem("Нужна пересборка", "needs_rebuild")
+        self._status_filter_combo.addItem("RRO устарел", "rro_stale")
+        self._status_filter_combo.addItem("Снимки устарели", "stale_screens")
         self._status_filter_combo.addItem("Не распакованы", "apk_only")
         self._status_filter_combo.currentIndexChanged.connect(self._on_filter_changed)
         filter_row.addWidget(self._status_filter_combo, stretch=1)
@@ -297,7 +299,7 @@ class ModuleSidebar(QWidget):
         stats = info.stats
         badge, details = badge_parts(stats) if stats else ("…", "")
         status = stats.get("status", "unprocessed") if stats else "unprocessed"
-        row.setToolTip(str((stats or {}).get("error") or ""))
+        row.setToolTip(str((stats or {}).get("error") or stale_tip(stats or {})))
         selected = self._list.currentItem() is item
         row.update_row(info.display, badge, status, selected=selected, details=details)
 

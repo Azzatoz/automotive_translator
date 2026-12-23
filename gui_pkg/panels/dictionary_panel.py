@@ -49,6 +49,7 @@ class DictionaryPanel(QWidget):
     search_requested = pyqtSignal()
     sort_requested = pyqtSignal()
     audit_requested = pyqtSignal()
+    export_requested = pyqtSignal()
     fix_dates_requested = pyqtSignal()
     never_translate_changed = pyqtSignal()
 
@@ -144,6 +145,8 @@ class DictionaryPanel(QWidget):
             ("Исправить форматы дат", "Например, «ММ месяц» → d.M.y", self.fix_dates_requested.emit),
             ("Отсортировать", "По алфавиту, строки без перевода — в конец", self.sort_requested.emit),
             (None, "", None),
+            ("Выгрузить переводы всех APK в JSON…", "По файлу на каждое приложение, все в одну папку",
+             self.export_requested.emit),
             ("Файл английского словаря", "Открыть JSON во внешнем редакторе", lambda: self._open_dictionary("en")),
             ("Файл китайского словаря", "Открыть JSON во внешнем редакторе", lambda: self._open_dictionary("zh-CN")),
         ):

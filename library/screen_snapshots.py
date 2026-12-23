@@ -80,6 +80,36 @@ def _centered_space(node, parents, bounds) -> tuple[int, int] | None:
     return None
 
 
+def _parent_space(node, parents, bounds) -> tuple[int, int] | None:
+    """Ширина родителя, если подпись стоит точно по его центру и соседей в её строке нет."""
+    left, top, right, bottom = bounds
+    parent = parents.get(node)
+    m = BOUNDS.fullmatch(parent.get("bounds", "")) if parent is not None else None
+    if not m or abs((left - int(m[1])) - (int(m[3]) - right)) > 2:
+        return None
+    for n in parent.iter("node"):
+        o = BOUNDS.fullmatch(n.get("bounds", ""))
+        if n is not node and n.get("text") and o and int(o[2]) < bottom and int(o[4]) > top:
+            return None
+    return int(m[1]), int(m[3])
+
+
+def _space_below(node, parents, bounds) -> int:
+    """Сколько места под подписью до низа контейнера или следующего элемента."""
+    left, _, right, bottom = bounds
+    while (parent := parents.get(node)) is not None:
+        m = BOUNDS.fullmatch(parent.get("bounds", ""))
+        if m and int(m[4]) > bottom:
+            limit = int(m[4])
+            for n in parent.iter("node"):
+                o = BOUNDS.fullmatch(n.get("bounds", ""))
+                if o and int(o[2]) >= bottom and int(o[1]) < right and int(o[3]) > left:
+                    limit = min(limit, int(o[2]))
+            return limit - bottom
+        node = parent
+    return 0
+
+
 def parse_nodes(xml_text: str, *, geometry: bool = False) -> list[dict]:
     """Только видимые прямоугольники. Порядок соответствует дампу UI Automator."""
     out = []
@@ -115,6 +145,8 @@ def parse_nodes(xml_text: str, *, geometry: bool = False) -> list[dict]:
         if geometry and n.get("text"):
             out[-1]["right_limits"], out[-1]["scroll_edge"] = _text_space(n, parents, out[-1]["bounds"])
             out[-1]["slot"] = _centered_space(n, parents, out[-1]["bounds"])
+            out[-1]["card"] = _parent_space(n, parents, out[-1]["bounds"])
+            out[-1]["below"] = 0 if out[-1]["scroll_edge"] else _space_below(n, parents, out[-1]["bounds"])
             parent = parents.get(n)
             while parent is not None and not parent.get("resource-id"):
                 parent = parents.get(parent)

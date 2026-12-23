@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -452,6 +453,14 @@ def read_package_name(src_dir: Path) -> str | None:
     return match.group(1).strip() if match else None
 
 
+def module_version(module: Path) -> str:
+    path = module / "apktool.yml"
+    if not path.is_file():
+        return ""
+    match = re.search(r"^[ \t]*versionName:[ \t]*(.+)$", path.read_text(encoding="utf-8"), re.M)
+    return match[1].strip(" \"'") if match and match[1].strip() != "null" else ""
+
+
 def decompile_apk(apk_path: Path, *, force: bool = False) -> Path:
     apk_path = apk_path.resolve()
     if not apk_path.is_file():
@@ -505,6 +514,7 @@ def build_signed_apk(
     keep_src: bool = True,
     framework_dir: Path | None = None,
     use_framework: bool = True,
+    before_sign: Callable[[Path], None] | None = None,
 ) -> Path:
     src_dir = src_dir.resolve()
     if not src_dir.is_dir():
@@ -539,6 +549,8 @@ def build_signed_apk(
         if fw_dir is not None:
             build_cmd.extend(["-p", str(fw_dir)])
         _run(build_cmd, label="apktool b")
+        if before_sign is not None:
+            before_sign(build_apk)
 
         print(f"📏 zipalign → {aligned_apk}", flush=True)
         _run(
@@ -611,6 +623,9 @@ _FATAL_ADB_MARKERS = (
 # "verify failed!" на пустом вводе и печатает его бесконечно, пока adb не
 # оборвут снаружи (за 8 секунд — 64 МБ вывода). Поэтому пароль подаётся
 # всегда. В репозитории его нет: переменная окружения или локальный файл.
+#
+# Часть ГУ (Nevo Q06) этот пароль не принимает, зато выполняет `adb exec-out`
+# без него. Способ выбирается по ответу самого устройства, см. _exec_out_works.
 DEVICE_PASSWORD_FILE = REPO_ROOT / "var" / "adb_password.txt"
 
 
@@ -622,6 +637,36 @@ def _device_password() -> str:
 
 
 _SHELL_LIKE_SUBCOMMANDS = ("shell", "remount")
+# exec-out не возвращает код завершения: дописываем его в конец вывода сами.
+_EXIT_CODE = re.compile(r"\n?__exit=(\d+)\s*\Z")
+_EXEC_OUT_PROBE_SEC = 5
+_exec_out_by_serial: dict[str, bool] = {}
+
+
+def _exec_out_works(adb: str) -> bool:
+    """Выполняет ли подключённое ГУ exec-out без пароля. Ответ помним по серийному номеру."""
+    def run(*args):
+        return subprocess.run([adb, *args], capture_output=True, stdin=subprocess.DEVNULL,
+                              timeout=_EXEC_OUT_PROBE_SEC)
+    try:
+        info = run("get-serialno")
+        serial = info.stdout.decode(errors="replace").strip()
+        if info.returncode or not serial:
+            return False
+        if serial not in _exec_out_by_serial:
+            try:
+                probe = run("exec-out", "echo __exit=0")
+            except subprocess.TimeoutExpired:
+                _exec_out_by_serial[serial] = False  # бесконечный запрос пароля
+            else:
+                if probe.returncode:
+                    return False  # обрыв связи — не ответ, в следующий раз спросим снова
+                _exec_out_by_serial[serial] = probe.stdout.strip() == b"__exit=0"
+        return _exec_out_by_serial[serial]
+    except subprocess.TimeoutExpired:
+        return False
+
+
 # shell/remount без пароля мгновенно уходят в цикл "verify failed!" — им хватает
 # минуты. push/pull больших APK по медленному adb-over-WiFi легитимно идут дольше,
 # поэтому для них страховочный таймаут на порядок больше, но не отсутствует.
@@ -640,15 +685,18 @@ def _adb_run(
     adb = (tc.adb if tc is not None else None) or _which("adb")
     if not adb:
         raise ApkToolchainError("adb не найден в PATH. Установите Android platform-tools.")
+    on_device = bool(args) and args[0] in _SHELL_LIKE_SUBCOMMANDS
+    exec_out = on_device and _exec_out_works(adb)
+    needs_password = on_device and not exec_out
+    if exec_out:
+        remote = " ".join(args[1:] if args[0] == "shell" else args)
+        args = ["exec-out", f"{remote}; echo __exit=$?"]
     cmd = [adb, *args]
-    needs_password = bool(args) and args[0] in _SHELL_LIKE_SUBCOMMANDS
-    stdin_text = f"{_device_password()}\n" if needs_password else None
-    timeout = _ADB_TIMEOUT_SEC if needs_password else _ADB_TRANSFER_TIMEOUT_SEC
+    stdin = {"input": f"{_device_password()}\n"} if needs_password else {"stdin": subprocess.DEVNULL}
+    timeout = _ADB_TIMEOUT_SEC if on_device else _ADB_TRANSFER_TIMEOUT_SEC
     print(f"[{label}] $ {' '.join(cmd)}" + (" (+ пароль на stdin)" if needs_password else ""), flush=True)
     try:
-        proc = subprocess.run(
-            cmd, text=True, capture_output=True, input=stdin_text, timeout=timeout
-        )
+        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=timeout, **stdin)
     except subprocess.TimeoutExpired as exc:
         # Наблюдалось: без stdin устройство уходит в цикл "verify failed!" —
         # таймаут здесь единственная страховка, если пароль вдруг не подошёл
@@ -661,6 +709,11 @@ def _adb_run(
                 else "Проверьте подключение устройства и повторите операцию."
             )
         ) from exc
+    if exec_out:
+        code = _EXIT_CODE.search(proc.stdout)
+        # Без отметки команда оборвалась: успехом это считать нельзя.
+        proc.returncode = int(code[1]) if code else proc.returncode or 1
+        proc.stdout = _EXIT_CODE.sub("", proc.stdout)
     if proc.stdout:
         print(proc.stdout.rstrip(), flush=True)
     if proc.stderr:
@@ -759,7 +812,7 @@ def push_signed_apk(
     if kill_app:
         proc = _adb_run(tc, ["shell", "pidof", pkg], label="pidof")
         pids = (proc.stdout or "").strip().replace("\r", "")
-        if pids:
+        if proc.returncode == 0 and pids:
             _adb_run(tc, ["shell", "kill", "-9", *pids.split()], label="kill")
 
     print(f"✅ {pkg}", flush=True)
@@ -777,7 +830,7 @@ DEVICE_APK_ROOTS = (
 
 
 def list_device_apks(roots: tuple[str, ...] = DEVICE_APK_ROOTS) -> list[str]:
-    """Все *.apk на устройстве (adb shell find) — пути, отсортированные по папкам."""
+    """Все *.apk на устройстве (find на ГУ) — пути, отсортированные по папкам."""
     if not roots:
         return []
     find_cmd = f"find {' '.join(roots)} -type f -name '*.apk' 2>/dev/null"

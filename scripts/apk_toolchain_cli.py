@@ -184,7 +184,7 @@ def main() -> int:
     )
     p_pull.set_defaults(func=_cmd_pull)
 
-    p_scan = sub.add_parser("scan-apks", help="Список всех APK на устройстве (adb shell find)")
+    p_scan = sub.add_parser("scan-apks", help="Список всех APK на устройстве (find на ГУ)")
     p_scan.add_argument(
         "--root",
         action="append",

@@ -207,5 +207,56 @@ def test_device_password_from_env_or_local_file(tmp_path, monkeypatch):
     assert apk_toolchain._device_password() == "from-env"
 
 
+def _fake_adb(monkeypatch, answer):
+    """answer(args) → stdout или исключение; get-serialno отвечает всегда."""
+    calls = []
+
+    def run(cmd, **kw):
+        if cmd[1] == "get-serialno":
+            return subprocess.CompletedProcess(cmd, 0, b"SERIAL\n", b"")
+        calls.append((cmd[1:], kw.get("input")))
+        out = answer(cmd[1:])
+        return subprocess.CompletedProcess(cmd, 0, out if kw.get("text") else out.encode(), "")
+
+    monkeypatch.setattr(apk_toolchain, "_which", lambda _name: "adb")
+    monkeypatch.setattr(apk_toolchain, "_exec_out_by_serial", {})
+    monkeypatch.setattr(apk_toolchain, "_device_password", lambda: "test-pass")
+    monkeypatch.setattr(apk_toolchain.subprocess, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize("stdout, code, text", [
+    ("package:/a.apk\n__exit=0\n", 0, "package:/a.apk"),
+    ("__exit=1\n", 1, ""),
+    ("обрыв связи", 1, "обрыв связи"),
+])
+def test_exec_out_device_gets_no_password_and_keeps_exit_code(monkeypatch, stdout, code, text):
+    probe = ["exec-out", "echo __exit=0"]
+    calls = _fake_adb(monkeypatch, lambda args: "__exit=0\n" if args == probe else stdout)
+    for args in (["shell", "pm", "path", "car.app"], ["remount"]):
+        proc = apk_toolchain._adb_run(None, args)
+        assert (proc.returncode, proc.stdout) == (code, text)
+    assert calls == [(probe, None),
+                     (["exec-out", "pm path car.app; echo __exit=$?"], None),
+                     (["exec-out", "remount; echo __exit=$?"], None)]
+
+
+@pytest.mark.parametrize("hangs", [True, False])
+def test_other_devices_use_shell_with_password(monkeypatch, hangs):
+    def answer(args):
+        if args[0] == "exec-out":
+            if hangs:
+                raise subprocess.TimeoutExpired("adb", 5)
+            return "please input verify password:"
+        return "ok"
+
+    calls = _fake_adb(monkeypatch, answer)
+    for args in (["shell", "pidof", "car.app"], ["remount"]):
+        assert apk_toolchain._adb_run(None, args).stdout == "ok"
+    assert calls == [(["exec-out", "echo __exit=0"], None),
+                     (["shell", "pidof", "car.app"], "test-pass\n"),
+                     (["remount"], "test-pass\n")]
+
+
 if __name__ == "__main__":
     unittest.main()

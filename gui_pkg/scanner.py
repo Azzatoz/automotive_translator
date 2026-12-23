@@ -14,7 +14,9 @@ from gui_pkg.logic.module_align import count_module_dict_mismatches
 from gui_pkg.logic.placeholder_editor import module_rows_and_stats
 
 sys.path.insert(0, str(REPO_ROOT / "library"))
+import rro  # noqa: E402
 from apk_toolchain import find_signed_apk_for_module, read_package_name  # noqa: E402
+from screen_snapshots import snapshot_sets  # noqa: E402
 
 
 def display_module_name(folder_name: str) -> str:
@@ -240,6 +242,22 @@ def module_needs_rebuild(module_path: Path) -> bool:
     return _latest_source_mtime(module_path) > apk_mtime
 
 
+def stale_screens(module_path: Path) -> int:
+    """На скольких экранах последнего набора снимков стоит не тот текст, что в модуле."""
+    from gui_pkg.logic.screen_preview import ScreenProject
+
+    package = read_package_name(module_path)
+    sets = snapshot_sets(REPO_ROOT / "snapshots", package) if package else []
+    if not sets:
+        return 0
+    try:
+        project = ScreenProject(module_path, sets[0][0])
+    except (OSError, ValueError):  # битый набор покажет ошибку, когда его откроют
+        return 0
+    stale = project.not_on_device()
+    return sum(any(label.token in stale for label in screen.labels) for screen in project.screens)
+
+
 def scan_module(
     module_path: Path,
     conflicts_cache: dict[str, list[dict[str, Any]]] | None = None,
@@ -306,6 +324,9 @@ def _scan_module(
         "dict_mismatches": dict_mismatches,
         "ambiguous": ambiguous,
         "status": status,
+        "rro_stale": rro.is_stale(module_path),
+        "rro_built": rro.is_built(module_path),
+        "stale_screens": stale_screens(module_path),
     }
 
 
@@ -335,7 +356,11 @@ def badge_parts(stats: dict[str, Any]) -> tuple[str, str]:
     }.get(status, "не обработан")
     if status == "apk_only":
         return title, ""
-    details = []
+    details = []  # первым то, о чём легко забыть: хвост длинной строки обрезается
+    if stats.get("rro_stale"):
+        details.append("RRO устарел")
+    if stats.get("stale_screens"):
+        details.append("снимки устарели")
     if empty and status != "placeholders":
         details.append(f"{empty} без перевода")
     if drift:
@@ -348,6 +373,16 @@ def badge_parts(stats: dict[str, Any]) -> tuple[str, str]:
     return title, " · ".join(details)
 
 
+def stale_tip(stats: dict[str, Any]) -> str:
+    """Что сделать, если собранное или снятое отстало от перевода."""
+    lines = []
+    if stats.get("rro_stale"):
+        lines.append("Перевод изменён после сборки RRO. Правая кнопка → «Собрать RRO», затем установите его на ГУ")
+    if count := int(stats.get("stale_screens", 0)):
+        lines.append(f"На снимках старый текст, экранов: {count}. Установите новый перевод и снимите их заново")
+    return "\n".join(lines)
+
+
 def badge_text(stats: dict[str, Any]) -> str:
     return " · ".join(part for part in badge_parts(stats) if part)
 
@@ -357,7 +392,7 @@ def aggregate_project_stats(modules: dict[str, ModuleInfo]) -> dict[str, int]:
     total = translated = placeholders = conflicts = dict_mismatches = ambiguous = 0
     module_count = len(modules)
     src_modules = apk_only = with_placeholders = with_conflicts = ready = ready_drift = 0
-    with_ambiguous = 0
+    with_ambiguous = rro_stale = rro_built = 0
     for info in modules.values():
         if info.kind == "apk":
             apk_only += 1
@@ -369,6 +404,8 @@ def aggregate_project_stats(modules: dict[str, ModuleInfo]) -> dict[str, int]:
         placeholders += int(stats.get("placeholders", 0))
         conflicts += int(stats.get("conflicts", 0))
         dict_mismatches += int(stats.get("dict_mismatches", 0))
+        rro_stale += bool(stats.get("rro_stale"))
+        rro_built += bool(stats.get("rro_built"))
         n_amb = int(stats.get("ambiguous", 0))
         ambiguous += n_amb
         if n_amb:
@@ -394,6 +431,8 @@ def aggregate_project_stats(modules: dict[str, ModuleInfo]) -> dict[str, int]:
         "dict_mismatches": dict_mismatches,
         "ambiguous": ambiguous,
         "with_ambiguous": with_ambiguous,
+        "rro_stale": rro_stale,
+        "rro_built": rro_built,
         "with_placeholders": with_placeholders,
         "with_conflicts": with_conflicts,
         "ready_modules": ready,

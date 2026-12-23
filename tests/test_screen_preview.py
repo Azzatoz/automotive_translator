@@ -10,10 +10,10 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from gui_pkg import backup
-from gui_pkg.dialogs.screen_canvas import measure
+from gui_pkg.dialogs.screen_canvas import fitting_length, measure
 from gui_pkg.dialogs.screen_preview_dialog import ALL, LONG, ScreenPreviewDialog
 from gui_pkg.logic import placeholder_editor
-from gui_pkg.logic.screen_preview import ScreenProject, source_modules
+from gui_pkg.logic.screen_preview import ScreenProject, edit_text, raw_text, source_modules
 from gui_pkg.scanner import ModuleInfo
 from gui_pkg.theme import AppTheme
 from library_persist import load_track_map
@@ -305,6 +305,19 @@ def test_list_edge_does_not_change_the_verdict(example):
         assert (a.overflow, a.clipped, a.height) == (b.overflow, b.clipped, b.height)
 
 
+@pytest.mark.parametrize("text", [
+    "А\nБ\nВ\nГ",  # по ширине влезло бы втрое больше, мешают переносы
+    "Режим с необыкновенно длинными словами подряд, которые не переносятся",
+])
+def test_length_hint_fits_and_is_shorter(example, text):
+    project = ScreenProject(*example)
+    label = project.screens[0].labels[2]
+    assert measure(project, label, "Sans", text).overflow
+    limit = fitting_length(project, label, "Sans", text)
+    assert 0 < limit < len(text)
+    assert not measure(project, label, "Sans", text[:limit].rstrip()).overflow
+
+
 def test_wrap_content_uses_measured_height_unless_lines_explicit(example):
     module, folder = example
     (module / "res/layout/preferences.xml").write_text(
@@ -484,3 +497,70 @@ def test_centered_button_room_and_manual_area(example, monkeypatch):
     assert dialog.isVisible() and not canvas.marking
     dialog.project.model.drafts.clear()
     dialog.close()
+
+
+def test_line_break_from_enter_grows_card(example):
+    """Enter в поле пишет \\n в XML, подпись в карточке вытягивается вниз, пока есть место."""
+    module, folder = example
+    app = "http://schemas.android.com/apk/res-auto"
+    wrap = 'android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="16px"'
+    (module / "res/layout/card.xml").write_text(
+        f'<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="{app}" '
+        f'android:layout_width="100px"><TextView android:id="@id/card" {wrap} '
+        'app:layout_constraintLeft_toLeftOf="parent" app:layout_constraintRight_toRightOf="parent"/></FrameLayout>')
+    (folder / "001.xml").write_text(
+        '<hierarchy><node bounds="[10,10][110,90]"><node package="car.ac" resource-id="car.ac:id/card" '
+        'text="Сзади" bounds="[40,20][80,42]"/></node></hierarchy>')
+    dialog = ScreenPreviewDialog(ModuleInfo(module, module.name, "Климат"), folder, AppTheme.light(), [])
+    label = dialog.project.screens[0].labels[0]
+    dialog._select(label)
+    assert (label.left, label.width, label.below) == (10, 100, 48)
+
+    dialog._ru.setPlainText("Режим\nхода")
+    preview = dialog._previews[label.token]
+    assert not preview.overflow and preview.box > label.height
+    dialog._ru.setPlainText("а\nб\nв\nг\nд")  # пять строк в карточку уже не войдут
+    assert dialog._previews[label.token].overflow
+
+    dialog._ru.setPlainText("Режим\nхода")
+    dialog.project.save(label.row_id, dictionary=False)
+    assert r">Режим\nхода<" in (module / "res/values-ru/strings.xml").read_text(encoding="utf-8")
+    dialog._show_details()
+    assert dialog._ru.toPlainText() == "Режим\nхода"
+
+    dialog._ru.setPlainText(r"Режим\сХода")
+    with pytest.raises(ValueError, match="Enter"):
+        dialog.project.save(label.row_id, dictionary=False)
+    dialog.project.model.drafts.clear()
+    dialog.close()
+
+
+def test_edit_text_round_trip():
+    assert edit_text("Один\n    два") == "Один два"  # перенос в разметке XML — это пробел
+    assert edit_text(r"C:\\new\nда") == "C:\\\\new\nда"
+    assert raw_text(edit_text(r"Не\'т\nда")) == r"Не\'т\nда"
+
+
+def test_size_comes_from_wrapped_caption_and_survives_erasing(example):
+    project = ScreenProject(*example)
+    label = project.screens[0].labels[3]  # размера в макете нет
+    label.text = "CLTC: китайский цикл испытаний лёгких автомобилей. " * 3
+    label.bounds = (0, 0, 750, 250)
+    sizes = {measure(project, label, "Sans", text).font.pixelSize() for text in (label.text, "CLTC: китайский", "C")}
+    assert len(sizes) == 1 and sizes.pop() > 20
+    assert not measure(project, label, "Sans", label.text).overflow
+
+
+def test_text_wraps_in_fixed_height_button(example):
+    module, folder = example
+    (module / "res/layout/button.xml").write_text(
+        '<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android">'
+        '<TextView android:id="@id/button" android:textSize="28px" android:layout_height="104px"/></FrameLayout>')
+    (folder / "001.xml").write_text(
+        '<hierarchy><node package="car.ac" resource-id="car.ac:id/button" text="Сзади слева" '
+        'bounds="[0,0][135,104]"/></hierarchy>')
+    project = ScreenProject(module, folder)
+    label = project.screens[0].labels[0]
+    assert not measure(project, label, "Sans", "Сзади слева").overflow
+    long = measure(project, label, "Sans", "Заблокировать")
+    assert long.overflow and long.split

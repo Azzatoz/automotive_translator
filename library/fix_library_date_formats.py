@@ -35,6 +35,8 @@ def _exact_pairs() -> dict[str, str]:
         "EEEE, MMMM d": "EEEE, MMMM d",
         "M/d/y": "d.M.y",
         "yyyy-MM-dd HH:mm": "yyyy-MM-dd HH:mm",
+        "MM-dd HH:mm": "dd.MM HH:mm",
+        "yyyy年MM月dd日HH时mm分ss秒": "dd.MM.yyyy HH:mm:ss",
         "E": "E",
     }
 

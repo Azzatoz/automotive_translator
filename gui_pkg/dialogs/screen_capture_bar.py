@@ -7,12 +7,12 @@ from threading import Event
 
 from PyQt6.QtCore import QObject, QThreadPool, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
     QPushButton, QVBoxLayout, QWidget,
 )
 
 from gui_pkg.logic.screen_capture import PackageRecorder, PassiveCapture, active_target, devices, module_version
-from gui_pkg.logic.screen_tour import PROFILES, ScreenTour
+from gui_pkg.logic.screen_tour import LINK, PROFILES, ScreenTour, find_links, is_close, is_selected
 from apk_toolchain import read_package_name
 from screen_snapshots import index_lock, parse_nodes, read_index, write_json
 from scripts.screen_crawler import safe_targets, transition
@@ -33,11 +33,13 @@ class _Task(QObject):
 class TabPicker(QDialog):
     """Явное разрешение на каждое нажатие. По дампу нельзя доказать, что кнопка безопасна."""
 
-    def __init__(self, targets: list[dict], chosen, parent=None):
+    def __init__(self, targets: list[dict], chosen, parent=None, *, likely=(), scroll=True, kinds=("info", "more", "new"),
+                 resumed=False):
         super().__init__(parent)
         self.setWindowTitle("Обход вкладок")
         box = QVBoxLayout(self)
-        text = QLabel("Переводчик по очереди нажмёт отмеченные вкладки на ГУ и снимет каждую.\n"
+        text = QLabel(("Прошлый обход прервался, отмечены оставшиеся вкладки.\n" if resumed else "") +
+                      "Переводчик по очереди нажмёт отмеченные вкладки на ГУ и снимет каждую.\n"
                       "Отмечайте только переходы между страницами, а не кнопки управления автомобилем. "
                       "Запускайте на стоянке и оставайтесь рядом.")
         text.setWordWrap(True)
@@ -51,14 +53,41 @@ class TabPicker(QDialog):
             item.setCheckState(Qt.CheckState.Checked if transition(target) in chosen else Qt.CheckState.Unchecked)
             self.items.addItem(item)
         box.addWidget(self.items)
+        self.scroll = QCheckBox("Прокручивать меню и списки")
+        self.scroll.setToolTip("Свайп идёт в стороне от переключателей и ползунков. "
+                               "Снимите отметку, если на вкладках есть барабаны выбора или карта.")
+        self.scroll.setChecked(scroll)
+        box.addWidget(self.scroll)
+        self.links = {"info": QCheckBox("Открывать подсказки «i»"),
+                      "more": QCheckBox("Открывать «Показать ещё», «Настройки», «Подробнее» и «>»"),
+                      "new": QCheckBox("Открывать новые разделы внутри вкладок")}
+        self.links["more"].setToolTip("Стрелки с другими подписями, например «Начать >» или «Сбросить >», "
+                                      "могут запускать действие. Они есть в списке отдельно, отметьте нужные сами.")
+        self.links["new"].setToolTip("Меню внутри вкладки проходится под каждой отмеченной вкладкой, и разделы там "
+                                     "могут быть другими. Пункты из списка без отметки нажаты не будут.")
+        for kind, check in self.links.items():
+            check.setChecked(kind in kinds)
+            box.addWidget(check)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.start = buttons.addButton("Начать обход", QDialogButtonBox.ButtonRole.AcceptRole)
+        if likely:
+            menu = buttons.addButton("Отметить всё меню", QDialogButtonBox.ButtonRole.ActionRole)
+            menu.setToolTip("Отметить пункты, похожие на вкладки. Проверьте список перед запуском.")
+            menu.clicked.connect(lambda: self._check(likely))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         self.items.itemChanged.connect(self._update)
         box.addWidget(buttons)
         self.resize(460, 480)
         self._update()
+
+    def kinds(self) -> tuple[str, ...]:
+        return tuple(kind for kind, check in self.links.items() if check.isChecked())
+
+    def _check(self, keys):
+        for i in range(self.items.count()):
+            if self.items.item(i).data(Qt.ItemDataRole.UserRole) in keys:
+                self.items.item(i).setCheckState(Qt.CheckState.Checked)
 
     def _update(self):
         self.start.setEnabled(bool(self.allowed()))
@@ -91,6 +120,9 @@ class CaptureBar(QWidget):
         self.auto.setCheckable(True)
         self._profile = PROFILES.get((package, self.version))
         self._allow = ()
+        self._scroll = True
+        self._kinds = ()
+        self._known = ()
         self.auto.setToolTip("Только на стоянке. " + (
             self._profile or "Вы сами отметите, какие вкладки можно нажимать."))
         self.snap.setToolTip("Сохранить страницу, которая сейчас открыта на ГУ")
@@ -127,26 +159,71 @@ class CaptureBar(QWidget):
                 return
         self._toggle(enabled)
 
+    def _save_left(self):
+        """Непройденные вкладки: с них предложим продолжить, даже после перезапуска."""
+        if not self._allow or not (self.folder / "index.json").is_file():
+            return
+        with index_lock:
+            index = read_index(self.folder, self.package)
+            if index.get("tour_left") != self._tour.todo:
+                index["tour_left"] = list(self._tour.todo)
+                write_json(self.folder / "index.json", index)
+
+    def _found_tabs(self, screens) -> tuple[list[dict], set[str]]:
+        """Все цели со снимков в порядке меню. Похожие на вкладки идут первыми."""
+        order, targets, menu_ids, links = [], {}, set(), {}
+        for entry in screens:
+            path = self.folder / f"{entry['id']:03}.xml"
+            if not path.is_file():
+                continue  # добавленная картинка
+            nodes = parse_nodes(path.read_text(encoding="utf-8"))
+            found = find_links(nodes, self.package)
+            links.update((transition(link), link) for link in found if link["kind"] == "other")
+            place, skip = 0, {link["raw"] for link in found}
+            page = [t for t in safe_targets(nodes, self.package) if t["id"] not in skip and not is_close(t)]
+            # У вкладок в одном ряду id бывают разные: tab_event, tab_state. Их выдаёт общий размер и ряд.
+            rows = {(t["class"], t["bounds"][1], t["bounds"][3]) for t in page if is_selected(t, nodes)}
+            for target in page:
+                key = transition(target)
+                if key in targets:
+                    place = order.index(key) + 1
+                else:
+                    order.insert(place, key)
+                    place += 1
+                targets[key] = target
+                if is_selected(target, nodes) or (target["class"], target["bounds"][1], target["bounds"][3]) in rows:
+                    menu_ids.add(target["id"])
+        likely = {key for key in order if targets[key]["id"] in menu_ids}
+        tabs = [targets[key] for key in sorted(order, key=lambda key: key not in likely)]
+        return tabs + list(links.values()), likely
+
     def _pick_tabs(self) -> tuple[str, ...]:
-        """Вкладки берём с последнего снимка, где они видны. Выбор помним в индексе набора."""
+        """Вкладки берём со всех снимков набора. Выбор помним в его индексе."""
         index = {"screens": []}
         if (self.folder / "index.json").is_file():
             index = read_index(self.folder, self.package)
-        for entry in reversed(index["screens"]):
-            xml = (self.folder / f"{entry['id']:03}.xml").read_text(encoding="utf-8")
-            targets = safe_targets(parse_nodes(xml), self.package)
-            if targets:
-                break
-        else:
+        targets, likely = self._found_tabs(index["screens"])
+        if not targets:
             raise ValueError("Сначала снимите экран, на котором видны вкладки. "
                              "Если вкладок нет, листайте страницы сами и включите «Следить за экраном».")
-        picker = TabPicker(targets, index.get("tour", ()), self)
+        before, left = index.get("tour", []), index.get("tour_left", [])
+        links = [key for key in before if key.startswith(LINK)]
+        resumed = bool(left) and [*left, *links] != before
+        picker = TabPicker(targets, [*left, *links] if left else before, self, likely=likely,
+                           scroll=index.get("tour_scroll", True),
+                           kinds=index.get("tour_kinds", ("info", "more", "new")), resumed=resumed)
         if picker.exec() != QDialog.DialogCode.Accepted:
             return ()
         allow = picker.allowed()
+        self._known = tuple(map(transition, targets))
+        self._scroll, self._kinds = picker.scroll.isChecked(), picker.kinds()
         with index_lock:
             index = read_index(self.folder, self.package)
-            index["tour"] = list(allow)
+            # Продолжение не сужает прежний выбор до остатка.
+            both = [*before, *(k for k in allow if k not in before)] if resumed else allow
+            index["tour"] = sorted(both, key=lambda key: key.startswith(LINK))
+            index["tour_kinds"] = list(self._kinds)
+            index["tour_scroll"] = self._scroll
             write_json(self.folder / "index.json", index)
         return allow
 
@@ -211,7 +288,7 @@ class CaptureBar(QWidget):
             if self.scope.currentIndex():
                 session.recorder = PackageRecorder(session, self.others, include_unknown=self.scope.currentIndex() == 2)
             if self.auto.isChecked():
-                self._tour = ScreenTour(session, self._allow)
+                self._tour = ScreenTour(session, self._allow, self._scroll, self._kinds, self._known)
         except (OSError, ValueError) as exc:
             self.stop(str(exc))
             return
@@ -236,6 +313,12 @@ class CaptureBar(QWidget):
         number, message = result
         recorder = self._session.recorder
         self.status.setToolTip(str(recorder.last_folder if recorder else self.folder))
+        if self._tour:
+            try:
+                self._save_left()
+            except (OSError, ValueError) as exc:
+                self.stop(str(exc))
+                return
         if self._tour and not self._tour.done:
             self.status.setText("Автообход · " + message)
             self._timer.start(500)

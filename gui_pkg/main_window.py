@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 import json
+import subprocess
 from typing import Any
 
 from PyQt6.QtCore import QSettings, Qt, QTimer, QUrl
@@ -48,7 +49,7 @@ from gui_pkg.dialogs import (
     SearchDialog,
 )
 from gui_pkg.dialogs.fill_module_dialog import build_fill_steps
-from gui_pkg.logic.screen_capture import capture_folder
+from gui_pkg.logic.screen_capture import capture_folder, devices
 from gui_pkg.dialogs.image_text_dialog import ImageTextDialog
 from gui_pkg.dialogs.screen_capture_bar import ActiveCaptureDialog
 from gui_pkg.dialogs.screen_preview_dialog import ScreenPreviewDialog
@@ -93,8 +94,10 @@ from gui_pkg.scanner import (
     plural,
     scan_module,
 )
+import rro  # noqa: E402
 from apk_toolchain import read_package_name  # noqa: E402
 from screen_snapshots import read_index, snapshot_sets  # noqa: E402
+from translation_export import export_module, export_name, export_names  # noqa: E402
 from gui_pkg.responsive import (
     BREAKPOINT_NARROW,
     SIDEBAR_MODE_FULL,
@@ -182,6 +185,8 @@ class MainWindow(QMainWindow):
         # Progress from [prog] JSON lines (for fill/collect etc.)
         # Итог перевода за весь запуск: он может состоять из нескольких проходов.
         self._fill_stats: dict[str, int] = {}
+        self._rro_modules: list[str] = []
+        self._rro_done_title = ""  # итог команды показать окном с этим заголовком
         self._tab_before_log = TAB_OVERVIEW
         self._prog_total_modules: int = 0
         self._prog_current_module: int = 0
@@ -369,6 +374,7 @@ class MainWindow(QMainWindow):
         self._dictionary_panel.search_requested.connect(self._open_dictionary_search)
         self._dictionary_panel.sort_requested.connect(self._quick_sort)
         self._dictionary_panel.audit_requested.connect(self._quick_audit)
+        self._dictionary_panel.export_requested.connect(self._export_all_translations)
         self._dictionary_panel.fix_dates_requested.connect(self._quick_fix_dates)
         self._dictionary_panel.never_translate_changed.connect(self._on_never_translate_changed)
         self._action_buttons.extend([self._dictionary_panel.service_button, self._dictionary_panel.merge_button])
@@ -419,7 +425,11 @@ class MainWindow(QMainWindow):
         )
         self._overview_panel.open_requested.connect(self._open_overview_card)
         self._overview_panel.fill_requested.connect(self._fill_all_modules)
-        self._action_buttons.append(self._overview_panel.fill_button)
+        self._overview_panel.rro_requested.connect(self._build_stale_rro)
+        self._overview_panel.rro_install_requested.connect(self._install_all_rro)
+        self._overview_panel.rro_pack_requested.connect(self._pack_rro)
+        self._action_buttons += [self._overview_panel.fill_button, self._overview_panel.rro_button,
+                                 self._overview_panel.rro_install_button, self._overview_panel.rro_pack_button]
         return self._overview_panel
 
     def _build_actions_tab(self) -> QWidget:
@@ -655,6 +665,66 @@ class MainWindow(QMainWindow):
         self._tabs.setCurrentIndex(TAB_ACTIONS)
         self._apk_panel.build_current_module()
 
+    def _build_stale_rro(self) -> None:
+        self._build_rro([m for m in self._session.src_modules() if (m.stats or {}).get("rro_stale")])
+
+    def _install_all_rro(self) -> None:
+        self._install_rro([m for m in self._session.src_modules() if rro.is_built(m.path)])
+
+    def _install_rro(self, infos: list[ModuleInfo]) -> None:
+        """Собрать недостающее и устаревшее, затем записать на ГУ."""
+        if not infos or self._runner.is_running:
+            return
+        try:
+            serials = devices()
+        except (OSError, subprocess.SubprocessError) as exc:
+            QMessageBox.warning(self, "Установка RRO", f"Не удалось запустить adb: {exc}")
+            return
+        if not serials:
+            QMessageBox.warning(self, "Установка RRO", "ГУ не подключено. Проверьте кабель и отладку по USB.")
+            return
+        serial = serials[0]
+        if len(serials) > 1:
+            serial, ok = QInputDialog.getItem(self, "Установка RRO", "Подключено несколько устройств. Куда записать?",
+                                              serials, 0, False)
+            if not ok:
+                return
+        build = [m for m in infos if not rro.is_built(m.path) or rro.is_stale(m.path)]
+        foreign = [m.display for m in build if rro.foreign_module(m.path)]
+        text = (f"Записать RRO на ГУ {serial}?\n\nМодулей: {len(infos)}. Те, что уже стоят, будут пропущены."
+                + (f"\nСначала будет собрано: {len(build)}." if build else "")
+                + (f"\nЗаменятся RRO другого проекта: {', '.join(foreign)}." if foreign else "")
+                + "\n\nПрежние RRO сохранятся на компьютере. ГУ не перезагрузится само.")
+        if QMessageBox.question(self, "Установка RRO", text) != QMessageBox.StandardButton.Yes:
+            return
+        self._run_rro(build, infos, ["--install", "--serial", serial], "rro install", "Установка RRO")
+
+    def _pack_rro(self) -> None:
+        infos = [m for m in self._session.src_modules() if rro.is_built(m.path)]
+        if infos and not self._runner.is_running:
+            self._run_rro([m for m in infos if rro.is_stale(m.path)], infos, ["--pack"], "rro pack", "Пакет RRO")
+
+    def _run_rro(self, build: list[ModuleInfo], infos: list[ModuleInfo], options: list[str], label: str, title: str) -> None:
+        cli = str(REPO_ROOT / "library" / "rro.py")
+        names = infos[0].display if len(infos) == 1 else f"модулей: {len(infos)}"
+        steps = [([cli, *(str(m.path) for m in build)], "rro build " + ", ".join(m.display for m in build))] if build else []
+        steps.append(([cli, *options, *(str(m.path) for m in infos)], f"{label} {names}"))
+        self._rro_modules, self._rro_done_title = [m.name for m in build], title
+        self._runner.run_steps(steps, stop_on_error=True)
+        self._show_log_tab(stay=True)
+
+    def _build_rro(self, infos: list[ModuleInfo]) -> None:
+        if not infos or self._runner.is_running:
+            return
+        foreign = [f"{m.display}: {path}" for m in infos if (path := rro.foreign_module(m.path))]
+        if foreign and QMessageBox.question(
+            self, "Сборка RRO", "Уже есть RRO из другого проекта, он будет заменён:\n" + "\n".join(foreign)
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self._rro_modules = [m.name for m in infos]
+        self._run_apk_cli([str(REPO_ROOT / "library" / "rro.py"), *(str(m.path) for m in infos)],
+                          "rro build " + ", ".join(m.display for m in infos))
+
     def _push_apk_module(self, info: ModuleInfo) -> None:
         if not info.is_src:
             QMessageBox.information(self, "APK", "Push доступен только для распакованных модулей.")
@@ -795,6 +865,7 @@ class MainWindow(QMainWindow):
                 return
             dlg.module_saved.connect(self._refresh_module_stats)
             dlg.dictionary_saved.connect(self._on_dictionary_search_saved)
+            dlg.finished.connect(lambda: self._refresh_module_stats(info))  # могли снять новые экраны
             dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         elif capture:
             dlg.capture_toggle.setChecked(True)
@@ -1429,8 +1500,18 @@ class MainWindow(QMainWindow):
             "PNG, WebP и JPG, на которых есть слова или иероглифы")
         menu.addSeparator()
         add(menu, "Собрать APK…", lambda: self._build_apk_module(info))
-        add(menu, "Установить на устройство…", lambda: self._push_apk_module(info),
+        add(menu, "Собрать RRO (перевод изменён)" if stats.get("rro_stale") else "Собрать RRO",
+            lambda: self._build_rro([info]),
+            "Перевод отдельным небольшим APK, заводской APK не меняется. Результат в var/rro")
+        add(menu, "Установить RRO на ГУ…", lambda: self._install_rro([info]),
+            "Записать перевод на ГУ по adb. Если он изменён, RRO сначала соберётся заново")
+        add(menu, "Установить APK на устройство…", lambda: self._push_apk_module(info),
             "Записать собранный APK в системный раздел по adb")
+        menu.addSeparator()
+        add(menu, "Выгрузить перевод в JSON…", lambda: self._export_translation(info),
+            "Готовые переводы этого приложения одним файлом")
+        add(menu, "Выгрузить переводы всех APK в JSON…", self._export_all_translations,
+            "По файлу на каждое приложение, все в одну папку")
         menu.addSeparator()
         source_dir = self._locale_values_dir(info).name
         files = menu.addMenu("Файлы модуля")
@@ -1440,6 +1521,55 @@ class MainWindow(QMainWindow):
             "Файлы перевода, с правкой")
         add(files, "Открыть папку", lambda: self._open_module_in_explorer(info))
         menu.exec(self._module_list.mapToGlobal(pos))
+
+    def _export_translation(self, info: ModuleInfo) -> None:
+        start = Path(self._settings.value("export_json", str(self._current_root() or Path.home())))
+        path, _ = QFileDialog.getSaveFileName(self, "Выгрузить перевод", str(start / export_name(info.path)), "JSON (*.json)")
+        if path:
+            target = Path(path)
+            # Диалог спрашивал о замене введённого имени, а не имени с дописанным .json.
+            named = target if target.suffix == ".json" else target.with_name(target.name + ".json")
+            self._export_json({info.path: named}, ask=named != target)
+
+    def _export_all_translations(self) -> None:
+        modules = [info.path for info in self._session.src_modules()]
+        if not modules:
+            QMessageBox.information(self, "Выгрузка в JSON", "В проекте нет распакованных модулей.")
+            return
+        start = self._settings.value("export_json", str(self._current_root() or Path.home()))
+        folder = QFileDialog.getExistingDirectory(self, "Папка для переводов всех APK", start)
+        if folder:
+            self._export_json({module: Path(folder) / name for module, name in export_names(modules).items()})
+
+    def _export_json(self, targets: dict[Path, Path], *, ask: bool = True) -> None:
+        folder = next(iter(targets.values())).parent
+        exist = sum(path.exists() for path in targets.values())
+        if ask and exist and QMessageBox.question(
+            self, "Выгрузка в JSON", f"В папке уже есть такие файлы: {exist}. Заменить их?\n{folder}"
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self._settings.setValue("export_json", str(folder))
+        done, empty, failed = 0, [], []
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for module, path in targets.items():
+                name = module.name.removesuffix("_src")
+                try:
+                    if export_module(module, path):
+                        done += 1
+                    else:
+                        empty.append(name)
+                except (OSError, ValueError) as exc:
+                    failed.append(f"{name}: {exc}")
+        finally:
+            QApplication.restoreOverrideCursor()
+        text = f"Записано файлов: {done}\n{folder}"
+        if empty:
+            text += "\n\nНет перевода, файл не записан: " + ", ".join(empty)
+        if failed:
+            QMessageBox.warning(self, "Выгрузка в JSON", text + "\n\nНе удалось:\n" + "\n".join(failed))
+        else:
+            QMessageBox.information(self, "Выгрузка в JSON", text)
 
     def _open_path_in_explorer(self, path: Path) -> None:
         resolved = path.resolve()
@@ -1512,6 +1642,10 @@ class MainWindow(QMainWindow):
         self._cmd_progress.setValue(0)
 
         succeeded = failure is None and not cancelled
+        built, self._rro_modules = self._rro_modules, []
+        done_title, self._rro_done_title = self._rro_done_title, ""
+        if built:
+            self._session.refresh_stats(built)
         self._cmd_coord.handle_command_finished(runner_is_running=False, succeeded=succeeded)
         if failure is not None and not cancelled:
             exit_code, label, tail = failure
@@ -1527,6 +1661,12 @@ class MainWindow(QMainWindow):
         stats, self._fill_stats = self._fill_stats, {}
         if succeeded and stats:
             self._show_fill_summary(stats)
+        if succeeded and done_title:
+            QMessageBox.information(self, done_title, self._runner.last_lines_text().splitlines()[-1])
+        elif succeeded and built:
+            QMessageBox.information(
+                self, "Сборка RRO", f"Готово, модулей: {len(built)}\n{rro.RRO_DIR}\n\n"
+                "Дальше: «Установить RRO на ГУ…», перезагрузите ГУ и снимите изменившиеся экраны заново.")
 
     def _on_status_text(self, text: str) -> None:
         self._status_label.setText(text)

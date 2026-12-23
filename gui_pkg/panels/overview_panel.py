@@ -41,6 +41,9 @@ _CARD_TIPS = {
 class OverviewPanel(QScrollArea):
     open_requested = pyqtSignal(str)  # карточка: какие строки модуля открыть
     fill_requested = pyqtSignal()
+    rro_requested = pyqtSignal()
+    rro_install_requested = pyqtSignal()
+    rro_pack_requested = pyqtSignal()
 
     def __init__(
         self,
@@ -85,6 +88,27 @@ class OverviewPanel(QScrollArea):
         empty_layout.addWidget(self.fill_button)
         self._empty_row.setVisible(False)
         layout.addWidget(self._empty_row)
+
+        self._rro_row = QWidget()
+        rro_layout = QHBoxLayout(self._rro_row)
+        rro_layout.setContentsMargins(0, 0, 0, 0)
+        self._rro_label = QLabel()
+        self._rro_label.setWordWrap(True)
+        rro_layout.addWidget(self._rro_label, stretch=1)
+        self.rro_button = QPushButton("Пересобрать RRO")
+        self.rro_button.setToolTip("Собрать заново RRO тех модулей, где перевод с тех пор изменился")
+        self.rro_button.clicked.connect(self.rro_requested)
+        rro_layout.addWidget(self.rro_button)
+        self.rro_install_button = QPushButton("Установить RRO на ГУ…")
+        self.rro_install_button.setToolTip("Записать на ГУ по adb все собранные RRO, которые отличаются от стоящих там")
+        self.rro_install_button.clicked.connect(self.rro_install_requested)
+        rro_layout.addWidget(self.rro_install_button)
+        self.rro_pack_button = QPushButton("Собрать RuPack")
+        self.rro_pack_button.setToolTip("Все RRO проекта одним APK для сервера: var/rro/RuPack.apk")
+        self.rro_pack_button.clicked.connect(self.rro_pack_requested)
+        rro_layout.addWidget(self.rro_pack_button)
+        self._rro_row.setVisible(False)
+        layout.addWidget(self._rro_row)
 
         self._module_title = QLabel()
         self._module_title.setObjectName("moduleTitle")
@@ -183,6 +207,10 @@ class OverviewPanel(QScrollArea):
             if count:
                 parts.append(f"{text}: {count}")
         self._project_summary.setText(" · ".join(parts))
+        self._rro_row.setVisible(agg["rro_built"] > 0 or agg["rro_stale"] > 0)
+        self.rro_button.setVisible(agg["rro_stale"] > 0)
+        self._rro_label.setText(f"Перевод изменён после сборки RRO, модулей: <b>{agg['rro_stale']}</b>"
+                                if agg["rro_stale"] else f"Собрано RRO: <b>{agg['rro_built']}</b>")
         empty, where = agg["placeholders"], agg["with_placeholders"]
         self._empty_row.setVisible(empty > 0)
         self._empty_label.setText(f"Строк без перевода: <b>{empty}</b>")

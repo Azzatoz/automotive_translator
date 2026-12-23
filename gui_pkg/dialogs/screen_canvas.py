@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass
 from math import ceil
 
-from PyQt6.QtCore import QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QTextLayout
 from PyQt6.QtWidgets import QGraphicsScene, QGraphicsView
 
-from gui_pkg.logic.screen_preview import Label, Screen, ScreenProject
+from gui_pkg.logic.screen_preview import PITCH, Label, Screen, ScreenProject
 from gui_pkg.logic.screen_stitch import Page
 
 
@@ -23,24 +24,50 @@ class Preview:
     height: int
     overflow: bool
     clipped: bool
+    box: int = 0  # высота под весь текст, если он вытянулся ниже старой подписи
+    lines: int = 1  # сколько строк разрешено
+    split: bool = False  # слово длиннее строки: ГУ разорвёт его посередине
 
 
-def _observed_size(label: Label, family: str, size: int) -> int:
-    """Без размера в макете: подпись уже стоит на экране, значит, она там помещалась."""
+def _advance(label: Label, family: str, px: int) -> float:
     font = QFont(family)
-    font.setPixelSize(size)
-    line = max((QFontMetricsF(font).horizontalAdvance(t) for t in label.text.split("\n")), default=0)
-    room = label.bounds[2] - label.bounds[0]
-    return max(8, int(size * room / line)) if line > room else size
+    font.setPixelSize(px)
+    return max(map(QFontMetricsF(font).horizontalAdvance, label.text.split("\n")))
 
 
-def measure(project: ScreenProject, label: Label, family: str) -> Preview:
+def _observed_size(label: Label, family: str, size: int) -> tuple[int, int]:
+    """Размер и число строк без данных макета: подпись уже стоит на экране, значит, она там помещалась.
+
+    Если в одну строку она не входит, Android её переносит, а не уменьшает.
+    """
+    font = QFont(family)
+    room, height = label.bounds[2] - label.bounds[0], label._seen_height
+    parts = label.text.split("\n")
+    for px in range(size if len(parts) == 1 else round(height * 0.55), 7, -1):
+        font.setPixelSize(px)
+        metrics = QFontMetricsF(font)
+        if all(metrics.horizontalAdvance(t) <= room for t in parts) and px <= size:
+            return px, len(parts)
+        rect = metrics.boundingRect(QRectF(0, 0, room, 1e6), Qt.TextFlag.TextWordWrap.value, label.text)
+        lines = max(1, round(rect.height() / metrics.lineSpacing()))
+        if rect.width() <= room and lines * px * PITCH <= height:
+            return px, lines
+    return 8, len(parts)
+
+
+def measure(project: ScreenProject, label: Label, family: str, text: str | None = None) -> Preview:
     layout = label.layout(project.rows.get(label.row_id))
-    text = project.translation(label)
+    text = project.translation(label) if text is None else text
     font = QFont(family)
-    size = label.size(layout)
-    if not layout.size and not label.custom_size:
-        size = _observed_size(label, family, size)
+    size, seen_lines = label.size(layout), 1
+    guess = not layout.size and not label.custom_size
+    if guess and label.text:
+        size, seen_lines = _observed_size(label, family, size)
+    elif not label.custom_size and layout.wrap_height and label.text and not label.scroll_edge:
+        # Рамка ниже одной строки такого шрифта: код приложения поставил размер меньше, чем в макете.
+        real = round((label.bounds[3] - label.bounds[1]) / PITCH)
+        if 8 <= real < size * 0.95 and _advance(label, family, real) <= label.bounds[2] - label.bounds[0]:
+            size = real
     font.setPixelSize(size)
     metrics = QFontMetricsF(font)
     # Со шрифтом ГУ ширина на снимке и в Qt расходится до 1% из-за округления.
@@ -51,24 +78,28 @@ def measure(project: ScreenProject, label: Label, family: str) -> Preview:
     flags = Qt.AlignmentFlag.AlignCenter.value
     if layout.expand_to:
         flags = Qt.AlignmentFlag.AlignLeft.value | Qt.AlignmentFlag.AlignVCenter.value
-    if label.lines(layout) > 1:
+    lines = label.lines(layout, text)
+    if not label.custom_lines and not layout.lines:
+        lines = max(lines, seen_lines)
+    tall = label.height + label.growth(layout, text)
+    if lines > 1:
         flags |= Qt.TextFlag.TextWordWrap.value
-    rect = metrics.boundingRect(QRectF(0, 0, room, label.height), flags, text)
+    rect = metrics.boundingRect(QRectF(0, 0, room, tall), flags, text)
     # Qt включает верхние и нижние поля шрифта в высоту каждой строки. На ГУ
     # две строки Roboto 32 px помещаются в 81 px, хотя Qt выделяет под них 86.
     # Считаем переносы отдельно, а по высоте проверяем сами глифы и шаг строк.
     spacing = max(1.0, metrics.lineSpacing())
     wraps = max(0, round((rect.height() - metrics.height()) / spacing))
-    height = metrics.tightBoundingRect(text.replace("\n", " ")).height() + wraps * spacing
+    height = metrics.tightBoundingRect(text.replace("\n", " ")).height() + wraps * min(spacing, size * PITCH)
     # UI Automator отдаёт видимую часть элемента. Ниже размера шрифта — срез края списка.
     clipped = label.height < (layout.size or (16 if label.scroll_edge else 0))
-    overflow = rect.width() > room or height > label.height or wraps + 1 > label.lines(layout)
+    overflow = rect.width() > room or height > tall or wraps + 1 > lines
     if overflow and label.scroll_edge and not label.full_height:
         # Полной высоты нет ни на одном снимке. Судить можно только по числу строк из макета.
         limit = label.custom_lines or layout.lines
         clipped = clipped or not (limit and (rect.width() > room or wraps + 1 > limit))
     drawn = text
-    if rect.width() > room and label.lines(layout) == 1:
+    if rect.width() > room and lines == 1:
         mode = {"start": Qt.TextElideMode.ElideLeft, "middle": Qt.TextElideMode.ElideMiddle,
                 "end": Qt.TextElideMode.ElideRight}.get(layout.ellipsize)
         if mode:
@@ -76,12 +107,42 @@ def measure(project: ScreenProject, label: Label, family: str) -> Preview:
         else:
             flags = Qt.AlignmentFlag.AlignLeft.value | Qt.AlignmentFlag.AlignVCenter.value
     return Preview(text, drawn, font, flags, ceil(rect.width()), ceil(height),
-                   bool(text and overflow and not clipped), clipped)
+                   bool(text and overflow and not clipped), clipped,
+                   min(tall, ceil(rect.height())) if height > label.height else 0,
+                   lines, lines > 1 and rect.width() > room)
+
+
+def fitting_length(project: ScreenProject, label: Label, family: str, text: str) -> int:
+    """Сколько первых знаков непомещающегося текста проходит тот же замер. 0: не проходит и один."""
+    return bisect_left(range(1, len(text)), True,
+                       key=lambda n: measure(project, label, family, text[:n].rstrip()).overflow)
 
 
 def _rect(label: Label) -> QRectF:
     _, y, _, b = label.area or label.bounds
     return QRectF(label.left, y, label.width, b - y)
+
+
+def _draw_text(painter: QPainter, rect: QRectF, flags: int, preview: Preview) -> None:
+    """Как drawText, но с шагом строк ГУ: иначе длинный текст на картинке обрезан, хотя помещается."""
+    if not flags & Qt.TextFlag.TextWordWrap.value:
+        painter.drawText(rect, flags, preview.drawn)
+        return
+    layout = QTextLayout(preview.drawn.replace("\n", "\u2028"), preview.font)
+    layout.beginLayout()
+    lines = []
+    while (line := layout.createLine()).isValid():
+        line.setLineWidth(rect.width() * 1.015 + 1)  # тот же допуск, что в measure
+        lines.append(line)
+    layout.endLayout()
+    step = min(QFontMetricsF(preview.font).lineSpacing(), preview.font.pixelSize() * PITCH)
+    top = rect.center().y() - step * len(lines) / 2
+    for i, line in enumerate(lines):
+        spare = rect.width() - line.naturalTextWidth()
+        x = (spare / 2 if flags & Qt.AlignmentFlag.AlignHCenter.value
+             else spare if flags & Qt.AlignmentFlag.AlignRight.value else 0)
+        line.setPosition(QPointF(max(0, x), i * step + (step - line.height()) / 2))
+    layout.draw(painter, QPointF(rect.x(), top))
 
 
 def _look(image: QImage, label: Label) -> tuple[QColor, QColor, Qt.AlignmentFlag]:
@@ -186,8 +247,15 @@ class ScreenCanvas(QGraphicsView):
         number = self._owner.get(label.token)
         return self.page.tops[number] - self.scroll if number is not None else 0
 
+    def _area(self, label: Label) -> QRectF:
+        area = _rect(label)
+        preview = self.previews.get(label.token)
+        if preview and preview.box > area.height():
+            area.setHeight(preview.box)
+        return area
+
     def _placed(self, label: Label) -> QRectF:
-        return _rect(label).translated(0, self._offset(label))
+        return self._area(label).translated(0, self._offset(label))
 
     def _view(self) -> QRectF:
         x1, y1, x2, y2 = self.page.view
@@ -338,7 +406,7 @@ class ScreenCanvas(QGraphicsView):
             labels = [*labels, self.selected]  # на странице её заменяет такая же с другого снимка
         for label in labels:
             shift = self._offset(label)
-            area = _rect(label)
+            area = self._area(label)
             if not rect.intersects(area.translated(0, shift)):
                 continue
             painter.save()
@@ -364,8 +432,8 @@ class ScreenCanvas(QGraphicsView):
                 painter.setFont(preview.font)
                 painter.setPen(fg)
                 # Срезанную подпись рисуем целиком: внизу экрана скрыт её низ, вверху верх.
-                top = area.top() if label.area else y if y + b > self.image.height() else b - label.height
-                painter.drawText(QRectF(area.x(), top, area.width(), label.height), flags, preview.drawn)
+                top = area.top() if label.area or preview.box else y if y + b > self.image.height() else b - label.height
+                _draw_text(painter, QRectF(area.x(), top, area.width(), max(label.height, preview.box)), flags, preview)
                 painter.restore()
             # Ярко выделяем только то, что требует внимания.
             color = QColor("#ef4444" if preview.overflow else ("#38bdf8" if label.row_id else "#fbbf24"))

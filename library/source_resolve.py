@@ -359,6 +359,9 @@ _LOCALE_TAG_RE = re.compile(r"^[a-z]{2}-[A-Z]{2}$")
 _PUNCT_ONLY_RE = re.compile(r'^["\s/、,•—\-°F…]+$')
 _WEEKDAY_DATE_FMT_RE = re.compile(r"^EEE")
 _DATE_FMT_MMM_RE = re.compile(r"^MMMd$")
+# «dd.MM HH:mm», «dd.MM.yyyy HH:mm:ss»: шаблон SimpleDateFormat без слов.
+_DATE_PATTERN_RE = re.compile(
+    r"(?:yyyy|yy|MM?|dd?|HH?|hh?|kk?|mm|ss|SSS|a)(?:[-/.,: ]+(?:yyyy|yy|MM?|dd?|HH?|hh?|kk?|mm|ss|SSS|a))+")
 _TCP_DUMP_RE = re.compile(r"^Start tcp dump", re.I)
 _DEBUG_LOG_RE = re.compile(r"^(?:Debug|Verbose|Fatal)$")
 _DIM_SCREEN_RE = re.compile(r"^dim screen,", re.I)
@@ -479,6 +482,7 @@ def looks_technical(text: str) -> bool:
         or _PUNCT_ONLY_RE.match(s)
         or _WEEKDAY_DATE_FMT_RE.match(s)
         or _DATE_FMT_MMM_RE.match(s)
+        or _DATE_PATTERN_RE.fullmatch(s)
         or _TCP_DUMP_RE.match(s)
         or _DEBUG_LOG_RE.match(s)
         or _DIM_SCREEN_RE.match(s)

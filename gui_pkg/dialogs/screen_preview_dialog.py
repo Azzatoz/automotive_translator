@@ -8,7 +8,7 @@ from threading import Event
 from typing import NamedTuple
 
 from PyQt6.QtCore import QBuffer, QSettings, QSignalBlocker, QSize, Qt, QThreadPool, pyqtSignal
-from PyQt6.QtGui import QColor, QFontDatabase, QFontMetricsF, QIcon, QImage, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtGui import QColor, QFontDatabase, QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit,
@@ -18,10 +18,10 @@ from PyQt6.QtWidgets import (
 from code_refs import string_refs
 from gui_pkg.config import SETTINGS_APP, SETTINGS_ORG
 from gui_pkg.dialogs.screen_capture_bar import CaptureBar, _Task
-from gui_pkg.dialogs.screen_canvas import Preview, ScreenCanvas, measure
+from gui_pkg.dialogs.screen_canvas import Preview, ScreenCanvas, fitting_length, measure
 from gui_pkg.logic.placeholder_editor import manual_ru_writable
 from gui_pkg.logic.screen_preview import (
-    ARGUMENT, Label, ScreenProject, source_modules, sources,
+    ARGUMENT, Label, ScreenProject, edit_text, raw_text, source_modules, sources,
 )
 from gui_pkg.logic.screen_stitch import stitch
 from gui_pkg.scanner import ModuleInfo
@@ -47,7 +47,7 @@ JOBS = (
         "Непереведённых строк нет"),
     Job("Выбрать ключ", "Одинаковый текст есть у нескольких строк APK. Выберите нужную справа",
         "Все ключи определены"),
-    Job("Сверить с ГУ", "В модуле уже другой текст. Соберите и установите APK, затем снимите экран снова",
+    Job("Сверить с ГУ", "Снимок устарел: в модуле уже другой текст. Соберите и установите RRO или APK, затем снимите экран снова",
         "Последние снимки совпадают с модулем"),
     Job("Мои черновики", "Правки, которые ещё не записаны", "Черновиков нет"),
     Job("Доснять края списков", "Подпись видна частично. Прокрутите список на ГУ и снимите ещё раз",
@@ -280,6 +280,7 @@ class ScreenPreviewDialog(QDialog):
         edit.addWidget(QLabel("Русский перевод"))
         self._ru = QPlainTextEdit()
         self._ru.setTabChangesFocus(True)
+        self._ru.setPlaceholderText("Enter переносит на новую строку")
         self._ru.setFixedHeight(86)
         self._ru.textChanged.connect(self._edited)
         edit.addWidget(self._ru)
@@ -638,21 +639,23 @@ class ScreenPreviewDialog(QDialog):
         self._matched = {}
         with QSignalBlocker(self._table), QSignalBlocker(self._screens):
             for i, screen in enumerate(self.project.screens):
-                urgent = set()
+                urgent, old = set(), False
                 for label in screen.labels:
                     same = label.row_id or label.text or label.token
                     flags = self._flags(label, stale)
                     for kind, matched in enumerate(flags):
                         if matched:
                             found[kind].add(same)
+                    old |= flags[DEVICE]
                     if flags[TOUCH]:
                         urgent.add(same)
                     if flags[job] and needle in self._haystack(label):
                         groups[same].append((screen.number, label))
                     self._items[label.token].setHidden(True)
-                self._screens.item(i).setText(
-                    f"{screen.number:03} · {screen.title}"
-                    + (f"\nЗамечаний: {len(urgent)}" if urgent else ""))
+                notes = [f"Замечаний: {len(urgent)}"] * bool(urgent) + ["Устарел"] * old
+                self._screens.item(i).setText(f"{screen.number:03} · {screen.title}\n" + " · ".join(notes))
+                self._screens.item(i).setToolTip(
+                    screen.title + ("\nНа снимке старый текст: в модуле он уже другой" if old else ""))
             for labels in groups.values():
                 # Все вхождения ведут к одной видимой строке таблицы.
                 number, first = labels[0]
@@ -900,7 +903,7 @@ class ScreenPreviewDialog(QDialog):
         if row and row.never_translate:
             self._status.setText("Строка в списке «Не переводить».")
         with QSignalBlocker(self._ru):
-            self._ru.setPlainText(self.project.model.draft_for(row) if row else "")
+            self._ru.setPlainText(edit_text(self.project.model.draft_for(row)) if row else "")
         with QSignalBlocker(self._example), QSignalBlocker(self._size), QSignalBlocker(self._lines):
             self._example.setText(label.example if label else "")
             self._size.setValue(label.custom_size if label else 0)
@@ -914,13 +917,13 @@ class ScreenPreviewDialog(QDialog):
         self._ideas.clear()
         self._ideas.addItem(f"Готовые варианты ({len(ideas)})…")
         for text in ideas:
-            self._ideas.addItem(text.replace("\n", " "), text)
+            self._ideas.addItem(edit_text(text).replace("\n", " ↵ "), text)
         self._ideas.setVisible(bool(ideas) and self._ru.isEnabled())
 
     def _use_idea(self, index):
         text = self._ideas.itemData(index)
         if text:
-            self._ru.setPlainText(text)
+            self._ru.setPlainText(edit_text(text))
             self._ru.setFocus()
         self._ideas.setCurrentIndex(0)
 
@@ -949,7 +952,7 @@ class ScreenPreviewDialog(QDialog):
         label = self._selected
         if label and label.row_id:
             self._status.clear()
-            self.project.model.set_draft(label.row_id, self._ru.toPlainText())
+            self.project.model.set_draft(label.row_id, raw_text(self._ru.toPlainText()))
             self._keep_twins()
             self._original.setChecked(False)
             self._refresh(label)
@@ -992,7 +995,7 @@ class ScreenPreviewDialog(QDialog):
         layout = label.layout(row)
         origin = "вручную" if label.custom_size else ("layout" if layout.size else "оценка")
         self._dimensions.setText(
-            f"{self._family} · {p.font.pixelSize()} px ({origin}) · строк до {label.lines(layout)}"
+            f"{self._family} · {p.font.pixelSize()} px ({origin}) · строк до {p.lines}"
             + (f" · ellipsize={layout.ellipsize}" if layout.ellipsize else ""))
         color = self.theme.text_primary
         if p.clipped:
@@ -1002,11 +1005,11 @@ class ScreenPreviewDialog(QDialog):
             message = "Перевода пока нет." if row else "Выберите строку APK для этой подписи."
             color = self.theme.text_warning
         elif p.overflow:
-            lines = label.lines(layout)
-            # Перенос идёт по словам, поэтому в каждой строке теряется часть места.
-            room = label.width * lines * (0.9 if lines > 1 else 1)
-            limit = int(room * len(p.text) / max(1, QFontMetricsF(p.font).horizontalAdvance(p.text.replace("\n", " "))))
-            message = f"Не помещается. Сократите примерно до {limit} знаков, сейчас {len(p.text)}."
+            limit = fitting_length(self.project, label, self._family, p.text)
+            message = (f"Не помещается. Сократите примерно до {limit} знаков, сейчас {len(p.text)}." if limit else
+                       "Не помещается по высоте даже один знак. Проверьте размер шрифта или область текста.")
+            if p.split:
+                message += "\nСлово длиннее строки, ГУ разорвёт его посередине."
             color = self.theme.text_danger
         else:
             message = "Помещается."
@@ -1020,6 +1023,8 @@ class ScreenPreviewDialog(QDialog):
             if issues:
                 message += f"\nНе помещается ещё в {issues} местах из {len(others)}."
                 color = self.theme.text_danger
+        if row and has_cjk(label.text) and row.ru and not has_cjk(row.ru):
+            message += "\nПеревод есть только в модуле, на снимке ГУ китайский: соберите и установите APK."
         if label.area:
             message += "\nОбласть текста задана вручную."
         self._fit_text.setText(message)

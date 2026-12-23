@@ -78,17 +78,66 @@ def safe_targets(nodes: list[dict], package: str) -> list[dict]:
     return res
 
 
+def covering_window(dump: str) -> str | None:
+    """Пакет окна без фокуса, закрывшего приложение на дисплее 0: шторка, панель карточек."""
+    focused = set(re.findall(r"mCurrentFocus=Window\{(\S+)", dump))
+    covers = []
+    # Окна перечислены сверху вниз. Рамок в кратком dumpsys window нет, есть только размер.
+    for block in re.split(r"^ +(?=Window #\d+ Window\{)", dump, flags=re.M)[1:]:
+        size = re.search(r"\bRequested w=(\d+) h=(\d+)", block)
+        package = re.search(r" package=([\w.]+)", block)
+        if not size or not package or not re.search(r"mDisplayId=0\b", block):
+            continue
+        area = int(size[1]) * int(size[2])
+        if re.match(r"Window #\d+ Window\{(\S+)", block)[1] in focused:
+            return next((p for p, other in covers if other * 2 >= area), None)
+        # Сквозь NOT_TOUCHABLE нажатия проходят вниз: это затемнение или водяной знак.
+        if "isVisible=true" in block and not re.search(r"\bNOT_TOUCHABLE\b", block):
+            covers.append((package[1], area))
+    return None
+
+
 class Adb:
+    cover = None  # окно без фокуса поверх приложения, найдено последним top_package()
+
     def __init__(self, serial: str):
+        self.serial = serial
         self.base = ["adb", "-s", serial, "exec-out"]
 
     def run(self, *args: str, binary: bool = False) -> bytes | str:
-        r = subprocess.run([*self.base, *args], capture_output=True, timeout=60, check=True)
+        # exec-out не передаёт код команды: ошибка здесь всегда означает обрыв связи,
+        # например ГУ на секунду пропадает с USB после `adb root`.
+        try:
+            r = subprocess.run([*self.base, *args], capture_output=True, timeout=60, check=True)
+        except subprocess.CalledProcessError as exc:
+            lost = ConnectionError("Связь с ГУ прервалась. Проверьте кабель и запустите ещё раз.")
+            if args[0] in ("input", "am"):  # нажатие могло дойти, не повторяем
+                raise lost from exc
+            try:
+                subprocess.run(["adb", "-s", self.serial, "wait-for-device"],
+                               capture_output=True, timeout=15, check=True)
+                r = subprocess.run([*self.base, *args], capture_output=True, timeout=60, check=True)
+            except subprocess.SubprocessError:
+                raise lost from exc
         return r.stdout if binary else r.stdout.decode("utf8", "replace")
 
     def dump(self, *, compressed: bool = False) -> str:
         # Не читать старый файл после неудачного dump и не писать на /sdcard.
         options = ("--compressed",) if compressed else ()
+        if self.cover:
+            # Обычный дамп читает окно с фокусом, то есть приложение под панелью.
+            output = self.run("uiautomator", "dump", *options, "--windows", "/dev/tty")
+            main = re.search(r'<display id="0">(.*?)</display>', output, re.S)
+            trees = [w[w.index("<hierarchy"):w.rindex("</window>")]
+                     for w in re.findall(r"<window .*?</window>", main[1] if main else "", re.S)
+                     if (node := re.search(r"<node [^>]*", w)) and f'package="{self.cover}"' in node[0]]
+            if not trees:
+                raise ValueError(f"ГУ не отдало дерево окна {self.cover}, открытого поверх приложения.")
+
+            def area(tree):  # у того же пакета есть ещё строка состояния и нижняя панель
+                x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', tree).groups())
+                return (x2 - x1) * (y2 - y1)
+            return max(trees, key=area)
         output = self.run("uiautomator", "dump", *options, "/dev/tty")
         start = output.find("<hierarchy")
         end = output.rfind("</hierarchy>")
@@ -108,7 +157,8 @@ class Adb:
         return self.run("screencap", "-p", binary=True)
 
     def top_package(self) -> str:
-        focus = self.run("dumpsys", "window")
+        focus = everything = self.run("dumpsys", "window")
+        self.cover = None
         if re.search(r"mTopFocusedDisplayId=(?!0\b)", focus):
             return ""
         displays = re.split(r"Display: mDisplayId=(\d+)\b", focus)
@@ -118,7 +168,10 @@ class Adb:
         if not m:
             # Окно сервиса может не публиковать имя Activity.
             m = re.search(r"mCurrentFocus=Window\{\S+ u\d+ ([\w]+(?:\.[\w]+)+)\}", focus)
-        return m.group(1) if m else ""
+        if not m:
+            return ""
+        self.cover = covering_window(everything)
+        return self.cover or m.group(1)
 
     def display_metrics(self) -> dict:
         densities = re.findall(r"density:\s*(\d+)", self.run("wm", "density"))

@@ -194,3 +194,62 @@ def test_multiple_physical_displays_without_mapping_stop_capture():
     device.run = lambda *args: 'uniqueId="local:1"\nuniqueId="local:2"'
     with pytest.raises(ValueError, match="основной дисплей"):
         device.shot()
+
+
+def test_usb_drop_repeats_reads_but_never_taps(monkeypatch):
+    import pytest
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args[3:])
+        if len(calls) == 1:
+            raise sc.subprocess.CalledProcessError(255, args)
+        return sc.subprocess.CompletedProcess(args, 0, stdout=b"ok")
+
+    monkeypatch.setattr(sc.subprocess, "run", run)
+    device = sc.Adb("test")
+    assert device.run("dumpsys", "window") == "ok"
+    assert calls == [["exec-out", "dumpsys", "window"], ["wait-for-device"], ["exec-out", "dumpsys", "window"]]
+    calls.clear()
+    with pytest.raises(ConnectionError, match="Связь с ГУ"):
+        device.tap(1, 2)
+    assert len(calls) == 1
+
+
+def test_panel_without_focus_is_captured_instead_of_app_below():
+    import pytest
+
+    def window(number, name, package, size, visible=True, flags="NOT_FOCUSABLE", display=0):
+        return (f"  Window #{number} Window{{{name} u0 {package}}}:\n    mDisplayId={display} rootTaskId=1\n"
+                f"    mOwnerUid=1 package={package} appop=NONE\n      fl={flags} SPLIT_TOUCH\n"
+                f"    Requested w={size[0]} h={size[1]} mLayoutSeq=3151\n"
+                f"    isVisible={str(visible).lower()}\n")
+
+    full, bar = "[0,0][2560,1440]", "[0,0][2560,160]"
+
+    def dump(*panel, **options):
+        return (window(0, "p9", "other.ui", (2560, 1440), display=9) + window(1, "bar", "car.ui", (2560, 160))
+                + window(2, "p1", "car.ui", (2560, 1440), *panel, **options)
+                + window(3, "a1", "car.app", (2560, 1440), flags="")
+                + window(4, "a2", "old.app", (2560, 1440))
+                + "  Display: mDisplayId=0 (organized)\n  mCurrentFocus=Window{a1 u0 car.app/.Main}\n")
+
+    def tree(package, bounds, text):
+        return (f'<window index="0" bounds="{bounds}" id="1"><hierarchy rotation="0"><node package="{package}" '
+                f'text="{text}" bounds="{bounds}" /></hierarchy></window>')
+
+    trees = ('<displays><display id="0">' + tree("car.ui", bar, "часы") + tree("car.ui", full, "панель")
+             + tree("car.app", full, "стол") + '</display><display id="9">' + tree("car.ui", full, "пассажир")
+             + "</display></displays>")
+    device = sc.Adb("test")
+    state = dump()
+    device.run = lambda *args: state if args[0] == "dumpsys" else trees if "--windows" in args else DUMP
+    assert device.top_package() == "car.ui"
+    assert [n["text"] for n in sc.parse_nodes(device.dump())] == ["панель"]
+    trees = trees.replace('package="car.ui"', 'package="other"')
+    with pytest.raises(ValueError, match="car.ui"):
+        device.dump()
+    # Закрытая панель и слой, пропускающий нажатия, приложение не заслоняют.
+    for state in (dump(visible=False), dump(flags="NOT_FOCUSABLE NOT_TOUCHABLE")):
+        assert device.top_package() == "car.app"
+        assert device.dump() == DUMP

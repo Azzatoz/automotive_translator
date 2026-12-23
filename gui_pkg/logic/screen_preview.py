@@ -8,6 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 from gui_pkg.logic.module_editor import ModuleEditorModel, SaveResult
@@ -28,6 +29,9 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 APP = "{http://schemas.android.com/apk/res-auto}"
 ARGUMENT = re.compile(r"%%|%(?:\d+\$)?[-+0#,(]*\d*(?:\.\d+)?[sSdDfFgG]")
 
+# Шаг строк Roboto на Android. Qt берёт из того же файла другие поля и даёт около 1,33.
+PITCH = 1.172
+
 
 def display_text(text: str) -> str:
     """Экранные переводы строк и кавычки. При записи оставляем синтаксис Android."""
@@ -35,6 +39,18 @@ def display_text(text: str) -> str:
         text = text[1:-1]
     return re.sub(r"""\\([nrt"'\\@?])""",
                   lambda m: {"n": "\n", "r": "\r", "t": "\t"}.get(m[1], m[1]), text)
+
+
+def edit_text(raw: str) -> str:
+    """Текст для поля правки: \\n показан настоящим переносом, остальное как в XML."""
+    if not (len(raw) >= 2 and raw[0] == raw[-1] == '"'):
+        raw = re.sub(r"\s*\n\s*", " ", raw)  # перенос в самом XML Android считает пробелом
+    return re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[0], raw, flags=re.DOTALL)
+
+
+def raw_text(edited: str) -> str:
+    """Обратно в запись Android: Enter в поле становится \\n."""
+    return edited.replace("\n", "\\n")
 
 
 def sample_text(text: str, example: str) -> str:
@@ -65,6 +81,7 @@ class Layout:
     wrap_height: bool = False
     padding: int = 0
     centered: bool = False
+    free: bool = False
 
 
 def _wraps_in_center(view, parents) -> bool:
@@ -79,6 +96,18 @@ def _wraps_in_center(view, parents) -> bool:
             return True
         view = parent
     return False
+
+
+def _free_in_parent(view, parent) -> bool:
+    """Макет ставит подпись wrap_content по центру родителя, у которого своя ширина."""
+    if (parent is None or view.get(ANDROID + "layout_width") != "wrap_content"
+            or parent.get(ANDROID + "layout_width") == "wrap_content"):
+        return False
+    pinned = all("parent" in (view.get(f"{APP}layout_constraint{a}_to{a}Of"),
+                              view.get(f"{APP}layout_constraint{b}_to{b}Of"))
+                 for a, b in (("Left", "Start"), ("Right", "End")))
+    return pinned or (parent.get(ANDROID + "orientation") == "vertical"
+                      and "center_horizontal" in parent.get(ANDROID + "gravity", "").split("|"))
 
 
 def _style_attributes(res: Path) -> dict[str, dict[str, str]]:
@@ -120,7 +149,9 @@ def _layouts(res: Path, index: dict) -> dict[str, set[tuple[frozenset[str], Layo
         siblings = sibling_ids(root, ANDROID + "id")
         parents = {child: parent for parent in root.iter() for child in parent}
         for view in root.iter():
-            name = view.get(ANDROID + "id", "").split("/")[-1]
+            text = view.get(ANDROID + "text", "")
+            # Подпись без id узнаём по строке, которую ей назначил макет.
+            name = view.get(ANDROID + "id", "").split("/")[-1] or (text if text.startswith("@string/") else "")
             if not name:
                 continue
             attrs = dict(styles.get(view.get("style"), {}))
@@ -161,6 +192,7 @@ def _layouts(res: Path, index: dict) -> dict[str, set[tuple[frozenset[str], Layo
                 px, int(lines) if lines.isdecimal() else 0, attrs.get("ellipsize", ""),
                 expand, attrs.get("layout_height") == "match_parent",
                 attrs.get("layout_height") == "wrap_content", inset, _wraps_in_center(view, parents),
+                _free_in_parent(view, parent),
             )
             result[name].add((siblings.get(view, frozenset()), layout))
     return result
@@ -194,25 +226,30 @@ class Label:
     full_height: int = 0
     # Место в кнопке, если подпись стоит по её центру.
     slot: tuple[int, int] | None = None
+    # Края родителя, если подпись стоит по его центру.
+    card: tuple[int, int] | None = None
+    # Свободное место под подписью: туда уходят следующие строки.
+    below: int = 0
     # Область текста, которую человек обвёл сам: важнее любых расчётов.
     area: tuple[int, int, int, int] | None = None
 
     @property
-    def _in_slot(self) -> bool:
-        return bool(self.slot) and self.layout(None).centered
+    def _room(self) -> tuple[int, int] | None:
+        layout = self.layout(None)
+        return (self.slot if layout.centered else None) or (self.card if layout.free else None)
 
     @property
     def left(self) -> int:
         if self.area:
             return self.area[0]
-        return (self.slot[0] if self._in_slot else self.bounds[0]) + self.layout(None).padding
+        return (self._room or self.bounds)[0] + self.layout(None).padding
 
     @property
     def width(self) -> int:
         if self.area:
             return self.area[2] - self.area[0]
-        if self._in_slot:
-            return max(1, self.slot[1] - self.slot[0] - 2 * self.layout(None).padding)
+        if room := self._room:
+            return max(1, room[1] - room[0] - 2 * self.layout(None).padding)
         expand = self.layout(None).expand_to
         right = self.bounds[2]
         if expand and len(self.right_limits) >= expand:
@@ -239,11 +276,19 @@ class Label:
         estimate = round(self._seen_height * 0.55 / (1 + self.text.count("\n")))
         return self.custom_size or layout.size or min(256, max(8, estimate))
 
-    def lines(self, layout: Layout) -> int:
+    def growth(self, layout: Layout, text: str) -> int:
+        """Подпись без ограничения строк вытянется вниз: от своего \\n или от переноса во всю ширину кнопки."""
+        if self.area or not (self.custom_lines > 1 or layout.wrap_height and not layout.lines and not self.custom_lines):
+            return 0
+        return self.below if self._room or "\n" in text else 0
+
+    def lines(self, layout: Layout, text: str = "") -> int:
         # UI Automator не добавляет \n при автоматическом переносе. Если шрифт
         # известен, высота wrap_content тоже подсказывает число видимых строк.
-        infer = self.area or layout.fill_height or (layout.wrap_height and (self.custom_size or layout.size))
-        estimated = int(self.height / (self.size(layout) * 1.2)) if infer else 1
+        # Без maxLines TextView переносит текст и в кнопке фиксированной высоты.
+        infer = self.area or layout.fill_height or self.custom_size or layout.size
+        room = self.height + self.growth(layout, text)
+        estimated = int(room / (self.size(layout) * PITCH)) if infer else 1
         return self.custom_lines or layout.lines or max(estimated, 1 + self.text.count("\n"))
 
 
@@ -309,6 +354,11 @@ def _include_localized_strings(model: ModuleEditorModel) -> None:
         prefill_placeholders_from_library(added, model.module_path)
 
 
+@lru_cache(maxsize=1 << 16)
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
 def _fragment_matches(text: str, by_text: dict[str, list[str]]) -> tuple[str, ...]:
     """Возможная обрезка в начале, середине или конце. Без точного совпадения."""
     visible = " ".join(text.split())
@@ -320,7 +370,7 @@ def _fragment_matches(text: str, by_text: dict[str, list[str]]) -> tuple[str, ..
         return ()
     keys = {}
     for value, ids in by_text.items():
-        full = " ".join(value.split())
+        full = _one_line(value)
         if full.startswith(start) and full.endswith(end) and len(full) > len(start + end):
             keys.update(dict.fromkeys(ids))
     return tuple(keys)
@@ -399,7 +449,8 @@ class ScreenProject:
                 view_id = n["id"].split("/")[-1]
                 labels.append(Label(f"{number}:{digest}:{pos}", text, view_id, tuple(n["bounds"]),
                                     list(by_text[text]), set(), n["siblings"], n["right_limits"], n["scroll_edge"],
-                                    container=n["container"], matches=tuple(by_text[text]), slot=n["slot"]))
+                                    container=n["container"], matches=tuple(by_text[text]), slot=n["slot"],
+                                    card=n["card"], below=n["below"]))
             labels += [self._region(number, region) for region in entry.get("regions", ())]
             title = str(entry.get("via") or "")
             if entry.get("compressed"):
@@ -421,8 +472,9 @@ class ScreenProject:
             self._layout_metrics = metrics
         for screen in added:
             for label in screen.labels:
+                names = [label.view_id] if label.view_id else ["@" + self.rows[i].resource_id for i in label.matches]
                 matches = [(len(ids.intersection(label.siblings)), layout)
-                           for ids, layout in self._layouts.get(label.view_id, ())]
+                           for name in names for ids, layout in self._layouts.get(name, ())]
                 best = max((score for score, _ in matches), default=0)
                 label.layouts = {layout for score, layout in matches if score == best}
                 if label.view_id == "tv_tab_content" and label.container:
@@ -763,6 +815,9 @@ class ScreenProject:
     def _check_writable(self, row: PlaceholderRow, draft: str) -> None:
         if not manual_ru_writable(draft) or row.never_translate or any(map(is_never_translate, sources(row))):
             raise ValueError("Строка исключена из перевода или перевод пуст.")
+        for m in re.finditer(r"\\(.)", draft, re.DOTALL):
+            if m[1].isalpha() and m[1] not in "nrtu":
+                raise ValueError(f"«{m[0]}» Android не понимает. Для переноса строки нажмите Enter.")
         source = row.source or row.ru
         if format_specs_mismatch(source, draft) or format_specs_mismatch(draft, source):
             raise ValueError("Восстановите параметры формата исходной строки (например, %1$s).")

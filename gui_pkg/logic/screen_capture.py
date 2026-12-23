@@ -12,7 +12,7 @@ from time import monotonic
 from PyQt6.QtGui import QImage
 
 from gui_pkg.config import REPO_ROOT
-from apk_toolchain import read_package_name
+from apk_toolchain import module_version, read_package_name
 from screen_snapshots import FONT_NAME, index_lock, parse_nodes, read_index, write_json
 from scripts.screen_crawler import Adb, signature
 
@@ -27,14 +27,6 @@ def devices() -> list[str]:
     result = subprocess.run(["adb", "devices"], capture_output=True, check=True, timeout=12)
     return [parts[0] for line in result.stdout.decode(errors="replace").splitlines()
             if len(parts := line.split()) >= 2 and parts[1] == "device"]
-
-
-def module_version(module: Path) -> str:
-    path = module / "apktool.yml"
-    if not path.is_file():
-        return ""
-    match = re.search(r"^[ \t]*versionName:[ \t]*(.+)$", path.read_text(encoding="utf-8"), re.M)
-    return match[1].strip(" \"'") if match and match[1].strip() != "null" else ""
 
 
 def capture_folder(module: Path) -> Path:
@@ -143,6 +135,8 @@ class PassiveCapture:
     def other_package(self, package, watch):
         if self.recorder and package:
             return self.recorder.record(package, watch)
+        if package:
+            return None, f"На экране {package}, а снимается {self.package}. Для съёмки обоих выберите «Все APK проекта»"
         return None, f"Откройте на ГУ {self.package}"
 
     def poll(self, watch: bool) -> tuple[int | None, str]:
