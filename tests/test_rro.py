@@ -209,8 +209,11 @@ def test_pack_holds_every_overlay_with_its_version(make_module, tmp_path, monkey
 
     monkeypatch.setattr(rro, "build_signed_apk", fake_build)
     monkeypatch.setattr(rro, "_sign", lambda data: b"sig:" + data)
-    monkeypatch.setattr(rro, "PACK_PACKAGE_FILE", tmp_path / "name.txt")
-    (tmp_path / "name.txt").write_text("car.pack.x1\n")
+    frida = tmp_path / "frida"
+    frida.mkdir()
+    (frida / "build.py").write_text("open('ru_text.out.js', 'w').write('js')")
+    monkeypatch.setattr(rro, "PACK_CONFIG", tmp_path / "rupack.json")
+    (tmp_path / "rupack.json").write_text(rro.json.dumps({"package": "car.pack.x1", "frida": str(frida)}))
     with pytest.raises(rro.ApkToolchainError, match="App_src"):
         rro.build_pack([module], out)  # RRO ещё не собран: неполный пакет на сервер не попадёт
     rro.build_overlay(module, out)
@@ -222,5 +225,10 @@ def test_pack_holds_every_overlay_with_its_version(make_module, tmp_path, monkey
     assert item["sha256"] == rro.hashlib.sha256(data).hexdigest() and item["versionCode"] > 29_000_000
     assert (item["package"], item["target"], item["targetVersionName"]) == ("ru.overlay.car.app", "car.app", "1.0")
     assert b'package="car.pack.x1"' in seen["AndroidManifest.xml"]
+    [script] = rro.json.loads(seen["assets/ru_pack.json"])["files"]  # скрипт собран перед упаковкой
+    assert seen["assets/" + script["file"]] == b"js" and script["sha256"] == rro.hashlib.sha256(b"js").hexdigest()
+    (frida / "build.py").write_text("raise SystemExit('словарь испорчен')")
+    with pytest.raises(rro.ApkToolchainError, match="словарь испорчен"):
+        rro.build_pack([module], out)
     rro.build_overlay(module, out)
     assert rro._stamp(rro.overlay_path(module, out))["version"] > item["versionCode"]  # даже в ту же минуту

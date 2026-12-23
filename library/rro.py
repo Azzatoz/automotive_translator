@@ -387,15 +387,26 @@ def build_overlay(module: Path, out_dir: Path) -> Path:
     return apk
 
 
-# Имя пакета, которого ждёт приложение-установщик: своё для каждой модели ГУ, поэтому хранится локально.
-PACK_PACKAGE_FILE = REPO_ROOT / "var" / "rupack_package.txt"
+# Свои настройки пакета для каждой модели ГУ, поэтому лежат локально: {"package": имя пакета, которого ждёт
+# приложение-установщик, "frida": папка со скриптом для текстов, которых нет в ресурсах}. Оба поля необязательны.
+PACK_CONFIG = REPO_ROOT / "var" / "rupack.json"
 
 
-def _pack_package() -> str:
-    name = PACK_PACKAGE_FILE.read_text(encoding="utf-8").strip() if PACK_PACKAGE_FILE.is_file() else "ru.translation.pack"
+def _pack_config() -> tuple[str, Path | None]:
+    config = json.loads(PACK_CONFIG.read_text(encoding="utf-8")) if PACK_CONFIG.is_file() else {}
+    name = config.get("package", "ru.translation.pack")
     if not re.fullmatch(r"[A-Za-z]\w*(\.[A-Za-z]\w*)+", name):
-        raise ApkToolchainError(f"Недопустимое имя пакета в {PACK_PACKAGE_FILE}: {name}")
-    return name
+        raise ApkToolchainError(f"Недопустимое имя пакета в {PACK_CONFIG}: {name}")
+    return name, Path(config["frida"]) if config.get("frida") else None
+
+
+def _build_frida(folder: Path) -> Path:
+    """Собрать ru_text.out.js из словаря: иначе в пакет попал бы скрипт без последних правок."""
+    proc = subprocess.run([sys.executable, "build.py"], cwd=folder, capture_output=True, text=True)
+    script = folder / "ru_text.out.js"
+    if proc.returncode or not script.is_file():
+        raise ApkToolchainError(f"Не собран скрипт Frida в {folder}: {proc.stderr.strip()[-300:]}")
+    return script
 
 
 def _sign(data: bytes) -> bytes:
@@ -410,6 +421,7 @@ def _sign(data: bytes) -> bytes:
 def build_pack(modules: list[Path], out_dir: Path) -> tuple[Path, int]:
     """Все собранные RRO одним APK для сервера. На ГУ он не ставится: оттуда достают RRO по списку assets/ru_pack.json."""
     problems, overlays = [], []
+    pack_package, frida = _pack_config()
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "RuPack"
         (source / "assets/overlays").mkdir(parents=True)
@@ -426,10 +438,16 @@ def build_pack(modules: list[Path], out_dir: Path) -> tuple[Path, int]:
         if problems or not overlays:
             raise ApkToolchainError("Пакет не собран, сначала пересоберите RRO: " + ", ".join(problems))
         version = int(time.time()) // 60
-        listing = json.dumps({"version": version, "overlays": overlays}, ensure_ascii=False, indent=1).encode()
+        files = []
+        if frida:
+            script = _build_frida(frida)
+            (source / "assets/files").mkdir()
+            shutil.copyfile(script, source / "assets/files" / script.name)
+            files.append({"file": f"files/{script.name}", "sha256": hashlib.sha256(script.read_bytes()).hexdigest()})
+        listing = json.dumps({"version": version, "overlays": overlays, "files": files}, ensure_ascii=False, indent=1).encode()
         (source / "assets/ru_pack.json").write_bytes(listing)
         (source / "assets/ru_pack.sig").write_bytes(_sign(listing))
-        (source / "AndroidManifest.xml").write_text(_PACK_MANIFEST.format(package=_pack_package()), encoding="utf-8")
+        (source / "AndroidManifest.xml").write_text(_PACK_MANIFEST.format(package=pack_package), encoding="utf-8")
         (source / "apktool.yml").write_text(_APKTOOL.format(name="RuPack", version=version), encoding="utf-8")
         pack = out_dir / "RuPack.apk"
         shutil.copyfile(build_signed_apk(source), pack)
