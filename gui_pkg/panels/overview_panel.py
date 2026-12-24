@@ -104,7 +104,7 @@ class OverviewPanel(QScrollArea):
         self.rro_install_button.clicked.connect(self.rro_install_requested)
         rro_layout.addWidget(self.rro_install_button)
         self.rro_pack_button = QPushButton("Собрать RuPack")
-        self.rro_pack_button.setToolTip("Все RRO проекта одним APK для сервера: var/rro/RuPack.apk")
+        self.rro_pack_button.setToolTip("Все RRO проекта одним APK для сервера: var/rro/RuPack_<версия>.apk")
         self.rro_pack_button.clicked.connect(self.rro_pack_requested)
         rro_layout.addWidget(self.rro_pack_button)
         self._rro_row.setVisible(False)

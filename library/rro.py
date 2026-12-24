@@ -2,7 +2,7 @@
 
 python3 library/rro.py <модуль_src>… [--out <папка>]  →  <папка>/<Модуль>RuOverlay/<Модуль>RuOverlay.apk
 python3 library/rro.py --install <модуль_src>… [--serial <ГУ>]  →  собранные RRO в /product/overlay на ГУ
-python3 library/rro.py --pack <модуль_src>…  →  <папка>/RuPack.apk: все RRO одним файлом для сервера
+python3 library/rro.py --pack <модуль_src>…  →  <папка>/RuPack_<версия>.apk: все RRO одним файлом для сервера
 """
 
 from __future__ import annotations
@@ -449,8 +449,11 @@ def build_pack(modules: list[Path], out_dir: Path) -> tuple[Path, int]:
         (source / "assets/ru_pack.sig").write_bytes(_sign(listing))
         (source / "AndroidManifest.xml").write_text(_PACK_MANIFEST.format(package=pack_package), encoding="utf-8")
         (source / "apktool.yml").write_text(_APKTOOL.format(name="RuPack", version=version), encoding="utf-8")
-        pack = out_dir / "RuPack.apk"
-        shutil.copyfile(build_signed_apk(source), pack)
+        signed = build_signed_apk(source)
+        for old in out_dir.glob("RuPack*.apk"):  # остаётся один файл, чтобы не выложить прежний
+            old.unlink()
+        pack = out_dir / f"RuPack_{version}.apk"  # это же число стоит в versionName
+        shutil.copyfile(signed, pack)
     return pack, len(overlays)
 
 

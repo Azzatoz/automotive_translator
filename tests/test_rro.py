@@ -218,7 +218,10 @@ def test_pack_holds_every_overlay_with_its_version(make_module, tmp_path, monkey
         rro.build_pack([module], out)  # RRO ещё не собран: неполный пакет на сервер не попадёт
     rro.build_overlay(module, out)
     seen.clear()
-    assert rro.build_pack([module], out) == (out / "RuPack.apk", 1)
+    (out / "RuPack_1.apk").write_bytes(b"old")
+    pack, count = rro.build_pack([module], out)
+    version = rro.json.loads(seen["assets/ru_pack.json"])["version"]
+    assert count == 1 and list(out.glob("RuPack*.apk")) == [pack] and pack.name == f"RuPack_{version}.apk"
     [item] = rro.json.loads(seen["assets/ru_pack.json"])["overlays"]
     data = seen["assets/" + item["file"]]
     assert seen["assets/ru_pack.sig"] == b"sig:" + seen["assets/ru_pack.json"]  # подписаны ровно те байты, что внутри
